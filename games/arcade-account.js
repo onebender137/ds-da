@@ -109,6 +109,16 @@
     setTok(''); setAcc(null);
     window.dispatchEvent(new CustomEvent('DSDA:account-logout'));
   }
+  // Sign out of every device: POST /sign-out-everywhere bumps the session epoch
+  // so ALL outstanding pre-bump tokens are rejected (epoch mismatch). The bump
+  // kills this tab's session too, so clear it client-side on success.
+  function signOutEverywhere() {
+    if (!tok()) return Promise.resolve({ ok: false, error: 'not logged in' });
+    return api('/sign-out-everywhere', 'POST', {}).then(function (r) {
+      if (r.ok) { setTok(''); setAcc(null); window.dispatchEvent(new CustomEvent('DSDA:account-logout')); return { ok: true }; }
+      return { ok: false, error: r.j.error || 'sign out everywhere failed' };
+    });
+  }
   // Request a password-reset email. In dev (no mail provider) the response
   // includes resetUrl so the flow is testable; in prod it's a generic message.
   function forgotPassword(email) {
@@ -417,7 +427,7 @@
     __account: true,
     loginBrc100: loginBrc100, loginEmail: loginEmail, register: register,
     forgotPassword: forgotPassword, resetPassword: resetPassword,
-    logout: logout, pull: pull, push: push, submitScore: submitScore, linkWallet: linkWallet,
+    logout: logout, signOutEverywhere: signOutEverywhere, pull: pull, push: push, submitScore: submitScore, linkWallet: linkWallet,
     getToken: tok, getAccount: getAcc,
     setHandle: setHandle, needsName: needsName, refreshAccount: refreshAccount, // v11: handle rename
     boardBest: boardBest, pending: loadPend // v9: board gate reads passport.boards (live-board bests), not passport.scores (test hooks)
