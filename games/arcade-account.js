@@ -150,27 +150,48 @@
     return api('/reset-password', 'POST', { token: token, password: password });
   }
 
+  // Detect the CWI lazily at click time: Fundy injects it a moment AFTER the
+  // webview loads, so a single page-load check says "no wallet" and players
+  // (who won't know to refresh) are stuck. Poll ~250ms x 20 (5s). Returns
+  // Promise<true|false>.
+  function waitForCwi() {
+    return new Promise(function (resolve) {
+      var tries = 0;
+      (function tick() {
+        if (window.CWI && typeof window.CWI.getPublicKey === 'function') return resolve(true);
+        if (++tries >= 20) return resolve(false);
+        setTimeout(tick, 250);
+      })();
+    });
+  }
+
   // Link a BRC-100 wallet to the current account (requires session token).
+  // Sends the login key (forSelf) AND the BRC-42 root (identityKey): the root
+  // binds the payout, and the invariant publicDeriveAny(root, invoice) == login
+  // key is checked server-side. Detects the CWI lazily (click-time retry).
   function linkWallet() {
     if (!tok()) return Promise.resolve({ ok: false, error: 'not logged in' });
-    if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') {
-      return Promise.resolve({ ok: false, error: 'no wallet (open in Fundy Wallet or BSV Browser)' });
-    }
-    return api('/nonce?purpose=link').then(function (n) {
-      var nonce = n.j.nonce;
-      var proto = { protocolID: [0, 'dsda ca login'], keyID: 'login', counterparty: 'anyone' };
-      return window.CWI.getPublicKey({ protocolID: proto.protocolID, keyID: proto.keyID, counterparty: proto.counterparty, forSelf: true })
-        .then(function (pk) {
-          var data = Array.from(new TextEncoder().encode(nonce));
-          return window.CWI.createSignature({ data: data, protocolID: proto.protocolID, keyID: proto.keyID, counterparty: proto.counterparty, forSelf: true })
-            .then(function (sg) {
-              var hex = Array.from(sg.signature).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-              return api('/link-wallet', 'POST', { nonce: nonce, publicKey: pk.publicKey, signature: hex });
+    return waitForCwi().then(function (haveCwi) {
+      if (!haveCwi) return { ok: false, error: 'no wallet (open in Fundy Wallet or BSV Browser)' };
+      return api('/nonce?purpose=link').then(function (n) {
+        var nonce = n.j.nonce;
+        var proto = { protocolID: [0, 'dsda ca login'], keyID: 'login', counterparty: 'anyone' };
+        return window.CWI.getPublicKey({ protocolID: proto.protocolID, keyID: proto.keyID, counterparty: proto.counterparty, forSelf: true })
+          .then(function (pk) {
+            var idP = window.CWI.getPublicKey({ identityKey: true }) || Promise.resolve({ publicKey: '' });
+            return idP.then(function (ik) {
+              var data = Array.from(new TextEncoder().encode(nonce));
+              return window.CWI.createSignature({ data: data, protocolID: proto.protocolID, keyID: proto.keyID, counterparty: proto.counterparty, forSelf: true })
+                .then(function (sg) {
+                  var hex = Array.from(sg.signature).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+                  return api('/link-wallet', 'POST', { nonce: nonce, publicKey: pk.publicKey, signature: hex, identityPub: ik.publicKey });
+                });
             });
-        });
+          });
+      });
     }).then(function (r) {
-      if (r.ok) { setAcc(r.j.account); return { ok: true, account: r.j.account }; }
-      return { ok: false, error: r.j.error || 'link failed' };
+      if (r && r.ok) { setAcc(r.j.account); return { ok: true, account: r.j.account }; }
+      return { ok: false, error: (r && r.error) || 'link failed' };
     });
   }
 
