@@ -10,6 +10,8 @@ import socketserver
 import os
 import sys
 import gzip
+import re
+import posixpath
 import urllib.request
 import urllib.error
 
@@ -36,6 +38,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self.rfile.read(int(cl))
         req = urllib.request.Request(url, data=body, method=self.command, headers=headers)
 
+        def _cors():
+            # Fundy's in-app WebView can treat these as cross-origin; send full
+            # CORS so same-origin AND cross-origin (incl. preflight + custom
+            # Authorization/dsda-token headers) both work. Harmless if same-origin.
+            self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', '*'))
+            self.send_header('Access-Control-Allow-Headers',
+                             'Authorization, Content-Type, dsda-token, X-Requested-With')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+            self.send_header('Access-Control-Allow-Credentials', 'true')
+            self.send_header('Vary', 'Origin')
+
         def _decompress(data, resp):
             # The Worker (miniflare) gzips JSON bodies; we drop content-encoding on
             # the way back, so decompress here to keep the browser happy.
@@ -52,9 +65,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 data = _decompress(up.read(), up)
                 self.send_response(up.status)
                 for k, v in up.headers.items():
-                    if k.lower() in ('transfer-encoding', 'connection', 'content-encoding'):
+                    if k.lower() in ('transfer-encoding', 'connection', 'content-encoding',
+                                     'access-control-allow-origin'):
                         continue
                     self.send_header(k, v)
+                _cors()
                 self.send_header('Content-Length', str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -62,9 +77,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             data = _decompress(e.read(), e)
             self.send_response(e.code)
             for k, v in e.headers.items():
-                if k.lower() in ('transfer-encoding', 'connection', 'content-encoding'):
+                if k.lower() in ('transfer-encoding', 'connection', 'content-encoding',
+                                 'access-control-allow-origin'):
                     continue
                 self.send_header(k, v)
+            _cors()
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -72,14 +89,54 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             msg = ('dev api proxy error: %s' % e).encode()
             self.send_response(502)
             self.send_header('Content-Type', 'text/plain')
+            _cors()
             self.send_header('Content-Length', str(len(msg)))
             self.end_headers()
             self.wfile.write(msg)
 
+    def do_OPTIONS(self):
+        # CORS preflight for /api/* from the WebView.
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', '*'))
+        self.send_header('Access-Control-Allow-Headers',
+                         'Authorization, Content-Type, dsda-token, X-Requested-With')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+        self.send_header('Access-Control-Allow-Credentials', 'true')
+        self.send_header('Access-Control-Max-Age', '86400')
+        self.send_header('Vary', 'Origin')
+        self.end_headers()
+
     def do_GET(self):
         if self.path.startswith('/api/'):
             return self._proxy()
+        # Inject the same-origin API base into HTML so every /api/* call — and
+        # the `|| 'https://api.ds-da.ca'` fallbacks in account/index.html — hits
+        # THIS dev server (-> staging), never prod. Runs before arcade-account.js.
+        path = self.path.split('?')[0]
+        if path.lower().endswith('.html') or path in ('/', '/index.html'):
+            return self._serve_html()
         return super().do_GET()
+
+    def _serve_html(self):
+        path = self.path.split('?')[0]
+        if path in ('', '/'):
+            path = '/index.html'
+        fpath = posixpath.normpath(os.path.join(ROOT, path.lstrip('/')))
+        try:
+            with open(fpath, 'rb') as f:
+                data = f.read()
+        except (FileNotFoundError, IsADirectoryError):
+            return super().do_GET()
+        html = data.decode('utf-8', 'replace')
+        inject = '<script>window.DSDA_API_BASE=location.origin;</script>'
+        m = re.search(r'<head[^>]*>', html, re.IGNORECASE)
+        html = (html[:m.end()] + inject + html[m.end():]) if m else (inject + html)
+        out = html.encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
 
     def do_POST(self):
         if self.path.startswith('/api/'):

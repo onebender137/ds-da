@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DSDA Arcade — Reset Password</title>
+<meta name="description" content="Set a new password for your DSDA arcade account.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #06090f; --card: #0b111c; --gold: #c9a227; --gold-bright: #e8c65a;
+    --ink: #f4f1e8; --muted: #8b93a3; --line: rgba(201,162,39,0.28);
+  }
+  body {
+    font-family: "Inter", -apple-system, sans-serif;
+    background: radial-gradient(1200px 700px at 50% -10%, #10182a 0%, var(--bg) 60%);
+    color: var(--ink); min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 40px 20px max(40px, env(safe-area-inset-bottom) + 56px); gap: 20px; -webkit-font-smoothing: antialiased;
+  }
+  .login-card {
+    width: 340px; border-radius: 18px; padding: 28px 26px;
+    background: linear-gradient(160deg, #101a2b 0%, #0a0f1a 55%, #0c1220 100%);
+    box-shadow: 0 30px 70px rgba(0,0,0,0.6), 0 0 0 1px rgba(201,162,39,0.18);
+    text-align: center;
+  }
+  .brand { font-family:"Playfair Display",serif; font-weight:800; font-size:18px; letter-spacing:1px; color:var(--gold-bright); }
+  .brand small { display:block; font-family:"Inter"; font-weight:600; font-size:9px; letter-spacing:3px; color:var(--muted); margin-top:3px; }
+  .tagline { font-size:12.5px; color:var(--muted); margin:16px 0 20px; line-height:1.5; }
+  .btn { display:block; width:100%; background:var(--gold); color:#0a0e14; border:none; font-family:"Inter"; font-weight:700; font-size:13px; letter-spacing:0.5px; padding:13px; border-radius:10px; cursor:pointer; transition:transform .1s, box-shadow .1s; }
+  .btn:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(201,162,39,0.4); }
+  .btn:disabled { opacity:0.5; cursor:default; transform:none; box-shadow:none; }
+  .btn.ghost { background:transparent; color:var(--gold-bright); border:1px solid var(--line); margin-top:10px; text-decoration:none; }
+  input { width:100%; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); color:var(--ink); font-family:"Inter"; font-size:13px; padding:12px 14px; border-radius:9px; margin-bottom:10px; outline:none; }
+  input:focus { border-color:var(--gold); }
+  .msg { font-size:11.5px; margin-top:14px; min-height:14px; line-height:1.4; }
+  .msg.ok { color:#7fc97f; } .msg.err { color:#e07a7a; }
+  .done { display:none; }
+</style>
+</head>
+<body>
+  <div class="login-card" id="formCard">
+    <div class="brand">DSDA <small>ARCADE</small></div>
+    <p class="tagline">Choose a new password for your account.</p>
+    <input type="password" id="pw" placeholder="New password" autocomplete="new-password" aria-label="New password">
+    <input type="password" id="pw2" placeholder="Confirm new password" autocomplete="new-password" aria-label="Confirm new password">
+    <button class="btn" id="go">Set new password</button>
+    <div class="msg" id="msg"></div>
+    <a class="btn ghost" href="../account/">Back to sign in</a>
+  </div>
+
+  <div class="login-card done" id="doneCard">
+    <div class="brand">DSDA <small>ARCADE</small></div>
+    <p class="tagline">Password updated. You can now log in.</p>
+    <a class="btn" href="../account/">Sign in</a>
+  </div>
+
+<script>
+(function () {
+  // Same API-base convention as account/index.html: dev host injects
+  // DSDA_API_BASE=location.origin; prod falls back to api.ds-da.ca.
+  var API = (window.DSDA_API_BASE || 'https://api.ds-da.ca') + '/api/account';
+  var token = new URLSearchParams(location.search).get('token') || '';
+  var msg = document.getElementById('msg');
+  var go = document.getElementById('go');
+  function setMsg(t, cls) { msg.textContent = t; msg.className = 'msg ' + (cls || ''); }
+
+  if (!token) {
+    setMsg('This reset link is missing its token. Request a new one from sign in.', 'err');
+    go.disabled = true;
+    return;
+  }
+
+  go.addEventListener('click', function () {
+    var pw = document.getElementById('pw').value;
+    var pw2 = document.getElementById('pw2').value;
+    if (pw.length < 8) { setMsg('Password must be at least 8 characters.', 'err'); return; }
+    if (pw !== pw2) { setMsg('Passwords do not match.', 'err'); return; }
+    go.disabled = true; setMsg('Updating…', '');
+    fetch(API + '/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: token, password: pw })
+    }).then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
+      .then(function (res) {
+        if (res.status === 200 && res.j && res.j.ok) {
+          document.getElementById('formCard').style.display = 'none';
+          document.getElementById('doneCard').style.display = 'block';
+        } else {
+          setMsg((res.j && res.j.error) || 'Reset failed — request a new link and try again.', 'err');
+          go.disabled = false;
+        }
+      })
+      .catch(function () { setMsg('Network error — check your connection and try again.', 'err'); go.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>
