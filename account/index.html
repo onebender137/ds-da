@@ -810,7 +810,11 @@
         window._bannerEl.classList.remove('edit');
       }
     }
-    // challenge record
+    // challenge record — initial/fallback values. profile.challenges is not
+    // populated by the /profile/:id endpoint, so this is the public-card state
+    // (zero). The OWNER's real TOTAL/WON/LOST is computed in loadChallenges()
+    // from /api/challenge/mine (which has each challenge's status + rank) and
+    // overrides these once that fetch resolves.
     var chalList = profile.challenges || [];
     var chalWon = 0, chalLost = 0;
     chalList.forEach(function (c) {
@@ -1020,6 +1024,25 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var list = (j && j.challenges) || [];
+        // CHALLENGE RECORD (TOTAL/WON/LOST) — derived from this same list, so the
+        // card's record matches the history below it.
+        //   WON  = settled + rank 1 (the player placed first)
+        //   LOST = settled but not rank 1 (incl. no placement / rank null), or
+        //          cancelled / void / expired
+        //   in-progress (open / live / settling / invited) isn't won or lost, so
+        //   TOTAL = won + lost + in-progress.
+        var total = list.length, won = 0, lost = 0;
+        list.forEach(function (c) {
+          var st = c.status || 'open';
+          if (st === 'settled') {
+            if (c.rank === 1) won++; else lost++;
+          } else if (st === 'cancelled' || st === 'void' || st === 'expired') {
+            lost++;
+          }
+        });
+        $('c-chal-total').textContent = total;
+        $('c-chal-won').textContent = won;
+        $('c-chal-lost').textContent = lost;
         var wrap = $('c-chal-list');
         wrap.innerHTML = '';
         if (!list.length) {
