@@ -50,6 +50,8 @@
     .stand td{ padding:8px; border-bottom:1px solid rgba(255,255,255,.05); }
     .stand .score{ color:var(--green); font-weight:700; }
     .stand .rank{ color:var(--gold); font-weight:700; }
+    .stand .num{ text-align:right; font-family:monospace; }
+    .stand th.num{ color:var(--dim); }
     .actions{ display:flex; gap:10px; flex-wrap:wrap; margin-top:20px; }
     .btn{ flex:1; min-width:140px; text-align:center; padding:13px 16px; border-radius:10px; font-family:inherit; font-size:13px; letter-spacing:.08em; cursor:pointer; text-decoration:none; border:1px solid var(--green); background:linear-gradient(180deg,rgba(108,255,178,.16),rgba(108,255,178,.05)); color:var(--green); transition:transform .05s ease, box-shadow .15s ease; }
     .btn:hover{ box-shadow:0 0 18px rgba(108,255,178,.25); }
@@ -174,9 +176,25 @@
       // Settled results
       var results = d.results || [];
       if (st === 'settled' && results.length) {
-        html += '<div class="section"><div class="h">FINAL RESULT</div><table class="stand"><thead><tr><th>RANK</th><th>PLAYER</th><th>WINS</th><th>POINTS</th></tr></thead><tbody>';
+        // Per-game RAW scores come from `standings` (best score per game per
+        // player) — the points column is the win-placement payout, the game
+        // columns are the actual scores played.
+        var standings = d.standings || [];
+        var sByPlayer = {};
+        standings.forEach(function (s) { sByPlayer[s.player_id] = s; });
+        var gameList = d.games || [];
+        html += '<div class="section"><div class="h">FINAL RESULT</div><table class="stand"><thead><tr><th>RANK</th><th>PLAYER</th>';
+        gameList.forEach(function (g) { html += '<th class="num">' + CH.esc(CH.gameLabel(g)) + '</th>'; });
+        html += '<th class="num">POINTS</th></tr></thead><tbody>';
         results.forEach(function (r) {
-          html += '<tr' + (r.rank === 1 ? ' class="winner-row"' : '') + '><td class="rank">#' + r.rank + '</td><td>' + CH.esc(r.handle) + (r.handle === myHandle ? ' <span class="you" style="color:var(--gold)">·YOU</span>' : '') + '</td><td>' + (r.game_wins || 0) + '</td><td class="score">' + (r.points || 0) + '</td></tr>';
+          var s = sByPlayer[r.player_id] || {};
+          var best = s.best || {};
+          html += '<tr' + (r.rank === 1 ? ' class="winner-row"' : '') + '><td class="rank">#' + r.rank + '</td><td>' + CH.esc(r.handle) + (r.handle === myHandle ? ' <span class="you" style="color:var(--gold)">·YOU</span>' : '') + '</td>';
+          gameList.forEach(function (g) {
+            var sc = best[g];
+            html += '<td class="num score">' + (sc != null ? CH.esc(String(sc)) : '—') + '</td>';
+          });
+          html += '<td class="num score">' + (r.points || 0) + '</td></tr>';
         });
         html += '</tbody></table></div>';
       }
