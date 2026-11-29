@@ -182,7 +182,7 @@
   .ch-item { display:flex; align-items:center; gap:10px; border:1px solid rgba(255,255,255,0.07); border-radius:9px; padding:9px 11px; text-decoration:none; color:var(--ink); transition:border-color 0.15s ease, background 0.15s ease; }
   .ch-item:hover { border-color:var(--gold); background:rgba(201,162,39,0.06); }
   .ch-item .games { font-size:15px; flex-shrink:0; }
-  .ch-item .meta { flex:1; min-width:0; }
+  .ch-item .meta { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
   .ch-item .title { font-size:11px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ch-item .sub { font-size:9px; color:var(--muted); font-family:monospace; margin-top:1px; }
   .ch-item .st { font-size:9px; letter-spacing:0.12em; padding:3px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); flex-shrink:0; }
@@ -1159,6 +1159,7 @@
     g.appendChild(body);
     return g;
   }
+  function gameName(g) { return { tappycat: 'TappyCat', dropblock: 'DropBlock', blockcrush: 'BlockCrush' }[g] || g; }
   function chItem(c, account, isActive) {
     var a = document.createElement('a');
     a.className = 'ch-item';
@@ -1166,9 +1167,20 @@
     var st = c.status || 'open';
     // games come from the trusted eligible list; c.id is a server ulid.
     var games = (c.games || []).map(function (g) { return g === 'tappycat' ? '🐱' : '🧱'; }).join(' ');
-    var role = (c.creator === account.handle) ? 'you made this' : 'you’re in';
+    var gameNames = (c.games || []).map(gameName).join(' & ');
+    // Descriptive role line: who you played, in what game, + the outcome.
+    //   created  → "You challenged <opponent> in <game>"
+    //   accepted → "Accepted from <creator> in <game>"
+    // Settled challenges append the outcome ("you won" / "you lost"); the
+    // status badge (✓ WON / ✗ #N / …) is the quick visual cue.
+    var isCreator = c.creator === account.handle;
+    var role = isCreator
+      ? 'You challenged ' + (c.opponent || 'a player') + ' in ' + gameNames
+      : 'Accepted from ' + (c.creator || 'a player') + ' in ' + gameNames;
     var sub = '';
-    if (c.closes_at) {
+    if (st === 'settled') {
+      sub = (c.rank === 1) ? 'you won' : 'you lost';
+    } else if (c.closes_at) {
       var dstr = new Date(c.closes_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       sub = isActive ? 'closes ' + dstr : dstr;
     }
