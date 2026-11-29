@@ -770,7 +770,13 @@
       recentGames.forEach(function (rg) {
         var d = document.createElement('div'); d.className = 'rg-item';
         var date = new Date(typeof rg.created === 'number' && rg.created < 1e12 ? rg.created * 1000 : rg.created);
-        var dateStr = date.toLocaleDateString('en-US', {month:'short', day:'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit'});
+        // Owner view: full date + time (full-precision timestamps). Public view
+        // of someone else's card: date-only — the server rounds their
+        // recentGames/scoreHistory timestamps to start-of-day UTC, so a
+        // time-of-day would render "12:00 AM" for every entry.
+        var dateStr = isOwner
+          ? (date.toLocaleDateString('en-US', {month:'short', day:'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit'}))
+          : date.toLocaleDateString('en-US', {month:'short', day:'numeric'});
         [['rg-date', dateStr], ['rg-game', String(rg.game || '')], ['rg-score', (Number(rg.score) || 0).toLocaleString()]].forEach(function (p) {
           var sp = document.createElement('span'); sp.className = p[0]; sp.textContent = p[1]; d.appendChild(sp);
         });
@@ -1420,10 +1426,14 @@
     // the line is a gradual rising slope that flattens on days with no games —
     // not a per-day spike chart that only spans the days that have data.
     function dayKey(tsMs) {
+      // UTC day (not local): the server rounds PUBLIC scoreHistory timestamps
+      // to start-of-day UTC, so bucketing by local day would shift a public
+      // score into the previous day for negative-UTC zones. UTC keeps owner
+      // and public views bucketing identically.
       var d = new Date(tsMs);
-      return d.getFullYear() + '-' +
-        String(d.getMonth() + 1).padStart(2, '0') + '-' +
-        String(d.getDate()).padStart(2, '0');
+      return d.getUTCFullYear() + '-' +
+        String(d.getUTCMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getUTCDate()).padStart(2, '0');
     }
     window._drawChart = function (games) {
       var byDay = {};
@@ -1434,10 +1444,12 @@
       });
       data = [];
       var run = 0;
+      // Build the window in UTC (matching dayKey) so the right edge is
+      // UTC-today and every bucket aligns with the UTC-day score keys.
+      var nowD = new Date();
+      var baseUtc = Date.UTC(nowD.getUTCFullYear(), nowD.getUTCMonth(), nowD.getUTCDate());
       for (var i = 30 - 1; i >= 0; i--) {
-        var d = new Date();
-        d.setDate(d.getDate() - i);
-        var key = dayKey(d.getTime());
+        var key = dayKey(baseUtc - i * 86400000);
         run += byDay[key] || 0;
         data.push({ date: key, score: run });
       }
