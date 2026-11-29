@@ -157,6 +157,28 @@
   html[data-theme="light"] .ch-section { color:#8a7a5a; }
   html[data-theme="light"] .ch-section .count { color:#9a7b1a; }
   html[data-theme="light"] .ch-section::after { background:linear-gradient(90deg, rgba(154,123,26,0.25), transparent); }
+  /* Collapsible WINS / LOSSES cards (the RECENT history, split by outcome) */
+  .ch-group { border:1px solid rgba(201,162,39,0.12); border-radius:10px; overflow:hidden; margin-top:7px; }
+  .ch-group:first-child { margin-top:2px; }
+  .ch-group.wins { border-left:2px solid rgba(74,222,128,0.45); }
+  .ch-group.losses { border-left:2px solid rgba(248,113,113,0.45); }
+  .ch-group-head { display:flex; align-items:center; gap:8px; padding:9px 11px; cursor:pointer; user-select:none; background:rgba(201,162,39,0.04); transition:background .15s; }
+  .ch-group-head:hover { background:rgba(201,162,39,0.09); }
+  .ch-group-head .label { font-size:9px; letter-spacing:1.5px; font-weight:700; }
+  .ch-group-head .count { font-size:9px; letter-spacing:0.5px; font-weight:700; }
+  .ch-group-head .chev { margin-left:auto; font-size:11px; color:var(--muted); transition:transform .2s ease; }
+  .ch-group.open .chev { transform:rotate(90deg); }
+  .ch-group-body { display:none; flex-direction:column; gap:7px; padding:8px; }
+  .ch-group.open .ch-group-body { display:flex; }
+  .ch-group.wins .ch-group-head .label, .ch-group.wins .ch-group-head .count { color:#4ade80; }
+  .ch-group.losses .ch-group-head .label, .ch-group.losses .ch-group-head .count { color:#f87171; }
+  html[data-theme="light"] .ch-group { border-color:rgba(154,123,26,0.2); }
+  html[data-theme="light"] .ch-group.wins { border-left-color:rgba(22,163,74,0.5); }
+  html[data-theme="light"] .ch-group.losses { border-left-color:rgba(220,38,38,0.5); }
+  html[data-theme="light"] .ch-group-head { background:rgba(154,123,26,0.05); }
+  html[data-theme="light"] .ch-group-head:hover { background:rgba(154,123,26,0.1); }
+  html[data-theme="light"] .ch-group.wins .ch-group-head .label, html[data-theme="light"] .ch-group.wins .ch-group-head .count { color:#16a34a; }
+  html[data-theme="light"] .ch-group.losses .ch-group-head .label, html[data-theme="light"] .ch-group.losses .ch-group-head .count { color:#dc2626; }
   .ch-item { display:flex; align-items:center; gap:10px; border:1px solid rgba(255,255,255,0.07); border-radius:9px; padding:9px 11px; text-decoration:none; color:var(--ink); transition:border-color 0.15s ease, background 0.15s ease; }
   .ch-item:hover { border-color:var(--gold); background:rgba(201,162,39,0.06); }
   .ch-item .games { font-size:15px; flex-shrink:0; }
@@ -1096,8 +1118,14 @@
           wrap.appendChild(chEl('div', 'ch-empty', 'No active challenges — hit ＋ NEW to start one.'));
         }
         if (recent.length) {
-          wrap.appendChild(chSection('RECENT', recent.length));
-          recent.forEach(function (c) { wrap.appendChild(chItem(c, account, false)); });
+          // RECENT → two collapsible cards: WINS (rank 1) and LOSSES (everything
+          // else — placed-but-didn't-win, no placement, cancelled, void). Collapsed
+          // by default so the bottom of the card stays compact (no long combined
+          // list); the user expands whichever they want to see.
+          var wins = recent.filter(function (c) { return (c.status || '') === 'settled' && c.rank === 1; });
+          var losses = recent.filter(function (c) { return !((c.status || '') === 'settled' && c.rank === 1); });
+          if (wins.length) wrap.appendChild(chGroup('wins', 'WINS', wins, account));
+          if (losses.length) wrap.appendChild(chGroup('losses', 'LOSSES', losses, account));
         }
         box.style.display = 'block';
       })
@@ -1115,6 +1143,21 @@
     s.appendChild(chEl('span', null, label));
     s.appendChild(chEl('span', 'count', String(count)));
     return s;
+  }
+  // Collapsible WINS / LOSSES card. Clicking the header toggles .open (CSS
+  // shows/hides the body + rotates the chevron). Collapsed by default.
+  function chGroup(kind, label, items, account) {
+    var g = chEl('div', 'ch-group ' + kind);
+    var head = chEl('div', 'ch-group-head');
+    head.appendChild(chEl('span', 'label', label));
+    head.appendChild(chEl('span', 'count', String(items.length)));
+    head.appendChild(chEl('span', 'chev', '▸'));
+    head.onclick = function () { g.classList.toggle('open'); };
+    var body = chEl('div', 'ch-group-body');
+    items.forEach(function (c) { body.appendChild(chItem(c, account, false)); });
+    g.appendChild(head);
+    g.appendChild(body);
+    return g;
   }
   function chItem(c, account, isActive) {
     var a = document.createElement('a');
