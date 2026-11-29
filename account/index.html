@@ -144,9 +144,19 @@
   .onchain .t span { color:var(--muted); font-family:monospace; font-size:9px; display:block; margin-top:1px; }
   .onchain.dim { opacity:0.6; }
   .challenges .k { display:flex; align-items:center; justify-content:space-between; font-size:10px; letter-spacing:0.14em; color:var(--muted); margin-bottom:8px; }
-  .challenges .k a { color:var(--gold-bright); text-decoration:none; font-size:10px; letter-spacing:0.14em; }
-  .challenges .k a:hover { text-decoration:underline; }
+  .challenges .k a { color:var(--gold-bright); text-decoration:none; font-size:10px; letter-spacing:0.14em; padding:4px 11px; border:1px solid rgba(201,162,39,0.4); border-radius:999px; transition:all .15s; }
+  .challenges .k a:hover { background:rgba(201,162,39,0.12); border-color:var(--gold); text-decoration:none; }
+  html[data-theme="light"] .challenges .k a { color:#7a5c14; border-color:rgba(154,123,26,0.4); }
+  html[data-theme="light"] .challenges .k a:hover { background:rgba(154,123,26,0.1); border-color:#c9a227; }
   .ch-list { display:flex; flex-direction:column; gap:7px; }
+  /* Organized challenge system: section headers (ACTIVE / RECENT) */
+  .ch-section { font-size:8.5px; letter-spacing:1.6px; color:var(--muted); margin:11px 2px 5px; display:flex; align-items:center; gap:7px; }
+  .ch-section:first-child { margin-top:2px; }
+  .ch-section .count { color:var(--gold-bright); font-weight:700; }
+  .ch-section::after { content:''; flex:1; height:1px; background:linear-gradient(90deg, rgba(201,162,39,0.18), transparent); }
+  html[data-theme="light"] .ch-section { color:#8a7a5a; }
+  html[data-theme="light"] .ch-section .count { color:#9a7b1a; }
+  html[data-theme="light"] .ch-section::after { background:linear-gradient(90deg, rgba(154,123,26,0.25), transparent); }
   .ch-item { display:flex; align-items:center; gap:10px; border:1px solid rgba(255,255,255,0.07); border-radius:9px; padding:9px 11px; text-decoration:none; color:var(--ink); transition:border-color 0.15s ease, background 0.15s ease; }
   .ch-item:hover { border-color:var(--gold); background:rgba(201,162,39,0.06); }
   .ch-item .games { font-size:15px; flex-shrink:0; }
@@ -155,6 +165,11 @@
   .ch-item .sub { font-size:9px; color:var(--muted); font-family:monospace; margin-top:1px; }
   .ch-item .st { font-size:9px; letter-spacing:0.12em; padding:3px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); flex-shrink:0; }
   .ch-item .st.live { color:var(--gold-bright); border-color:rgba(201,162,39,0.4); }
+  .ch-item .st.open { color:var(--gold-bright); border-color:rgba(201,162,39,0.4); }
+  .ch-item .st.won { color:#4ade80; border-color:rgba(74,222,128,0.4); }
+  .ch-item .st.lost { color:#f87171; border-color:rgba(248,113,113,0.4); }
+  html[data-theme="light"] .ch-item .st.won { color:#16a34a; border-color:rgba(22,163,74,0.4); }
+  html[data-theme="light"] .ch-item .st.lost { color:#dc2626; border-color:rgba(220,38,38,0.4); }
   .ch-item .arrow { color:var(--muted); flex-shrink:0; }
   .ch-empty { font-size:10px; color:var(--muted); padding:6px 2px; }
   .foot { display:flex; align-items:center; gap:12px; border-top:1px solid rgba(255,255,255,0.06); padding-top:14px; margin-top:4px; }
@@ -1028,7 +1043,9 @@
     }).then(function (r) { return r.json(); });
   }
 
-  // Challenges tab: fetch the player's open/recent challenges via /api/challenge/mine.
+  // Challenges tab: fetch the player's challenges via /api/challenge/mine and
+  // render them as an organized system display — ACTIVE (open/live/settling)
+  // and RECENT (settled/cancelled/void, with outcomes) — not a flat list.
   function loadChallenges(account, isOwner) {
     var box = $('c-challenges');
     if (!isOwner || !window.DSDA.account.getToken()) { box.style.display = 'none'; return; }
@@ -1056,27 +1073,82 @@
         $('c-chal-total').textContent = total;
         $('c-chal-won').textContent = won;
         $('c-chal-lost').textContent = lost;
+
+        // Split into ACTIVE (in progress) and RECENT (done, with outcomes).
+        var active = [], recent = [];
+        list.forEach(function (c) {
+          var st = c.status || 'open';
+          if (st === 'open' || st === 'live' || st === 'settling') active.push(c);
+          else recent.push(c); // settled / cancelled / void / expired
+        });
+
         var wrap = $('c-chal-list');
         wrap.innerHTML = '';
         if (!list.length) {
-          wrap.innerHTML = '<div class="ch-empty">No challenges yet — hit ＋ NEW to start one.</div>';
+          wrap.appendChild(chEl('div', 'ch-empty', 'No challenges yet — hit ＋ NEW to start one.'));
+          box.style.display = 'block';
+          return;
+        }
+        if (active.length) {
+          wrap.appendChild(chSection('ACTIVE', active.length));
+          active.forEach(function (c) { wrap.appendChild(chItem(c, account, true)); });
         } else {
-          list.forEach(function (c) {
-            var a = document.createElement('a');
-            a.className = 'ch-item';
-            a.href = '/challenge/?c=' + c.id;
-            // games come from the trusted eligible list; c.id is a server ulid.
-            var games = (c.games || []).map(function (g) { return g === 'tappycat' ? '🐱' : '🧱'; }).join(' ');
-            var st = c.status || 'open';
-            var stLabel = { open: 'OPEN', live: 'LIVE', settled: 'SETTLED', expired: 'EXPIRED', invited: 'INVITED' }[st] || st.toUpperCase();
-            var role = (c.creator === account.handle) ? 'you made this' : 'you’re in';
-            a.innerHTML = '<span class="games">' + games + '</span><span class="meta"><span class="title">' + role + '</span><span class="sub">' + (c.closes_at ? 'closes ' + new Date(c.closes_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '') + '</span></span><span class="st' + (st === 'live' ? ' live' : '') + '">' + stLabel + '</span><span class="arrow">→</span>';
-            wrap.appendChild(a);
-          });
+          wrap.appendChild(chEl('div', 'ch-empty', 'No active challenges — hit ＋ NEW to start one.'));
+        }
+        if (recent.length) {
+          wrap.appendChild(chSection('RECENT', recent.length));
+          recent.forEach(function (c) { wrap.appendChild(chItem(c, account, false)); });
         }
         box.style.display = 'block';
       })
       .catch(function () { box.style.display = 'none'; });
+  }
+  // Tiny DOM helper (safer than innerHTML for the dynamic bits).
+  function chEl(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function chSection(label, count) {
+    var s = chEl('div', 'ch-section');
+    s.appendChild(chEl('span', null, label));
+    s.appendChild(chEl('span', 'count', String(count)));
+    return s;
+  }
+  function chItem(c, account, isActive) {
+    var a = document.createElement('a');
+    a.className = 'ch-item';
+    a.href = '/challenge/?c=' + c.id;
+    var st = c.status || 'open';
+    // games come from the trusted eligible list; c.id is a server ulid.
+    var games = (c.games || []).map(function (g) { return g === 'tappycat' ? '🐱' : '🧱'; }).join(' ');
+    var role = (c.creator === account.handle) ? 'you made this' : 'you’re in';
+    var sub = '';
+    if (c.closes_at) {
+      var dstr = new Date(c.closes_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      sub = isActive ? 'closes ' + dstr : dstr;
+    }
+    a.appendChild(chEl('span', 'games', games));
+    var meta = chEl('span', 'meta');
+    meta.appendChild(chEl('span', 'title', role));
+    if (sub) meta.appendChild(chEl('span', 'sub', sub));
+    a.appendChild(meta);
+    // status / outcome badge
+    var stCls = 'st', stText;
+    if (isActive) {
+      stText = { open: 'OPEN', live: 'LIVE', settling: 'SETTLING' }[st] || st.toUpperCase();
+      if (st === 'live' || st === 'open') stCls += ' ' + st;
+    } else if (st === 'settled') {
+      if (c.rank === 1) { stCls += ' won'; stText = '✓ WON'; }
+      else if (c.rank) { stCls += ' lost'; stText = '✗ #' + c.rank; }
+      else { stCls += ' lost'; stText = '✗ LOST'; }
+    } else if (st === 'cancelled') { stText = 'CANCELLED'; }
+    else if (st === 'void') { stText = 'VOID'; }
+    else { stText = st.toUpperCase(); }
+    a.appendChild(chEl('span', stCls, stText));
+    a.appendChild(chEl('span', 'arrow', '→'));
+    return a;
   }
 
   function shareCard(url, handle) {
