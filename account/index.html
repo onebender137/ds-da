@@ -172,6 +172,8 @@
   .card-actions button.danger:hover { color:#ff7070; border-color:rgba(255,90,90,0.5); }
   .card-actions button:disabled { opacity:0.5; cursor:default; }
   .card-back { text-align:center; margin-top:4px; }
+  .back-to-mine { display:inline-block; margin:0 0 10px; padding:7px 14px; color:var(--muted); text-decoration:none; font-size:11px; letter-spacing:1px; border:1px solid var(--line); border-radius:8px; transition:all .15s; }
+  .back-to-mine:hover { color:var(--gold-bright); border-color:var(--gold); background:rgba(201,162,39,0.06); }
   .back-btn { color:var(--muted); text-decoration:none; font-size:12px; letter-spacing:1px; padding:10px 20px; border:1px solid var(--line); border-radius:8px; transition:all .15s; display:inline-block; }
   .back-btn:hover { color:var(--gold-bright); border-color:var(--gold); background:rgba(201,162,39,0.06); }
   .toast { position:fixed; bottom:28px; left:50%; transform:translateX(-50%) translateY(20px); background:#0c1320; border:1px solid var(--gold); color:var(--ink); padding:11px 18px; border-radius:10px; font-size:12px; opacity:0; transition:all .25s; pointer-events:none; z-index:100; }
@@ -278,8 +280,8 @@
   .grid-2 > *:nth-child(7) { animation:slideUp .5s cubic-bezier(.4,0,.2,1) 0.65s both; }
 
   /* 3D button press */
-  .share, .card-actions button, .theme-toggle, .back-btn, .btn, .av-actions button, .av-close { transform-style:preserve-3d; transition:transform .15s cubic-bezier(.4,0,.2,1), box-shadow .15s; }
-  .share:active, .card-actions button:active, .btn:active, .av-actions button:active { transform:translateY(1px) scale(0.98); box-shadow:0 2px 8px rgba(0,0,0,0.3); }
+  .share, .card-actions button, .theme-toggle, .back-btn, .back-to-mine, .btn, .av-actions button, .av-close { transform-style:preserve-3d; transition:transform .15s cubic-bezier(.4,0,.2,1), box-shadow .15s; }
+  .share:active, .card-actions button:active, .back-to-mine:active, .btn:active, .av-actions button:active { transform:translateY(1px) scale(0.98); box-shadow:0 2px 8px rgba(0,0,0,0.3); }
   .share { box-shadow:0 4px 16px rgba(201,162,39,0.3), inset 0 1px 0 rgba(255,255,255,0.2); }
   .share:hover { transform:translateY(-3px) scale(1.02); box-shadow:0 8px 28px rgba(201,162,39,0.45), inset 0 1px 0 rgba(255,255,255,0.3); }
 
@@ -344,6 +346,8 @@
   html[data-theme="light"] .card-actions button:hover { color:#7a5c14; border-color:rgba(154,123,26,0.4); }
   html[data-theme="light"] .back-btn { color:#8a7a5a; border-color:rgba(154,123,26,0.3); }
   html[data-theme="light"] .back-btn:hover { color:#7a5c14; border-color:#c9a227; background:rgba(154,123,26,0.06); }
+  html[data-theme="light"] .back-to-mine { color:#8a7a5a; border-color:rgba(154,123,26,0.3); }
+  html[data-theme="light"] .back-to-mine:hover { color:#7a5c14; border-color:#c9a227; background:rgba(154,123,26,0.06); }
   html[data-theme="light"] .brand { color:#2a2418; }
   html[data-theme="light"] .brand small { color:#8a7a5a; }
   /* The banner brand now sits on the banner's dark bottom fade in BOTH themes,
@@ -429,6 +433,7 @@
   <!-- Card view -->
   <div id="card-view" class="wrap" style="display:none">
     <div class="label" id="card-label">YOUR CARD</div>
+    <a href="/account/" class="back-to-mine" id="c-back-to-mine" style="display:none">← Back to my profile</a>
     <div class="card">
       <div class="banner" id="c-banner">
         <img class="banner-img" id="c-banner-img" style="display:none" alt="">
@@ -826,17 +831,20 @@
           list.innerHTML = '<li class="gb-empty">No players yet</li>';
           return;
         }
-        var myId = account && account.id;
+        // Logged-in user's id (null if logged out) — drives the "me" highlight
+        // and the own-name → owner-view link.
+        var myId = (window.DSDA.account.getAccount() || {}).id;
         top.forEach(function (p, i) {
           var li = document.createElement('li');
           if (p.id === myId) li.className = 'me';
           var rk = document.createElement('span'); rk.className = 'rk'; rk.textContent = '#' + (i + 1);
           var nm = document.createElement('span'); nm.className = 'nm';
-          // The name links to the member's public card (?player=<id>).
+          // The name links to the member's public card (?player=<id>) in the SAME
+          // tab — plain <a href>, full navigation, no pushState → the browser back
+          // button just works. Your own name goes to the owner view (/account/),
+          // not ?player=<own id>.
           var a = document.createElement('a');
-          a.href = location.origin + '/account/?player=' + encodeURIComponent(p.id);
-          a.target = '_blank';
-          a.rel = 'noopener';
+          a.href = (p.id === myId) ? location.origin + '/account/' : location.origin + '/account/?player=' + encodeURIComponent(p.id);
           a.title = 'View ' + (p.handle || 'profile') + 's card';
           a.textContent = p.handle || p.id.slice(0, 8);
           nm.appendChild(a);
@@ -1074,6 +1082,8 @@
         .then(function (j) {
           if (!j || !j.profile) throw new Error('profile not found');
           renderCard(acc, j.profile, sync, true);
+          // Owner view: no "Back to my profile" button (you're already home).
+          $('c-back-to-mine').style.display = 'none';
           show('card');
           // v11: first Fundy login (auto player- name) → offer a real name.
           // v11.1: …unless the user already hit "Keep" for this account.
@@ -1099,6 +1109,11 @@
         $('b-logout').textContent = 'Log in to see your card';
         $('b-logout').onclick = function () { window.location.href = '/account/'; };
         $('b-signout-everywhere').style.display = 'none';
+        // "Back to my profile" — only for a LOGGED-IN user viewing SOMEONE ELSE's
+        // card. A logged-out visitor gets no back button; viewing your own id
+        // can't happen here (boot() redirects ?player=<own id> to /account/).
+        var loggedInId = (window.DSDA.account.getAccount() || {}).id;
+        $('c-back-to-mine').style.display = (loggedInId && loggedInId !== id) ? 'inline-block' : 'none';
         show('card');
       })
       .catch(function (e) { $('card-label').textContent = 'ERROR'; show('login'); msg('Could not load that player: ' + e.message, 'err'); });
@@ -1108,7 +1123,14 @@
   function boot() {
     bindAvatarPicker();
     var playerParam = new URLSearchParams(location.search).get('player');
-    if (playerParam) { loadPublicCard(playerParam); return; }
+    var loggedInId = (window.DSDA.account.getAccount() || {}).id;
+    if (playerParam) {
+      // Landed on your OWN public link (?player=<own id>) → owner view. Use
+      // replace() so the ?player= URL doesn't linger in history (back goes to
+      // the page you came from, not a redundant /account/?player=<me>).
+      if (playerParam === loggedInId) { window.location.replace('/account/'); return; }
+      loadPublicCard(playerParam); return;
+    }
     if (window.DSDA.account.getToken()) loadCard();
     else show('login');
   }
