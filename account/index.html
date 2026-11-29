@@ -1070,9 +1070,19 @@
   // and RECENT (settled/cancelled/void, with outcomes) — not a flat list.
   function loadChallenges(account, isOwner) {
     var box = $('c-challenges');
-    if (!isOwner || !window.DSDA.account.getToken()) { box.style.display = 'none'; return; }
-    var t = window.DSDA.account.getToken();
-    fetch((window.DSDA_API_BASE || '') + '/api/challenge/mine', { headers: { 'dsda-token': t } })
+    // Owner: session-auth /mine. Viewer (someone else's card): /player?handle=
+    // — the viewer may be logged in, so /mine would return the VIEWER's own
+    // challenges, not the viewed player's.
+    var url = (window.DSDA_API_BASE || '') + '/api/challenge/mine';
+    var headers = {};
+    if (isOwner) {
+      var t = window.DSDA.account.getToken();
+      if (!t) { box.style.display = 'none'; return; }
+      headers = { 'dsda-token': t };
+    } else {
+      url = (window.DSDA_API_BASE || '') + '/api/challenge/player?handle=' + encodeURIComponent(account.handle || '');
+    }
+    fetch(url, { headers: headers })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var list = (j && j.challenges) || [];
@@ -1107,15 +1117,15 @@
         var wrap = $('c-chal-list');
         wrap.innerHTML = '';
         if (!list.length) {
-          wrap.appendChild(chEl('div', 'ch-empty', 'No challenges yet — hit ＋ NEW to start one.'));
+          wrap.appendChild(chEl('div', 'ch-empty', isOwner ? 'No challenges yet — hit ＋ NEW to start one.' : 'No challenges yet.'));
           box.style.display = 'block';
           return;
         }
         if (active.length) {
           wrap.appendChild(chSection('ACTIVE', active.length));
-          active.forEach(function (c) { wrap.appendChild(chItem(c, account, true)); });
+          active.forEach(function (c) { wrap.appendChild(chItem(c, account, true, isOwner)); });
         } else {
-          wrap.appendChild(chEl('div', 'ch-empty', 'No active challenges — hit ＋ NEW to start one.'));
+          wrap.appendChild(chEl('div', 'ch-empty', isOwner ? 'No active challenges — hit ＋ NEW to start one.' : 'No active challenges.'));
         }
         if (recent.length) {
           // RECENT → two collapsible cards: WINS (rank 1) and LOSSES (everything
@@ -1124,8 +1134,8 @@
           // list); the user expands whichever they want to see.
           var wins = recent.filter(function (c) { return (c.status || '') === 'settled' && c.rank === 1; });
           var losses = recent.filter(function (c) { return !((c.status || '') === 'settled' && c.rank === 1); });
-          if (wins.length) wrap.appendChild(chGroup('wins', 'WINS', wins, account));
-          if (losses.length) wrap.appendChild(chGroup('losses', 'LOSSES', losses, account));
+          if (wins.length) wrap.appendChild(chGroup('wins', 'WINS', wins, account, isOwner));
+          if (losses.length) wrap.appendChild(chGroup('losses', 'LOSSES', losses, account, isOwner));
         }
         box.style.display = 'block';
       })
@@ -1146,7 +1156,7 @@
   }
   // Collapsible WINS / LOSSES card. Clicking the header toggles .open (CSS
   // shows/hides the body + rotates the chevron). Collapsed by default.
-  function chGroup(kind, label, items, account) {
+  function chGroup(kind, label, items, account, isOwner) {
     var g = chEl('div', 'ch-group ' + kind);
     var head = chEl('div', 'ch-group-head');
     head.appendChild(chEl('span', 'label', label));
@@ -1154,13 +1164,13 @@
     head.appendChild(chEl('span', 'chev', '▸'));
     head.onclick = function () { g.classList.toggle('open'); };
     var body = chEl('div', 'ch-group-body');
-    items.forEach(function (c) { body.appendChild(chItem(c, account, false)); });
+    items.forEach(function (c) { body.appendChild(chItem(c, account, false, isOwner)); });
     g.appendChild(head);
     g.appendChild(body);
     return g;
   }
   function gameName(g) { return { tappycat: 'TappyCat', dropblock: 'DropBlock', blockcrush: 'BlockCrush' }[g] || g; }
-  function chItem(c, account, isActive) {
+  function chItem(c, account, isActive, isOwner) {
     var a = document.createElement('a');
     a.className = 'ch-item';
     a.href = '/challenge/?c=' + c.id;
@@ -1168,18 +1178,20 @@
     // games come from the trusted eligible list; c.id is a server ulid.
     var games = (c.games || []).map(function (g) { return g === 'tappycat' ? '🐱' : '🧱'; }).join(' ');
     var gameNames = (c.games || []).map(gameName).join(' & ');
-    // Descriptive role line: who you played, in what game, + the outcome.
-    //   created  → "You challenged <opponent> in <game>"
-    //   accepted → "Accepted from <creator> in <game>"
-    // Settled challenges append the outcome ("you won" / "you lost"); the
-    // status badge (✓ WON / ✗ #N / …) is the quick visual cue.
+    // Descriptive role line: who played, in what game, + the outcome.
+    //   created  → "<who> challenged <opponent> in <game>"
+    //   accepted → "<who> accepted from <creator> in <game>"
+    // "You" for the card owner; the player's handle when viewing someone
+    // else's card. Settled challenges append the outcome ("you won"/"you lost"
+    // for the owner, "won"/"lost" for a viewer); the badge is the quick cue.
+    var who = isOwner ? 'You' : account.handle;
     var isCreator = c.creator === account.handle;
     var role = isCreator
-      ? 'You challenged ' + (c.opponent || 'a player') + ' in ' + gameNames
-      : 'Accepted from ' + (c.creator || 'a player') + ' in ' + gameNames;
+      ? who + ' challenged ' + (c.opponent || 'a player') + ' in ' + gameNames
+      : who + ' accepted from ' + (c.creator || 'a player') + ' in ' + gameNames;
     var sub = '';
     if (st === 'settled') {
-      sub = (c.rank === 1) ? 'you won' : 'you lost';
+      sub = (c.rank === 1) ? (isOwner ? 'you won' : 'won') : (isOwner ? 'you lost' : 'lost');
     } else if (c.closes_at) {
       var dstr = new Date(c.closes_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       sub = isActive ? 'closes ' + dstr : dstr;
