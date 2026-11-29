@@ -144,7 +144,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().do_POST()
 
     def log_message(self, fmt, *args):
-        sys.stderr.write("[dev:%d] %s\n" % (PORT, fmt % args))
+        import datetime
+        ts = datetime.datetime.now().strftime('%H:%M:%S')
+        print("[%s] [dev:%d] %s" % (ts, PORT, fmt % args), file=sys.stderr, flush=True)
 
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
