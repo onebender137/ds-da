@@ -871,61 +871,109 @@
 
   // Bounty Collect: fetch claimed bounties, run CWI pre-check on the derived address.
   function loadBountyCollect(account, isOwner) {
-    var bountyId = null;
+    // Bounty prize box for the WINNER's own card.
+    //   claimed (prepared, not paid yet) → wallet pre-check ✓/✗ so the admin can pay safely
+    //   paid (not collected)             → pre-check ✓ + COLLECT button (wallet internalizeAction)
+    //   collected                         → hidden
     var box = $('c-bounty-collect');
     if (!isOwner || !account.wallet_linked) { box.style.display = 'none'; return; }
     var t = window.DSDA.account.getToken();
     if (!t) { box.style.display = 'none'; return; }
     var API = (window.DSDA_API_BASE || '');
-    // Fetch claimed bounties for this player.
-    fetch(API + '/api/bounties?status=claimed', { headers: { 'Authorization': 'Bearer ' + t } })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        var bounties = (j && j.bounties) || [];
-        var active = bounties.filter(function (b) { return b.status === 'claimed' && b.payout_address; });
-        if (!active.length) { box.style.display = 'none'; return; }
-        var b = active[0];
-        bountyId = b.id;   // the later .then callbacks can't see `b` (function scope)
-        box.style.display = 'flex';
-        $('c-bounty-b').textContent = 'Bounty prize: ' + b.prize_sats + ' sats';
-        $('c-bounty-s').textContent = b.payout_address;
-        // Fetch collect-info for the derivation fields.
-        return fetch(API + '/api/bounties/' + b.id + '/collect-info', { headers: { 'Authorization': 'Bearer ' + t } }).then(function (r) { return r.json(); });
-      })
-      .then(function (info) {
-        if (!info || !info.ok) { $('c-bounty-check').textContent = '⚠ collect-info unavailable'; return; }
-        var prefix = info.derivation_prefix;
-        var suffix = info.derivation_suffix;
-        var senderPub = info.sender_pubkey;
-        var payoutAddr = info.payout_address;
-        // CWI pre-check: derive the address the wallet controls.
-        if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') {
-          $('c-bounty-check').textContent = '⚠ Fundy wallet not detected (open in Fundy)';
+    var auth = { headers: { 'Authorization': 'Bearer ' + t } };
+    var getJ = function (path) { return fetch(API + path, auth).then(function (r) { return r.json(); }); };
+    var say = function (html) { $('c-bounty-check').innerHTML = html; };
+
+    Promise.all([getJ('/api/bounties?status=paid'), getJ('/api/bounties?status=claimed')]).then(function (rs) {
+      var all = [].concat((rs[0] && rs[0].bounties) || [], (rs[1] && rs[1].bounties) || []);
+      // Only rows that are prepared, not yet collected, and (when the list says who won) won by THIS account.
+      var mine = all.filter(function (b) {
+        return b.payout_address && !b.collected_at && (b.status === 'paid' || b.status === 'claimed') &&
+               (!b.winner_account || b.winner_account === account.id);
+      });
+      mine.sort(function (a, b) { return (a.status === 'paid' ? 0 : 1) - (b.status === 'paid' ? 0 : 1); });  // paid first
+      // collect-info is the authority on ownership: take the first one it serves us.
+      var tryNext = function (i) {
+        if (i >= mine.length) { box.style.display = 'none'; return null; }
+        return getJ('/api/bounties/' + encodeURIComponent(mine[i].id) + '/collect-info').then(function (info) {
+          return (info && info.ok) ? { b: mine[i], info: info } : tryNext(i + 1);
+        });
+      };
+      return tryNext(0);
+    }).then(function (hit) {
+      if (!hit) return;
+      var b = hit.b, info = hit.info;
+      var payoutAddr = info.payout_address || b.payout_address;
+      box.style.display = 'flex';
+      $('c-bounty-b').textContent = 'Bounty prize: ' + b.prize_sats + ' sats';
+      $('c-bounty-s').textContent = payoutAddr;
+      if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') { say('⚠ Fundy wallet not detected (open this page in Fundy)'); return; }
+      var cwi = window.CWI;
+      var wantIdentity = info.prepare_identity_pubkey || account.identity_pubkey;
+      // 1. Right wallet? (switching wallets in Fundy is easy to miss)
+      return cwi.getPublicKey({ identityKey: true }).then(function (idr) {
+        if (wantIdentity && idr && idr.publicKey && idr.publicKey !== wantIdentity) {
+          say('<span style="color:#f87171">✗ Wrong wallet open. Switch Fundy to the wallet that won this bounty, then reload.</span>');
           return;
         }
-        window.CWI.getPublicKey({
-          protocolID: [2, '3241645161d8'],
-          keyID: prefix + ' ' + suffix,
-          counterparty: senderPub,
-          forSelf: true
-        }).then(function (res) {
-          var pubHex = res.publicKey; // 66-char compressed hex
-          // Ask the Worker to derive the P2PKH address and compare.
-          return verifyPayoutAddr(bountyId, pubHex, t);
-        }).then(function (vj) {
-          var el = $('c-bounty-check');
-          if (vj && vj.match) {
-            el.innerHTML = '<span style="color:#4ade80">✓ Your wallet controls this prize address</span>';
-          } else {
-            el.innerHTML = '<span style="color:#f87171">✗ MISMATCH: do not pay<br><small>expected ' + payoutAddr + '<br>got ' + (vj && vj.derived || '?') + '</small></span>';
-          }
-        }).catch(function (e) {
-          $('c-bounty-check').textContent = '⚠ CWI check failed: ' + (e.message || e);
-        });
-      })
-      .catch(function (e) {
-        $('c-bounty-check').textContent = '⚠ ' + (e.message || e);
+        // 2. Pre-check: the address this wallet derives must be the prize address.
+        return cwi.getPublicKey({ protocolID: [2, '3241645161d8'], keyID: info.derivation_prefix + ' ' + info.derivation_suffix,
+                                  counterparty: info.sender_pubkey, forSelf: true })
+          .then(function (res) { return verifyPayoutAddr(b.id, res.publicKey, t); })
+          .then(function (vj) {
+            if (!(vj && vj.match)) {
+              say('<span style="color:#f87171">✗ MISMATCH: do not pay<br><small>expected ' + payoutAddr + '<br>got ' + ((vj && vj.derived) || '?') + '</small></span>');
+              return;
+            }
+            var ok = '<span style="color:#4ade80">✓ Your wallet controls this prize address</span>';
+            if (b.status !== 'paid' || !(info.payout_txid || b.payout_txid)) { say(ok + '<br><small>Waiting for the payout to be sent.</small>'); return; }
+            if (typeof cwi.internalizeAction !== 'function') { say(ok + '<br>⚠ This wallet can\'t collect (no internalizeAction).'); return; }
+            say(ok + '<br><button class="btn btn-sm" id="b-bounty-collect" style="margin-top:6px">💰 COLLECT ' + b.prize_sats + ' SATS</button>');
+            $('b-bounty-collect').onclick = function () { collectBounty(b, info, t, cwi, payoutAddr); };
+          });
       });
+    }).catch(function (e) { say('⚠ ' + ((e && e.message) || e)); });
+  }
+
+  // COLLECT: hand the paid prize to the wallet as a BRC-29 'wallet payment'.
+  // The wallet re-derives the key from (its root key, sender_pubkey, prefix/suffix) and adopts the output.
+  function collectBounty(b, info, t, cwi, payoutAddr) {
+    var API = (window.DSDA_API_BASE || '');
+    var btn = $('b-bounty-collect');
+    var txid = info.payout_txid || b.payout_txid;
+    var hexToBytes = function (h) { var a = []; for (var i = 0; i < h.length; i += 2) a.push(parseInt(h.substr(i, 2), 16)); return a; };
+    btn.disabled = true; btn.textContent = 'Fetching payment…';
+    var beefP = info.beef ? Promise.resolve(info.beef)
+      : fetch('https://api.whatsonchain.com/v1/bsv/main/tx/' + txid + '/beef').then(function (r) { if (!r.ok) throw new Error('could not fetch the payment (BEEF ' + r.status + ')'); return r.text(); });
+    var outP = (typeof info.output_index === 'number') ? Promise.resolve(info.output_index)
+      : fetch('https://api.whatsonchain.com/v1/bsv/main/tx/hash/' + txid).then(function (r) { return r.json(); }).then(function (tx) {
+          var v = (tx.vout || []).filter(function (o) { return o.scriptPubKey && o.scriptPubKey.addresses && o.scriptPubKey.addresses.indexOf(payoutAddr) >= 0; });
+          if (v.length !== 1) throw new Error('prize output not found in ' + txid.slice(0, 8) + '…');
+          if (Math.round(v[0].value * 1e8) !== Number(b.prize_sats)) throw new Error('prize output is ' + Math.round(v[0].value * 1e8) + ' sats, expected ' + b.prize_sats);
+          return v[0].n;
+        });
+    Promise.all([beefP, outP]).then(function (r) {
+      var beefHex = String(r[0]).trim(), outputIndex = r[1];
+      // AtomicBEEF (BRC-95) = 01010101 + txid (reversed bytes) + BEEF
+      var atomic = [1, 1, 1, 1].concat(hexToBytes(txid).reverse(), hexToBytes(beefHex));
+      btn.textContent = 'Approve in Fundy…';
+      return cwi.internalizeAction({
+        tx: atomic,
+        outputs: [{ outputIndex: outputIndex, protocol: 'wallet payment',
+                    paymentRemittance: { derivationPrefix: info.derivation_prefix, derivationSuffix: info.derivation_suffix, senderIdentityKey: info.sender_pubkey } }],
+        description: 'DSDA Arcade bounty prize',
+        labels: ['dsda-bounty']
+      });
+    }).then(function (res) {
+      if (!res || res.accepted === false) throw new Error('wallet did not accept the payment');
+      $('c-bounty-check').innerHTML = '<span style="color:#4ade80">✓ Collected! Check your Fundy balance.</span>';
+      return fetch(API + '/api/bounties/' + encodeURIComponent(b.id) + '/collected', {
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ txid: txid })
+      }).catch(function () {});
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = '💰 COLLECT ' + b.prize_sats + ' SATS';
+      toast('Collect failed: ' + ((e && e.message) || e));
+    });
   }
 
   // Compressed pubkey hex → P2PKH: send to Worker for verification (uses @bsv/sdk server-side).
