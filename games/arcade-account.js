@@ -79,13 +79,22 @@
     return api('/nonce').then(function (n) {
       var nonce = n.j.nonce;
       var proto = { protocolID: [0, 'dsda ca login'], keyID: 'login', counterparty: 'anyone' };
+      // Fetch the login key AND the identity key (for identity_pubkey backfill).
+      // The identity key is the wallet's ROOT pubkey — same invariant as link-wallet.
+      var idP = (window.CWI.getPublicKey && typeof window.CWI.getPublicKey === 'function')
+        ? window.CWI.getPublicKey({ identityKey: true })
+        : Promise.resolve({ publicKey: '' });
       return window.CWI.getPublicKey({ protocolID: proto.protocolID, keyID: proto.keyID, counterparty: proto.counterparty, forSelf: true })
         .then(function (pk) {
           var data = Array.from(new TextEncoder().encode(nonce));
           return window.CWI.createSignature({ data: data, protocolID: proto.protocolID, keyID: proto.keyID, counterparty: proto.counterparty, forSelf: true })
             .then(function (sg) {
               var hex = Array.from(sg.signature).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-              return api('/login-brc100', 'POST', { nonce: nonce, publicKey: pk.publicKey, signature: hex });
+              return idP.then(function (ik) {
+                var payload = { nonce: nonce, publicKey: pk.publicKey, signature: hex };
+                if (ik && ik.publicKey) payload.identityPub = ik.publicKey;
+                return api('/login-brc100', 'POST', payload);
+              });
             });
         });
     }).then(function (r) {
