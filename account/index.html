@@ -574,6 +574,7 @@
 
   // Bounty Collect: fetch claimed bounties, run CWI pre-check on the derived address.
   function loadBountyCollect(account, isOwner) {
+    var bountyId = null;
     var box = $('c-bounty-collect');
     if (!isOwner || !account.wallet_linked) { box.style.display = 'none'; return; }
     var t = window.DSDA.account.getToken();
@@ -587,6 +588,7 @@
         var active = bounties.filter(function (b) { return b.status === 'claimed' && b.payout_address; });
         if (!active.length) { box.style.display = 'none'; return; }
         var b = active[0];
+        bountyId = b.id;   // the later .then callbacks can't see `b` (function scope)
         box.style.display = 'flex';
         $('c-bounty-b').textContent = 'Bounty prize: ' + b.prize_sats + ' sats';
         $('c-bounty-s').textContent = b.payout_address;
@@ -612,7 +614,7 @@
         }).then(function (res) {
           var pubHex = res.publicKey; // 66-char compressed hex
           // Ask the Worker to derive the P2PKH address and compare.
-          return verifyPayoutAddr(b.id, pubHex, t);
+          return verifyPayoutAddr(bountyId, pubHex, t);
         }).then(function (vj) {
           var el = $('c-bounty-check');
           if (vj && vj.match) {
