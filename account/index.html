@@ -547,8 +547,13 @@
     });
     // on-chain
     var oc = $('c-onchain');
-    if (account.address) { oc.className = 'onchain'; $('c-onchain-b').textContent = 'On-chain identity linked'; $('c-onchain-s').textContent = account.address.slice(0, 10) + '… · milestones coming soon'; $('b-link-wallet').style.display = 'none'; }
-    else { oc.className = 'onchain dim'; $('c-onchain-b').textContent = 'Connect a wallet to go on-chain'; $('c-onchain-s').textContent = 'anchor your scores on BSV'; $('b-link-wallet').style.display = 'inline-block'; }
+    // A wallet LOGIN sets players.address but not identity_pubkey (the payout binding).
+    // Prizes/tips need identity_pubkey, so an owner who signed in with a wallet but
+    // never linked it gets the Link button too. Never shown on someone else's card.
+    var prizeReady = !!(account.wallet_linked || account.identity_pubkey);
+    if (account.address && (prizeReady || !isOwner)) { oc.className = 'onchain'; $('c-onchain-b').textContent = 'On-chain identity linked'; $('c-onchain-s').textContent = account.address.slice(0, 10) + '… · milestones coming soon'; $('b-link-wallet').style.display = 'none'; }
+    else if (account.address) { oc.className = 'onchain'; $('c-onchain-b').textContent = 'Wallet signed in'; $('c-onchain-s').textContent = 'link it once to receive prizes & tips'; $('b-link-wallet').textContent = '🔐 Link Wallet'; $('b-link-wallet').style.display = 'inline-block'; }
+    else { oc.className = 'onchain dim'; $('c-onchain-b').textContent = 'Connect a wallet to go on-chain'; $('c-onchain-s').textContent = 'anchor your scores on BSV'; $('b-link-wallet').style.display = isOwner ? 'inline-block' : 'none'; }
     // url + qr
     var url = location.origin + '/account?player=' + profile.id;
     $('c-url').textContent = 'ds-da.ca/account?player=' + profile.id.slice(0, 8);
