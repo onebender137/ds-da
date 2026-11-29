@@ -27,6 +27,13 @@
     .pill.settled{ color:var(--dim); }
     .pill.expired{ color:var(--red); border-color:rgba(255,107,107,.4); }
     .timeleft{ font-size:12px; color:var(--dim); }
+    /* Winner banner — clean "WINNER" title on a finished (settled) challenge. */
+    .winner{ margin:0 0 18px; padding:18px 16px; border:1px solid rgba(255,213,74,.45); border-radius:14px; background:linear-gradient(180deg,rgba(255,213,74,.14),rgba(255,213,74,.03)); text-align:center; box-shadow:inset 0 0 24px rgba(255,213,74,.10); }
+    .winner-k{ font-size:11px; letter-spacing:.3em; color:var(--gold); margin-bottom:8px; }
+    .winner-name{ font-size:22px; font-weight:700; color:#fff; letter-spacing:.04em; word-break:break-all; }
+    .winner-name.you{ color:var(--gold); }
+    .stand tr.winner-row td{ background:rgba(255,213,74,.08); }
+    .stand tr.winner-row .rank{ color:var(--gold); }
     .grid{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:18px; }
     .kv{ border:1px solid rgba(255,255,255,.08); border-radius:10px; padding:12px; }
     .kv .k{ font-size:10px; letter-spacing:.18em; color:var(--dim); margin-bottom:6px; }
@@ -65,7 +72,7 @@
 <body>
   <div class="wrap">
     <div class="top">
-      <a href="/games/">← ARCADE</a>
+      <a href="/account/" id="back-link">← CHALLENGES</a>
       <span class="tag">DSDA · CHALLENGE</span>
     </div>
     <div id="stage"></div>
@@ -109,6 +116,14 @@
       html += '<p class="eyebrow">' + (isCreator ? 'YOUR CHALLENGE' : 'CHALLENGE') + '</p>';
       html += '<h1>' + CH.esc(d.title || 'Challenge') + '</h1>';
       html += '<div class="status-line"><span class="pill' + pillCls + '">' + CH.status(st) + '</span><span class="timeleft">' + CH.timeLeft(d) + '</span></div>';
+      // Winner banner — a clean "WINNER" title on a finished (settled) challenge.
+      if (st === 'settled') {
+        var winner = (d.results || []).find(function (r) { return r.rank === 1; });
+        if (winner) {
+          var youW = winner.handle === myHandle;
+          html += '<div class="winner"><div class="winner-k">🏆 WINNER</div><div class="winner-name' + (youW ? ' you' : '') + '">' + CH.esc(winner.handle) + (youW ? ' ·YOU' : '') + '</div></div>';
+        }
+      }
       html += '<div class="grid">';
       html += '<div class="kv"><div class="k">GAMES</div><div class="v">' + CH.gamesLabel(d.games) + '</div></div>';
       html += '<div class="kv"><div class="k">ATTEMPTS</div><div class="v">' + (d.attempts || 1) + ' each</div></div>';
@@ -161,7 +176,7 @@
       if (st === 'settled' && results.length) {
         html += '<div class="section"><div class="h">FINAL RESULT</div><table class="stand"><thead><tr><th>RANK</th><th>PLAYER</th><th>WINS</th><th>POINTS</th></tr></thead><tbody>';
         results.forEach(function (r) {
-          html += '<tr><td class="rank">#' + r.rank + '</td><td>' + CH.esc(r.handle) + (r.handle === myHandle ? ' <span class="you" style="color:var(--gold)">·YOU</span>' : '') + '</td><td>' + (r.game_wins || 0) + '</td><td class="score">' + (r.points || 0) + '</td></tr>';
+          html += '<tr' + (r.rank === 1 ? ' class="winner-row"' : '') + '><td class="rank">#' + r.rank + '</td><td>' + CH.esc(r.handle) + (r.handle === myHandle ? ' <span class="you" style="color:var(--gold)">·YOU</span>' : '') + '</td><td>' + (r.game_wins || 0) + '</td><td class="score">' + (r.points || 0) + '</td></tr>';
         });
         html += '</tbody></table></div>';
       }
@@ -235,7 +250,7 @@
     function load() {
       CH.api('/' + id).then(function (r) {
         if (!r.ok || !r.j.id) {
-          card('<p class="eyebrow">NOT FOUND</p><h1>No such challenge</h1><p class="sub">The link may be cut off, or the challenge was removed.</p><div class="actions"><a class="btn ghost" href="/games/">← Back to arcade</a></div>');
+          card('<p class="eyebrow">NOT FOUND</p><h1>No such challenge</h1><p class="sub">The link may be cut off, or the challenge was removed.</p><div class="actions"><a class="btn ghost" href="/account/">← Back to challenges</a></div>');
           return;
         }
         render(r.j);
@@ -247,6 +262,19 @@
           }, 10000);
         }
       });
+    }
+
+    // Back button ("← CHALLENGES"): return to the challenges listing the user
+    // came from. If we arrived from within the site (same-origin referrer —
+    // e.g. the challenges list on /account/), history.back() takes them to that
+    // exact page. For a fresh tab / shared link with no referrer, the href
+    // (=/account/) lands them on the profile card's challenges list instead.
+    var back = document.getElementById('back-link');
+    if (back) {
+      var ref = document.referrer;
+      if (ref && ref.indexOf(location.origin) === 0) {
+        back.onclick = function (e) { e.preventDefault(); history.back(); };
+      }
     }
 
     if (!id) { noId(); return; }
