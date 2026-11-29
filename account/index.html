@@ -556,10 +556,10 @@
             <div class="ch-list" id="c-chal-list"></div>
           </div>
           <!-- Admin Payout Panel — visible only to admin accounts (server-gated) -->
-          <div class="full-w onchain" id="c-admin-payout" style="display:none">
+          <div class="full-w onchain" id="c-admin-payout" style="display:none;max-width:100%;box-sizing:border-box;overflow-x:hidden">
             <span class="ic">🏦</span>
-            <div class="t"><b>Admin: Pending Payouts</b><span id="c-admin-payout-s" style="margin-left:8px;font-size:0.85em;color:var(--dim)">loading…</span></div>
-            <div id="c-admin-payout-list" style="margin-top:10px"></div>
+            <div class="t" style="max-width:100%;overflow:hidden"><b>Admin: Pending Payouts</b><span id="c-admin-payout-s" style="margin-left:8px;font-size:0.85em;color:var(--dim)">loading…</span></div>
+            <div id="c-admin-payout-list" style="margin-top:10px;max-width:100%;box-sizing:border-box"></div>
             <div style="margin-top:8px;font-size:0.8em;color:var(--dim)">Pay from: DSDA Bounties wallet</div>
           </div>
           <div class="full-w foot">
@@ -1010,15 +1010,15 @@
         list.innerHTML = '';
         data.bounties.forEach(function (b) {
           var div = document.createElement('div');
-          div.style.cssText = 'background:rgba(108,255,178,.06);border:1px solid rgba(108,255,178,.2);border-radius:8px;padding:10px;margin-bottom:8px;font-size:0.9em';
+          div.style.cssText = 'background:rgba(108,255,178,.06);border:1px solid rgba(108,255,178,.2);border-radius:8px;padding:10px;margin-bottom:8px;font-size:0.9em;max-width:100%;box-sizing:border-box;overflow-wrap:break-word;word-break:break-all';
           var addrSpan = document.createElement('span');
-          addrSpan.style.cssText = 'cursor:pointer;color:var(--green);text-decoration:underline';
+          addrSpan.style.cssText = 'cursor:pointer;color:var(--green);text-decoration:underline;word-break:break-all';
           addrSpan.textContent = b.payout_address || '(no address)';
           addrSpan.title = 'Click to copy';
           addrSpan.onclick = function () { navigator.clipboard.writeText(b.payout_address); addrSpan.textContent = 'copied!'; setTimeout(function(){ addrSpan.textContent = b.payout_address; }, 1500); };
           div.innerHTML = '<b>' + (b.winner_handle || '?') + '</b> · ' + b.prize_sats + ' sats · ' + b.game +
             '<br>age: ' + (b.account_age_days != null ? b.account_age_days + 'd' : '?') +
-            ' · attempts: ' + b.attempts_used +
+            ' · attempts: ' + b.attempts_used + ' / 3' +
             ' · bounty: ' + b.id.slice(0, 8) + '…' +
             '<br><span id="addr-' + b.id + '"></span>';
           div.querySelector('#addr-' + b.id).appendChild(addrSpan);
@@ -1028,7 +1028,7 @@
           var txInput = document.createElement('input');
           txInput.type = 'text';
           txInput.placeholder = 'paste txid…';
-          txInput.style.cssText = 'flex:1;background:rgba(0,0,0,.3);border:1px solid rgba(108,255,178,.2);border-radius:4px;padding:4px 8px;color:var(--ink);font-size:0.85em';
+          txInput.style.cssText = 'flex:1;min-width:0;background:rgba(0,0,0,.3);border:1px solid rgba(108,255,178,.2);border-radius:4px;padding:4px 8px;color:var(--ink);font-size:0.85em;word-break:break-all';
           var payBtn = document.createElement('button');
           payBtn.textContent = "I've paid";
           payBtn.style.cssText = 'background:rgba(108,255,178,.15);border:1px solid rgba(108,255,178,.3);border-radius:4px;padding:4px 12px;color:var(--green);cursor:pointer;font-size:0.85em';
@@ -1069,6 +1069,11 @@
     var payoutAddr = info.payout_address || b.payout_address;
     q('c-bounty-b').textContent = 'Bounty prize: ' + b.prize_sats + ' sats';
     q('c-bounty-s').textContent = payoutAddr;
+    // Non-collectable via page: payout went to the winner's own address (not BRC-29 derived).
+    if (account.address && payoutAddr === account.address) {
+      say('<span style="color:#fbbf24">⚠ Paid to your own wallet — recover in Fundy (1.8.8)</span>');
+      return;
+    }
     if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') { say('⚠ Fundy wallet not detected (open this page in Fundy)'); return; }
     var cwi = window.CWI;
     var wantIdentity = info.prepare_identity_pubkey || account.identity_pubkey;
