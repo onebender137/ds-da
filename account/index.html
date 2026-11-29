@@ -1064,7 +1064,12 @@
       var acc = window.DSDA.account.getAccount();
       // pull() logs out on a 401, so no token/account here = session expired.
       if (!window.DSDA.account.getToken() || !acc || !acc.id) { show('login'); msg('Your session expired — log in again.', 'err'); return; }
-      return fetch((window.DSDA_API_BASE || '') + '/api/account/profile/' + acc.id)
+      // Send the Bearer token so the server recognizes this as the OWNER's own
+      // view and returns full-precision recentGames/scoreHistory timestamps
+      // (a public / tokenless fetch gets day-rounded times).
+      return fetch((window.DSDA_API_BASE || '') + '/api/account/profile/' + acc.id, {
+        headers: { 'Authorization': '***' + window.DSDA.account.getToken() }
+      })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           if (!j || !j.profile) throw new Error('profile not found');
