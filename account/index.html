@@ -781,7 +781,9 @@
     var top = 0, total = 0;
     games.forEach(function (g) { top = Math.max(top, scores[g] || 0); total += scores[g] || 0; });
     $('c-cabs').textContent = games.length;
-    $('c-plays').textContent = fmt(sync ? (sync.plays || 0) : 0);
+    // GAMES PLAYED: the owner's card prefers the live sync count; the public
+    // view (someone else's card) reads profile.plays from the API.
+    $('c-plays').textContent = fmt((sync && sync.plays) || profile.plays || 0);
     $('c-top').textContent = fmt(top);
     $('c-total').textContent = fmt(total);
     // Season points = the normalized payout metric (top-10 rank points), not the raw sum.
@@ -897,9 +899,10 @@
         $('c-gb-list').innerHTML = '<li class="gb-empty">Leaderboard unavailable</li>';
       });
     }
-    // streak
-    if (sync && sync.daily && sync.daily.streak) $('c-streak').textContent = sync.daily.streak + ' days';
-    else $('c-streak').textContent = '—';
+    // streak — the owner's card prefers the live sync streak; the public view
+    // (someone else's card) reads profile.streak from the API.
+    var streakVal = (sync && sync.daily && sync.daily.streak) || profile.streak || 0;
+    $('c-streak').textContent = streakVal ? streakVal + ' days' : '—';
     // badges
     var earned = profile.badges || [];
     $('c-badges-n').textContent = earned.length + ' / ' + Object.keys(BADGES).length;
