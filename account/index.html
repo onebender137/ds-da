@@ -261,6 +261,11 @@
           <div class="t"><b id="c-onchain-b">Connect a wallet to go on-chain</b><span id="c-onchain-s">anchor your scores on BSV</span></div>
           <button class="btn btn-sm" id="b-link-wallet" style="display:none">🔐 Link Wallet</button>
         </div>
+        <div class="onchain" id="c-bounty-collect" style="display:none">
+          <span class="ic">💰</span>
+          <div class="t"><b id="c-bounty-b">Bounty prize ready</b><span id="c-bounty-s">checking…</span></div>
+          <div id="c-bounty-check" style="font-size:0.85em;margin-top:4px"></div>
+        </div>
         <div class="challenges" id="c-challenges" style="display:none">
           <div class="k"><span>CHALLENGES</span><a href="/challenge/new.html" id="c-new-chal">＋ NEW</a></div>
           <div class="ch-list" id="c-chal-list"></div>
@@ -563,6 +568,75 @@
     loadRank(profile.id);
     // Challenges tab (owner view only — a public card has no session, so no /mine).
     loadChallenges(account, isOwner);
+    // Bounty Collect pre-check (owner + wallet-linked only).
+    loadBountyCollect(account, isOwner);
+  }
+
+  // Bounty Collect: fetch claimed bounties, run CWI pre-check on the derived address.
+  function loadBountyCollect(account, isOwner) {
+    var box = $('c-bounty-collect');
+    if (!isOwner || !account.wallet_linked) { box.style.display = 'none'; return; }
+    var t = window.DSDA.account.getToken();
+    if (!t) { box.style.display = 'none'; return; }
+    var API = (window.DSDA_API_BASE || '');
+    // Fetch claimed bounties for this player.
+    fetch(API + '/api/bounties/claimed', { headers: { 'Authorization': 'Bearer ' + t } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var bounties = (j && j.bounties) || [];
+        var active = bounties.filter(function (b) { return b.status === 'claimed' && b.payout_address; });
+        if (!active.length) { box.style.display = 'none'; return; }
+        var b = active[0];
+        box.style.display = 'flex';
+        $('c-bounty-b').textContent = 'Bounty prize: ' + b.prize_sats + ' sats';
+        $('c-bounty-s').textContent = b.payout_address;
+        // Fetch collect-info for the derivation fields.
+        return fetch(API + '/api/bounties/' + b.id + '/collect-info', { headers: { 'Authorization': 'Bearer ' + t } }).then(function (r) { return r.json(); });
+      })
+      .then(function (info) {
+        if (!info || !info.ok) { $('c-bounty-check').textContent = '⚠ collect-info unavailable'; return; }
+        var prefix = info.derivation_prefix;
+        var suffix = info.derivation_suffix;
+        var senderPub = info.sender_pubkey;
+        var payoutAddr = info.payout_address;
+        // CWI pre-check: derive the address the wallet controls.
+        if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') {
+          $('c-bounty-check').textContent = '⚠ Fundy wallet not detected (open in Fundy)';
+          return;
+        }
+        window.CWI.getPublicKey({
+          protocolID: [2, '3241645161d8'],
+          keyID: prefix + ' ' + suffix,
+          counterparty: senderPub,
+          forSelf: true
+        }).then(function (res) {
+          var pubHex = res.publicKey; // 66-char compressed hex
+          // Ask the Worker to derive the P2PKH address and compare.
+          return verifyPayoutAddr(b.id, pubHex, t);
+        }).then(function (vj) {
+          var el = $('c-bounty-check');
+          if (vj && vj.match) {
+            el.innerHTML = '<span style="color:#4ade80">✓ Your wallet controls this prize address</span>';
+          } else {
+            el.innerHTML = '<span style="color:#f87171">✗ MISMATCH: do not pay<br><small>expected ' + payoutAddr + '<br>got ' + (vj && vj.derived || '?') + '</small></span>';
+          }
+        }).catch(function (e) {
+          $('c-bounty-check').textContent = '⚠ CWI check failed: ' + (e.message || e);
+        });
+      })
+      .catch(function (e) {
+        $('c-bounty-check').textContent = '⚠ ' + (e.message || e);
+      });
+  }
+
+  // Compressed pubkey hex → P2PKH: send to Worker for verification (uses @bsv/sdk server-side).
+  function verifyPayoutAddr(bountyId, pubHex, t) {
+    var API = (window.DSDA_API_BASE || '');
+    return fetch(API + '/api/bounties/' + bountyId + '/verify-address', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pubkey: pubHex })
+    }).then(function (r) { return r.json(); });
   }
 
   // Challenges tab: fetch the player's open/recent challenges via /api/challenge/mine.
