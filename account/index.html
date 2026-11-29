@@ -775,9 +775,11 @@
       });
       $('c-recent-games').style.display = 'block';
     }
-    // score chart
+    // score chart — 30-day cumulative from the full history (scoreHistory),
+    // falling back to the recent-20 list if the backend hasn't shipped it yet.
     if (window._drawChart) {
-      window._drawChart(recentGames.map(function (rg) {
+      var chartGames = (profile.scoreHistory && profile.scoreHistory.length ? profile.scoreHistory : recentGames);
+      window._drawChart(chartGames.map(function (rg) {
         var ts = typeof rg.created === 'number' && rg.created < 1e12 ? rg.created * 1000 : rg.created;
         return { date: new Date(ts).toISOString(), score: Number(rg.score) || 0 };
       }));
@@ -1272,7 +1274,7 @@
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
 
-      if (data.length < 2) {
+      if (!data.length || data[data.length - 1].score <= 0) {
         ctx.fillStyle = 'rgba(139,147,163,0.6)';
         ctx.font = '11px Inter, sans-serif';
         ctx.textAlign = 'center';
@@ -1341,45 +1343,58 @@
       ctx.fillStyle = grad;
       ctx.fill();
 
-      // Dots
-      for (var m = 0; m < data.length; m++) {
-        var dx = pad.left + (plotW / (data.length - 1)) * m;
-        var dy = pad.top + plotH - (data[m].score / maxScore) * plotH;
-        ctx.beginPath();
-        ctx.arc(dx, dy, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#c9a227';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(10,15,26,0.8)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
+      // Endpoint dot — marks the current 30-day total at the right edge
+      var ex = pad.left + plotW;
+      var ey = pad.top + plotH - (data[data.length - 1].score / maxScore) * plotH;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#c9a227';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(10,15,26,0.8)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
 
-    // Expose for the card loader
+    // Expose for the card loader.
+    // games: array of {date, score} (date = ISO string). We build a fixed
+    // 30-day window ending today (local time) and plot CUMULATIVE points, so
+    // the line is a gradual rising slope that flattens on days with no games —
+    // not a per-day spike chart that only spans the days that have data.
+    function dayKey(tsMs) {
+      var d = new Date(tsMs);
+      return d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+    }
     window._drawChart = function (games) {
-      // games: array of {date, score}
-      data = (games || []).filter(function (g) { return g.date && g.score; }).map(function (g) {
-        return { date: g.date, score: g.score };
-      }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-      // Take last 14 days
-      var cutoff = new Date();
-      cutoff.setDate(cutoff.getDate() - 14);
-      var cutoffStr = cutoff.toISOString();
-      data = data.filter(function (d) { return d.date >= cutoffStr; });
-      // Aggregate by day (sum scores per day)
       var byDay = {};
-      data.forEach(function (d) {
-        var day = d.date.split('T')[0];
-        byDay[day] = (byDay[day] || 0) + d.score;
+      (games || []).forEach(function (g) {
+        if (!g.date || !g.score) return;
+        var key = dayKey(new Date(g.date).getTime());
+        byDay[key] = (byDay[key] || 0) + g.score;
       });
-      data = Object.keys(byDay).sort().map(function (day) {
-        return { date: day, score: byDay[day] };
-      });
-      $('c-chart-range').textContent = data.length + ' days';
+      data = [];
+      var run = 0;
+      for (var i = 30 - 1; i >= 0; i--) {
+        var d = new Date();
+        d.setDate(d.getDate() - i);
+        var key = dayKey(d.getTime());
+        run += byDay[key] || 0;
+        data.push({ date: key, score: run });
+      }
+      $('c-chart-range').textContent = '30 days';
       drawChart();
     };
 
-    // Redraw on resize
+    // Redraw whenever the canvas is (re)laid out — including the INITIAL
+    // layout, which can land AFTER the card loader first calls _drawChart
+    // (the canvas is 0×0 until the browser commits the card's layout, so a
+    // single early draw renders nothing). The observer fires on first observe
+    // and on every size change; setting canvas.width/height changes the backing
+    // store, not the CSS box, so it doesn't re-trigger (no loop).
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function () { drawChart(); }).observe(canvas);
+    }
     var resizeTimer;
     window.addEventListener('resize', function () {
       clearTimeout(resizeTimer);
