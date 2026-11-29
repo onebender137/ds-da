@@ -555,6 +555,13 @@
             <div class="k"><span>CHALLENGES</span><a href="/challenge/new.html" id="c-new-chal">＋ NEW</a></div>
             <div class="ch-list" id="c-chal-list"></div>
           </div>
+          <!-- Admin Payout Panel — visible only to admin accounts (server-gated) -->
+          <div class="full-w onchain" id="c-admin-payout" style="display:none">
+            <span class="ic">🏦</span>
+            <div class="t"><b>Admin: Pending Payouts</b><span id="c-admin-payout-s" style="margin-left:8px;font-size:0.85em;color:var(--dim)">loading…</span></div>
+            <div id="c-admin-payout-list" style="margin-top:10px"></div>
+            <div style="margin-top:8px;font-size:0.8em;color:var(--dim)">Pay from: DSDA Bounties wallet</div>
+          </div>
           <div class="full-w foot">
             <div class="qr" id="c-qr"></div>
             <div class="info">
@@ -936,6 +943,7 @@
     loadChallenges(account, isOwner);
     // Bounty Collect pre-check (owner + wallet-linked only).
     loadBountyCollect(account, isOwner);
+    loadAdminPayout(account, isOwner);
   }
 
   // Bounty Collect: fetch claimed bounties, run CWI pre-check on the derived address.
@@ -979,6 +987,80 @@
       });
       return chain;
     }).catch(function () {});
+  }
+
+  // Admin Payout Panel — visible only to admin accounts (server-gated via ADMIN_ACCOUNT_IDS).
+  function loadAdminPayout(account, isOwner) {
+    var panel = $('c-admin-payout');
+    panel.style.display = 'none';
+    if (!isOwner) return;
+    var t = window.DSDA.account.getToken();
+    if (!t) return;
+    var API = (window.DSDA_API_BASE || '');
+    fetch(API + '/api/bounties/admin/pending', { headers: { 'Authorization': 'Bearer ' + t } })
+      .then(function (r) {
+        if (r.status === 403 || r.status === 401) return null; // not admin
+        return r.json();
+      })
+      .then(function (data) {
+        if (!data || !data.ok || !data.bounties || !data.bounties.length) return;
+        panel.style.display = 'flex';
+        $('c-admin-payout-s').textContent = data.bounties.length + ' pending';
+        var list = $('c-admin-payout-list');
+        list.innerHTML = '';
+        data.bounties.forEach(function (b) {
+          var div = document.createElement('div');
+          div.style.cssText = 'background:rgba(108,255,178,.06);border:1px solid rgba(108,255,178,.2);border-radius:8px;padding:10px;margin-bottom:8px;font-size:0.9em';
+          var addrSpan = document.createElement('span');
+          addrSpan.style.cssText = 'cursor:pointer;color:var(--green);text-decoration:underline';
+          addrSpan.textContent = b.payout_address || '(no address)';
+          addrSpan.title = 'Click to copy';
+          addrSpan.onclick = function () { navigator.clipboard.writeText(b.payout_address); addrSpan.textContent = 'copied!'; setTimeout(function(){ addrSpan.textContent = b.payout_address; }, 1500); };
+          div.innerHTML = '<b>' + (b.winner_handle || '?') + '</b> · ' + b.prize_sats + ' sats · ' + b.game +
+            '<br>age: ' + (b.account_age_days != null ? b.account_age_days + 'd' : '?') +
+            ' · attempts: ' + b.attempts_used +
+            ' · bounty: ' + b.id.slice(0, 8) + '…' +
+            '<br><span id="addr-' + b.id + '"></span>';
+          div.querySelector('#addr-' + b.id).appendChild(addrSpan);
+          // "I've paid" input
+          var inputRow = document.createElement('div');
+          inputRow.style.cssText = 'margin-top:6px;display:flex;gap:6px;align-items:center';
+          var txInput = document.createElement('input');
+          txInput.type = 'text';
+          txInput.placeholder = 'paste txid…';
+          txInput.style.cssText = 'flex:1;background:rgba(0,0,0,.3);border:1px solid rgba(108,255,178,.2);border-radius:4px;padding:4px 8px;color:var(--ink);font-size:0.85em';
+          var payBtn = document.createElement('button');
+          payBtn.textContent = "I've paid";
+          payBtn.style.cssText = 'background:rgba(108,255,178,.15);border:1px solid rgba(108,255,178,.3);border-radius:4px;padding:4px 12px;color:var(--green);cursor:pointer;font-size:0.85em';
+          var statusSpan = document.createElement('span');
+          statusSpan.style.cssText = 'font-size:0.8em;margin-left:4px';
+          payBtn.onclick = function () {
+            var txid = txInput.value.trim();
+            if (!txid) { statusSpan.textContent = 'enter txid'; statusSpan.style.color = '#f87171'; return; }
+            statusSpan.textContent = 'verifying…'; statusSpan.style.color = 'var(--dim)';
+            fetch(API + '/api/bounties/admin/paid', {
+              method: 'POST',
+              headers: { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ bounty_id: b.id, txid: txid })
+            }).then(function (r) { return r.json(); }).then(function (res) {
+              if (res.ok) {
+                statusSpan.textContent = res.already ? '✓ already paid' : '✓ paid';
+                statusSpan.style.color = 'var(--green)';
+                txInput.value = '';
+              } else {
+                statusSpan.textContent = '✗ ' + (res.error || 'failed');
+                statusSpan.style.color = '#f87171';
+              }
+            }).catch(function () { statusSpan.textContent = '✗ network error'; statusSpan.style.color = '#f87171'; });
+          };
+          inputRow.appendChild(txInput);
+          inputRow.appendChild(payBtn);
+          inputRow.appendChild(statusSpan);
+          div.appendChild(inputRow);
+          list.appendChild(div);
+        });
+      })
+      .catch(function () {});
   }
 
   function renderPrize(box, b, info, t, account) {
