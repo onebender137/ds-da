@@ -364,6 +364,7 @@
     <button id="menuStart" class="mbtn primary sel">START GAME</button>
     <button id="menuHow" class="mbtn">HOW TO PLAY</button>
     <button id="menuScores" class="mbtn">BIG BLOCKERS</button>
+    <button id="menuGfx" class="mbtn">GFX: AUTO</button>
     <button id="menuSite" class="mbtn">BACK TO DSDA ARCADE</button>
   </div>
   <p class="menu-hint" id="menuHint">← → move · ↓ soft drop · ↑/SPACE hard drop · P pause · M music</p>
@@ -422,6 +423,7 @@
 <noscript><p style="position:fixed;top:40%;width:100%;text-align:center">JavaScript is required.</p></noscript>
 
 <script src="sim.js?v=1"></script>
+<script src="../gfx.js?v=1"></script>
 
 <script type="module">
 'use strict';
@@ -847,6 +849,7 @@ window.__dbPhase = () => phase;
 window.__dbGameOver = () => { if (simState && simState.phase === 'over') onGameOverUI(); };
 window.__dbSubmit = (n, s) => submitGlobal(n, s);  // test hook: exercise the public board post path
 let phase = 'menu'; // menu | paused | over  (falling/clearing/settling mirror simState.phase)
+let gfxDir = null, gfxPending = null;   // shared gfx (games/gfx.js) — render only
 let fps = 0;
 const keysDown = new Set();
 let heldLeft = false, heldRight = false;
@@ -1694,6 +1697,7 @@ function activateMenu() {
   if (id === 'menuStart') startGameFromMenu();
   else if (id === 'menuHow') $('howto').classList.toggle('hidden');
   else if (id === 'menuScores') showScores();
+  else if (id === 'menuGfx' && window.DSDAGfx) { const o = ['auto', 'high', 'low']; DSDAGfx.set(o[(o.indexOf(DSDAGfx.pref()) + 1) % o.length]); }
   else if (id === 'menuSite') window.location.href = 'https://ds-da.ca/games/';
 }
 
@@ -2339,6 +2343,8 @@ function encodeBits() {
 
 function animate() {
   rafId = requestAnimationFrame(animate);
+  if (window.DSDAGfx) DSDAGfx.frame();   // frame-time watch only — never touches the sim
+  if (gfxPending && (phase === 'menu' || phase === 'over')) { gfxPending(); gfxPending = null; }
   const dt = Math.min(clock.getDelta(), 0.05);
   if (dt > 0) fps = fps * 0.95 + (1 / dt) * 0.05;
   update(dt);
@@ -2365,11 +2371,15 @@ function onResize() {
 
 // ---------------- boot ----------------
 function boot() {
-  renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Render quality from the shared arcade setting (games/gfx.js). RENDER ONLY —
+  // sim.js and the input recorder never read any of this.
+  const G = window.DSDAGfx ? DSDAGfx.profile('dropblock')
+    : { pixelRatio: Math.min(window.devicePixelRatio, 2), antialias: true, shadows: 'soft', shadowMapSize: 1024 };
+  renderer = new THREE.WebGLRenderer({ antialias: G.antialias });
+  renderer.setPixelRatio(G.pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = G.shadows !== 'off';
+  renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.domElement.id = 'scene';
@@ -2387,12 +2397,13 @@ function boot() {
   scene.add(new THREE.AmbientLight(0x404a70, 0.5));
   const dir = new THREE.DirectionalLight(0xffffff, 1.7);
   dir.position.set(6, 14, 9);
-  dir.castShadow = true;
-  dir.shadow.mapSize.set(1024, 1024);
+  dir.castShadow = G.shadows !== 'off';
+  dir.shadow.mapSize.set(G.shadowMapSize, G.shadowMapSize);
   dir.shadow.camera.left = -8; dir.shadow.camera.right = 8;
   dir.shadow.camera.top = 15; dir.shadow.camera.bottom = -2;
   dir.shadow.camera.near = 1; dir.shadow.camera.far = 40;
   scene.add(dir);
+  gfxDir = dir;
   const p1 = new THREE.PointLight(0x5588ff, 55, 0, 2); p1.position.set(-7, 5, 6); scene.add(p1);
   const p2 = new THREE.PointLight(0xff5599, 40, 0, 2); p2.position.set(7, 11, 5); scene.add(p2);
 
@@ -2440,7 +2451,27 @@ function boot() {
   elScoresBack.addEventListener('click', e => { backToMenu(); e.currentTarget.blur(); });
   elToMenu.addEventListener('click', e => { backToMenu(); e.currentTarget.blur(); });
 
-  menuButtons.push($('menuStart'), $('menuHow'), $('menuScores'), $('menuSite'));
+  // Graphics: live changes (pixel ratio + shadows now; antialias on next load) and the
+  // Auto step-down. A mid-run step-down drops resolution only; the shadow change
+  // (one-off shader recompile) waits for the menu / game over.
+  if (window.DSDAGfx) {
+    const applyGfx = (P) => {
+      renderer.setPixelRatio(P.pixelRatio);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (gfxDir) gfxDir.castShadow = P.shadows !== 'off' && renderer.shadowMap.enabled;
+    };
+    DSDAGfx.watch({ game: 'dropblock', onLow: (P) => {
+      renderer.setPixelRatio(P.pixelRatio);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (phase === 'menu' || phase === 'over') applyGfx(P); else gfxPending = () => applyGfx(P);
+    } });
+    const paintGfx = () => { $('menuGfx').textContent = DSDAGfx.label('dropblock'); };
+    DSDAGfx.onChange((P) => { applyGfx(P); paintGfx(); });
+    paintGfx();
+  } else {
+    $('menuGfx').remove();
+  }
+  menuButtons.push(...['menuStart', 'menuHow', 'menuScores', 'menuGfx', 'menuSite'].map($).filter(Boolean));
   menuButtons.forEach((b, k) => {
     b.addEventListener('mouseenter', () => setMenuSel(k));
     b.addEventListener('click', e => { setMenuSel(k); activateMenu(); e.currentTarget.blur(); });
