@@ -1016,12 +1016,26 @@
           addrSpan.textContent = b.payout_address || '(no address)';
           addrSpan.title = 'Click to copy';
           addrSpan.onclick = function () { navigator.clipboard.writeText(b.payout_address); addrSpan.textContent = 'copied!'; setTimeout(function(){ addrSpan.textContent = b.payout_address; }, 1500); };
-          div.innerHTML = '<b>' + (b.winner_handle || '?') + '</b> · ' + b.prize_sats + ' sats · ' + b.game +
-            '<br>age: ' + (b.account_age_days != null ? b.account_age_days + 'd' : '?') +
+          // Build row with textContent (XSS-safe) — no innerHTML with server values.
+          var handleB = document.createElement('b');
+          handleB.textContent = b.winner_handle || '?';
+          var meta1 = document.createElement('span');
+          meta1.textContent = ' · ' + b.prize_sats + ' sats · ' + (b.game || '?');
+          var br1 = document.createElement('br');
+          var meta2 = document.createElement('span');
+          meta2.textContent = 'age: ' + (b.account_age_days != null ? b.account_age_days + 'd' : '?') +
             ' · attempts: ' + b.attempts_used + ' / 3' +
-            ' · bounty: ' + b.id.slice(0, 8) + '…' +
-            '<br><span id="addr-' + b.id + '"></span>';
-          div.querySelector('#addr-' + b.id).appendChild(addrSpan);
+            ' · bounty: ' + (b.id || '').slice(0, 8) + '…';
+          var br2 = document.createElement('br');
+          var addrWrap = document.createElement('span');
+          addrWrap.id = 'addr-' + b.id;
+          div.appendChild(handleB);
+          div.appendChild(meta1);
+          div.appendChild(br1);
+          div.appendChild(meta2);
+          div.appendChild(br2);
+          div.appendChild(addrWrap);
+          addrWrap.appendChild(addrSpan);
           // "I've paid" input — txid on its own full-width row, button below.
           var inputRow = document.createElement('div');
           inputRow.style.cssText = 'margin-top:6px';
