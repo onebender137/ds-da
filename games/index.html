@@ -243,6 +243,31 @@
         .arcade-pass button, .arcade-pass a { padding: 5px 10px; font-size: 0.64rem; }
         .arcade-stats .arcade-pass > .champ-ticker { flex: 0 1 360px; width: 360px; }
       }
+      /* hero slot: the live bounty, else the featured cabinet */
+      .hero { display: flex; align-items: center; gap: 14px; text-decoration: none; cursor: pointer;
+        padding: 9px 10px 9px 18px; border-radius: 999px; font-family: 'Inter', system-ui, sans-serif; color: #fafaf8;
+        background: linear-gradient(90deg, rgba(201, 162, 39, 0.22), rgba(10, 22, 40, 0.88) 55%);
+        border: 1px solid rgba(232, 198, 90, 0.75); box-shadow: 0 0 26px rgba(201, 162, 39, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap; max-width: 96vw; }
+      .hero[hidden] { display: none; }
+      .hero .hk { font-size: 0.64rem; font-weight: 700; letter-spacing: 2.4px; color: #e8c65a; }
+      .hero .hk i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d4d; margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 8px #ff4d4d; animation: heroDot 1.6s ease-in-out infinite; }
+      .hero.calm .hk i { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+      @keyframes heroDot { 50% { opacity: 0.35; } }
+      .hero .ht { font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; }
+      .hero .ht b { font-family: 'Playfair Display', serif; font-size: 1.05rem; color: #fff; }
+      .hero .ht em { font-style: normal; color: #94a3b8; font-size: 0.76rem; }
+      .hero .hg { flex: none; font-size: 0.68rem; font-weight: 700; letter-spacing: 2.5px; color: #060d18; background: #c9a227; border-radius: 999px; padding: 8px 16px; }
+      .hero:hover .hg { box-shadow: 0 0 20px rgba(201, 162, 39, 0.6); }
+      @media (max-width: 640px) {
+        .hero { gap: 9px; padding: 7px 7px 7px 12px; width: 94vw; }
+        .hero .hk span { display: none; }
+        .hero .ht .tr { display: none; }
+        .hero .ht { font-size: 0.76rem; flex: 1; min-width: 0; }
+        .hero .ht b { font-size: 0.9rem; }
+        .hero .hg { padding: 7px 12px; font-size: 0.62rem; letter-spacing: 1.6px; }
+      }
+      @media (prefers-reduced-motion: reduce) { .hero .hk i { animation: none; } }
       /* slim cards: name, tagline, PLAY. Description + record on hover (desktop) or the (i) button (touch) */
       .card { pointer-events: auto; width: min(230px, 26vw); padding: 10px 14px 12px; }
       .card .name { font-size: 1.08rem; }
@@ -302,6 +327,7 @@
             </div>
             <button class="install-x" id="installClose" aria-label="Dismiss install banner">✕</button>
         </div>
+        <a class="hero" id="hero" hidden href="#"><span class="hk" id="heroK"></span><span class="ht" id="heroT"></span><span class="hg" id="heroGo">PLAY ▶</span></a>
         <div class="arcade-stats">
             <div class="arcade-stat"><b id="statGames">—</b><span>games played</span></div>
             <div class="arcade-div"></div>
@@ -320,6 +346,64 @@
         </div>
     </section>
 
+    <script>
+    /* Hero slot (v2): the live bounty from featured.json, refreshed from the
+       challenge API when reachable; otherwise the featured cabinet. textContent
+       only, so nothing from the API is ever parsed as HTML. */
+    (function () {
+      var a = document.getElementById('hero'), k = document.getElementById('heroK'), t = document.getElementById('heroT');
+      if (!a) return;
+      var cfg = null, live = null, timer = null;
+      function left(ms) {
+        var m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+        return d >= 1 ? d + 'd ' + (h % 24) + 'h left' : h >= 1 ? h + 'h ' + (m % 60) + 'm left' : m + 'm left';
+      }
+      function el(tag, txt) { var e = document.createElement(tag); e.textContent = txt; return e; }
+      function paint() {
+        k.textContent = ''; t.textContent = ''; a.classList.remove('calm');
+        var b = live;
+        if (b && Date.now() < b.closes_at) {
+          var dot = document.createElement('i'); k.appendChild(dot); k.appendChild(document.createTextNode('LIVE'));
+          var sp = el('span', ' BOUNTY'); k.appendChild(sp);
+          t.appendChild(el('b', '🏆 ' + Number(b.prize_sats).toLocaleString() + ' sats'));
+          t.appendChild(document.createTextNode(' · ' + b.game + ' '));
+          var tr = el('span', '· ' + b.tries + ' tries '); tr.className = 'tr'; t.appendChild(tr);
+          t.appendChild(el('em', '· ' + left(b.closes_at - Date.now())));
+          a.href = '../challenge/?c=' + encodeURIComponent(b.challenge);
+          a.hidden = false; return;
+        }
+        var f = cfg && cfg.featured;
+        if (!f) { a.hidden = true; return; }
+        a.classList.add('calm');
+        var d2 = document.createElement('i'); k.appendChild(d2); k.appendChild(document.createTextNode(f.label || 'FEATURED'));
+        t.appendChild(el('b', ' ' + f.name));
+        t.appendChild(document.createTextNode(' '));
+        t.appendChild(el('em', '· ' + f.tag));
+        a.href = f.url;
+        a.hidden = false;
+      }
+      fetch('featured.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        cfg = j || {};
+        var b = cfg.bounty;
+        if (b && b.challenge && b.closes_at > Date.now()) {
+          live = { challenge: b.challenge, game: b.game, prize_sats: b.prize_sats, tries: b.tries || 3, closes_at: b.closes_at };
+          paint();
+          // refresh prize / close time / status from the live challenge (best effort)
+          fetch((window.DSDA_API_BASE || '') + '/api/challenge/' + encodeURIComponent(b.challenge), { cache: 'no-store' })
+            .then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+              if (!d) return;
+              if (d.status && d.status !== 'live' && d.status !== 'open') { live = null; paint(); return; }
+              if (d.bounty && d.bounty.status && d.bounty.status !== 'active') { live = null; paint(); return; }
+              if (d.bounty && d.bounty.prize_sats) live.prize_sats = d.bounty.prize_sats;
+              if (d.closes_at) live.closes_at = Number(d.closes_at);
+              if (d.attempts) live.tries = d.attempts;
+              paint();
+            }).catch(function () {});
+        } else paint();
+        timer = setInterval(paint, 30000);
+      }).catch(function () { a.hidden = true; });
+    })();
+    </script>
     <div id="passOv" role="dialog" aria-modal="true" aria-label="Your arcade passport"><div class="pp" id="passPanel"></div></div>
     <script src="arcade-social.js?v=19"></script>
     <script>
