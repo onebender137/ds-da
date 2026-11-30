@@ -456,6 +456,15 @@
       <div class="brand">DSDA ARCADE<small>PLAYER CARD</small></div>
       <p class="tagline">Log in to see your card, sync your scores &amp; badges, and go on-chain. Your WIF stays yours.</p>
       <button class="btn" id="b-wallet">🔐 Log in with wallet</button>
+      <button class="btn ghost" id="b-qr">📱 Log in with your phone (QR)</button>
+      <div id="qr-box" style="display:none;text-align:center;margin:12px 0">
+        <div id="qr-img" style="display:inline-block;background:#fff;padding:10px;border-radius:8px"></div>
+        <p style="margin:10px 0 2px;font-size:13px;opacity:.8">Scan with your phone, open the link in <b>Fundy</b> (or any BRC-100 wallet) and approve.</p>
+        <p style="margin:4px 0;font-size:13px">Your phone must show this code:</p>
+        <div id="qr-code" style="font-size:34px;letter-spacing:.3em;font-weight:700;color:var(--gold,#ffd54a)"></div>
+        <p id="qr-status" style="font-size:12px;opacity:.75;margin:6px 0"></p>
+        <button class="btn ghost" id="b-qr-cancel" style="margin-top:4px">Cancel</button>
+      </div>
       <div class="divider">OR EMAIL</div>
       <input id="email" type="email" placeholder="email address" autocomplete="email">
       <input id="pass" type="password" placeholder="password" autocomplete="current-password">
@@ -614,7 +623,7 @@
   // Local dev override (set before arcade-account.js). Prod uses https://api.ds-da.ca.
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
 </script>
-<script src="/games/arcade-account.js?v=14"></script>
+<script src="/games/arcade-account.js?v=15"></script>
 <script>
 (function () {
   'use strict';
@@ -1419,6 +1428,47 @@
       if (r.ok) { msg(''); loadCard(); } else { msg(r.error, 'err'); }
     });
   };
+  // ---- QR desktop login: show a QR + 4-digit code, poll until the phone's wallet approves.
+  var qrPoll = null;
+  function qrStop() { if (qrPoll) { clearTimeout(qrPoll); qrPoll = null; } $('qr-box').style.display = 'none'; $('b-qr').style.display = ''; }
+  function qrLib() {
+    if (window.QRCode) return Promise.resolve();
+    return new Promise(function (ok, bad) {
+      var sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';
+      sc.onload = ok; sc.onerror = function () { bad(new Error('could not load the QR library')); }; document.head.appendChild(sc);
+    });
+  }
+  $('b-qr').onclick = function () {
+    var API = (window.DSDA_API_BASE || '') + '/api/account/qr';
+    var post = function (path, body) { return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); }); };
+    msg('');
+    $('b-qr').style.display = 'none'; $('qr-box').style.display = 'block';
+    $('qr-img').textContent = ''; $('qr-code').textContent = '····'; $('qr-status').textContent = 'Starting…';
+    Promise.all([qrLib(), post('/start')]).then(function (rs) {
+      var r = rs[1];
+      if (!r.ok || !r.j.req_id) { $('qr-status').textContent = (r.j && r.j.error) || 'Could not start a QR login.'; return; }
+      var req = r.j;
+      var url = location.origin + '/account/qr.html?r=' + encodeURIComponent(req.req_id);
+      new window.QRCode($('qr-img'), { text: url, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
+      $('qr-code').textContent = req.code;
+      var tick = function () {
+        var left = Math.max(0, Math.round((req.expires_at - Date.now()) / 1000));
+        if (left <= 0) { $('qr-status').textContent = 'Expired. Tap Cancel and try again.'; return; }
+        post('/status', { req_id: req.req_id, poll_secret: req.poll_secret }).then(function (s) {
+          var st = s.j && s.j.status;
+          if (st === 'approved' && s.j.token && s.j.account) {
+            window.DSDA.account.loginWithToken(s.j.token, s.j.account);
+            qrStop(); loadCard(); return;
+          }
+          if (st === 'expired' || st === 'consumed' || !s.ok) { $('qr-status').textContent = st === 'consumed' ? 'Already used. Start again.' : 'Expired. Tap Cancel and try again.'; return; }
+          $('qr-status').textContent = 'Waiting for your phone… ' + left + 's';
+          qrPoll = setTimeout(tick, 1500);
+        }).catch(function () { qrPoll = setTimeout(tick, 3000); });
+      };
+      tick();
+    }).catch(function (e) { $('qr-status').textContent = (e && e.message) || 'Could not start a QR login.'; });
+  };
+  $('b-qr-cancel').onclick = qrStop;
   $('b-login').onclick = function () {
     var email = $('email').value.trim(), pw = $('pass').value;
     if (!email || !pw) return msg('Enter your email and password', 'err');
