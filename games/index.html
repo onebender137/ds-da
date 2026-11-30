@@ -243,6 +243,7 @@
         .arcade-pass button, .arcade-pass a { padding: 5px 10px; font-size: 0.64rem; }
         .arcade-stats .arcade-pass > .champ-ticker { flex: 0 1 360px; width: 360px; }
       }
+      @media (max-width: 640px) { .gfx-pill { display: none !important; } }
       /* hero slot: the live bounty, else the featured cabinet */
       .hero { display: flex; align-items: center; gap: 14px; text-decoration: none; cursor: pointer;
         padding: 9px 10px 9px 18px; border-radius: 999px; font-family: 'Inter', system-ui, sans-serif; color: #fafaf8;
@@ -261,7 +262,8 @@
       .hero:hover .hg { box-shadow: 0 0 20px rgba(201, 162, 39, 0.6); }
       @media (max-width: 640px) {
         .hero { gap: 9px; padding: 7px 7px 7px 12px; width: 94vw; }
-        .hero .hk span { display: none; }
+        .hero .hk { font-size: 0; letter-spacing: 0; }
+        .hero .hk i { margin-right: 0; }
         .hero .ht .tr { display: none; }
         .hero .ht { font-size: 0.76rem; flex: 1; min-width: 0; }
         .hero .ht b { font-size: 0.9rem; }
@@ -336,6 +338,7 @@
                 <button id="passBtn">🏅 Passport <b id="passCount">0</b></button>
                 <a id="dailyLink" href="cookie-frog/?daily=1">📅 <span id="dailyTxt">Daily</span></a>
                 <a id="cardLink" href="../account/">🎴 Your Card</a>
+                <button id="gfxBtn" class="gfx-pill" title="Graphics quality: Auto / High / Low">GFX</button>
             </div>
         </div>
         </div>
@@ -583,6 +586,7 @@
       })();
     </script>
 
+    <script src="gfx.js?v=1"></script>
     <script type="module">
       import * as THREE from './three.module.js';
       // Disable the bfcache (back/forward cache) so the mobile browser back
@@ -762,6 +766,18 @@
       const SLIM_H = 96;                     // slim card height (closed) used for the baseline
       const isPhone = () => window.innerWidth <= 640;
       const _pv = new THREE.Vector3();     // (declared up here: boot() runs before the code below)
+      // Render quality from the shared arcade setting (games/gfx.js). RENDER ONLY.
+      const G = window.DSDAGfx ? DSDAGfx.profile('arcade')
+        : { tier: 'high', pixelRatio: Math.min(window.devicePixelRatio || 1, 2), antialias: true, shadows: 'soft', shadowMapSize: 1024 };
+      // Light pool (v2): a FIXED handful of spot + glow lights that follow the
+      // cabinets nearest the camera, instead of one pair per cabinet (37 cabinets
+      // = 72 lights, and every lit pixel paid for all of them). Fixed count and
+      // fixed shadow casters = no shader recompiles while scrolling.
+      const POOL_N = G.tier === 'high' ? 7 : G.tier === 'mid' ? 5 : 4;
+      const SHADOW_SPOTS = G.tier === 'high' ? 2 : 0;
+      const lightPool = [];
+      const _glowCol = new THREE.Color(), _accCol = new THREE.Color();
+      let lastFrameTs = 0;
       let ambLight, hemiLight, dirLight;   // theme-reactive lights
       let floorMat, wallMat;               // theme-reactive materials
 
@@ -807,11 +823,11 @@
       }
 
       function boot() {
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: G.antialias });
+        renderer.setPixelRatio(G.pixelRatio);
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.enabled = G.shadows !== 'off';
+        renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.3;
 
@@ -860,17 +876,34 @@
           view()   { return { renderer, scene, camera }; }
         };
 
+        if (window.DSDAGfx) {
+          const applyGfx = (p) => {
+            renderer.setPixelRatio(p.pixelRatio);
+            const on = p.shadows !== 'off';
+            if (renderer.shadowMap.enabled !== on) { renderer.shadowMap.enabled = on; dirLight.castShadow = on; lightPool.forEach((L, k) => { L.spot.castShadow = on && k < SHADOW_SPOTS; }); }
+            onResize();
+          };
+          DSDAGfx.watch({ game: 'arcade', onLow: applyGfx });
+          DSDAGfx.onChange(applyGfx);
+          DSDAGfx.button(document.getElementById('gfxBtn'), 'arcade');
+        }
         fitCamera(); CAM_D = fit.dist; LOOK_Y = fit.lookY;
         setTimeout(fitCamera, 400); setTimeout(fitCamera, 1600);
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCamera);
         requestAnimationFrame(loop);
       }
 
-      function loop() {
+      function loop(ts) {
         requestAnimationFrame(loop);
         if (state.paused) return;
+        // idle throttle (v2): while the hall just drifts, mid/low devices draw ~30 fps
+        const idle = state.phase === 'hall' && !state.dragging && Math.abs(state.dragVel) < 0.01 && (state.time - state.lastInteract) > 2.5;
+        if (idle && G.tier !== 'high' && ts && ts - lastFrameTs < 31) return;
+        lastFrameTs = ts || 0;
         advance(Math.min(clock.getDelta(), 0.05));
         render();
+        // auto step-down watches real interaction frames only (idle frames are throttled on purpose)
+        if (!idle && window.DSDAGfx) DSDAGfx.frame();
       }
       function advance(dt) { state.time += dt; update(dt); }
       function render() { renderer.render(scene, camera); placeCards(); }
@@ -1147,8 +1180,8 @@
         // theme (kept very dim in dark theme so the neon look is unchanged).
         dirLight = new THREE.DirectionalLight(0xffffff, 0.12);
         dirLight.position.set(0, 9, 5);
-        dirLight.castShadow = true;
-        dirLight.shadow.mapSize.set(2048, 2048);
+        dirLight.castShadow = G.shadows !== 'off';
+        dirLight.shadow.mapSize.set(G.tier === 'high' ? 2048 : 1024, G.tier === 'high' ? 2048 : 1024);
         const sc = dirLight.shadow.camera;
         sc.left = -14; sc.right = 14; sc.top = 10; sc.bottom = -10;
         sc.near = 1; sc.far = 30;
@@ -1156,21 +1189,46 @@
         scene.add(dirLight, dirLight.target);
         dirLight.target.position.set(0, 0, 0);
 
-        cabinets.forEach(c => {
-          if (c.game.dark) return;
-          const spot = new THREE.SpotLight(0xffd9a0, SPOT_I, 14, 0.46, 0.55, 1.6);
-          spot.position.set(c.x * 0.82, 4.1, 2.2);
-          spot.target.position.set(c.x, 1.1, 0);
-          spot.castShadow = false;   // enabled per-frame for near cabinets only
+        for (let k = 0; k < POOL_N; k++) {
+          const spot = new THREE.SpotLight(0xffd9a0, 0, 14, 0.46, 0.55, 1.6);
+          spot.castShadow = k < SHADOW_SPOTS && G.shadows !== 'off';
           spot.shadow.mapSize.set(512, 512);
           spot.shadow.bias = -0.002;
           scene.add(spot, spot.target);
-          c.spot = spot;
           // screen glow spills onto the deck + floor, tinted by the game's accent
-          const pl = new THREE.PointLight(new THREE.Color(0x9fc4ff).lerp(new THREE.Color(c.game.accent), 0.45), GLOW_I, 3.2, 2);
-          pl.position.set(c.x, 1.36, 0.75);
+          const pl = new THREE.PointLight(0x9fc4ff, 0, 3.2, 2);
           scene.add(pl);
-          c.screenLight = pl;
+          lightPool.push({ spot, pl, cab: null });
+        }
+      }
+
+      // Each frame: hand the pool to the cabinets nearest the camera (nearest first,
+      // so the shadow-casting spots always light the middle of the view).
+      function assignLights() {
+        const halfW = CAM_D * Math.tan(23 * Math.PI / 180) * camera.aspect;
+        const near = cabinets.filter(c => !c.game.dark)
+          .map(c => ({ c, d: Math.abs(c.x - state.camX) }))
+          .sort((a, b) => a.d - b.d).slice(0, POOL_N);
+        const zc = state.phase === 'zooming' ? cabinets[zoomState.i] : null;
+        const ze = state.phase === 'zooming' ? state.zoom : 0;
+        lightPool.forEach((L, k) => {
+          const n = near[k];
+          if (!n) { L.spot.intensity = 0; L.pl.intensity = 0; L.cab = null; return; }
+          const c = n.c;
+          // fade out toward the edge of the view (lights only "pop" off-screen)
+          const e0 = halfW + 0.4, e1 = halfW + SPACING;
+          let f = n.d <= e0 ? 1 : n.d >= e1 ? 0 : 1 - (n.d - e0) / (e1 - e0);
+          if (zc) f *= (c === zc ? 1 : 1 - ze);
+          L.spot.position.set(c.x - 0.18 * (c.x - state.camX), 4.1, 2.2);
+          L.spot.target.position.set(c.x, 1.1, 0);
+          L.spot.intensity = SPOT_I * f;
+          if (L.cab !== c) {
+            _glowCol.setHex(0x9fc4ff).lerp(_accCol.setHex(c.game.accent), 0.45);
+            L.pl.color.copy(_glowCol);
+            L.cab = c;
+          }
+          L.pl.position.set(c.x, 1.36, 0.75);
+          L.pl.intensity = GLOW_I * f;
         });
       }
 
@@ -1436,10 +1494,6 @@
             dirLight.position.set(state.camX + 4.5, 9, -3.5);
             dirLight.target.position.set(state.camX, 0, 0);
           }
-          // shadows only for near cabinets (perf)
-          cabinets.forEach(c => {
-            if (c.spot) c.spot.castShadow = Math.abs(c.x - state.camX) < 9;
-          });
         }
 
         // zoom
@@ -1450,16 +1504,12 @@
           const lt = new THREE.Vector3().lerpVectors(zoomState.fromTgt, zoomState.toTgt, e);
           camera.lookAt(lt);
           state.zoom = e;
-          cabinets.forEach(c => {
-            const f = (c === cabinets[zoomState.i]) ? 1 : (1 - e);
-            if (c.spot) c.spot.intensity = SPOT_I * f;
-            if (c.screenLight) c.screenLight.intensity = GLOW_I * f;
-          });
           if (zoomState.t >= 1) {
             state.phase = 'loading';
             location.assign(cabinets[zoomState.i].game.url);
           }
         }
+        assignLights();
       }
 
       // ---------- camera fit (v2) ----------
