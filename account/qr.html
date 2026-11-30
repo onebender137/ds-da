@@ -50,15 +50,23 @@
   }
 
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(r)) { fail('Link looks broken', 'Scan the QR code on your computer again.'); return; }
-  if (!window.CWI || typeof window.CWI.createSignature !== 'function') {
+  // The wallet bridge (window.CWI) can be injected a moment AFTER the page starts,
+  // so wait up to ~4 s for it before saying "open this in your wallet".
+  var waited = 0;
+  (function waitCwi() {
+    if (window.CWI && typeof window.CWI.createSignature === 'function') return start();
+    if ((waited += 100) < 4000) return setTimeout(waitCwi, 100);
+    noWallet();
+  })();
+  function noWallet() {
     screen('<h1>Open this in your wallet</h1><p class="dim">This page needs a BRC-100 wallet to approve the sign-in. Open the same link in <b>Fundy</b>\'s browser (or any BRC-100 wallet).</p>' +
       '<button id="b-copy">COPY LINK</button><div class="msg" id="msg"></div>');
     document.getElementById('b-copy').onclick = function () {
       (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(function () { document.getElementById('msg').textContent = 'Copied ✓ Paste it into Fundy.'; }, function () { document.getElementById('msg').textContent = location.href; });
     };
-    return;
   }
 
+  function start() {
   Promise.all([getJ('/info?r=' + encodeURIComponent(r)), getJ('/nonce?r=' + encodeURIComponent(r))]).then(function (rs) {
     var info = rs[0], n = rs[1];
     if (info.status === 404) return fail('Unknown sign-in request', 'Scan the QR code on your computer again.');
@@ -95,6 +103,7 @@
       }).catch(function (e) { btn.disabled = false; msg((e && e.message) || String(e), 'bad'); });
     };
   }).catch(function () { fail('Couldn\'t reach DSDA', 'Check your connection and scan again.'); });
+  }
 })();
 </script>
 </body>
