@@ -40,7 +40,8 @@
 // v23: Links realism pass (real ball physics, skinned golfer + golfer.glb).
 // v24: Hustlers cabinet (8-ball pool, arcade-social v15).
 // v28: shared games/gfx.js (AUTO/HIGH/LOW render quality); TappyCat wired first.
-const CACHE = 'dsda-arcade-v29';
+// v30: gfx.js v2 — PowerVR/crash guard (DPR pin + paused-3D overlay), loaded in every cabinet.
+const CACHE = 'dsda-arcade-v30';
 const CORE = [
   './',
   './manifest.webmanifest',
