@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>DSDA tip test (staging only)</title>
+<!--
+  STAGING-ONLY test page for player-to-player tips. Never merge to main.
+
+  What it answers before any tip UI is designed:
+    1. What does Fundy's spend prompt look like when ds-da.ca (a website) asks the
+       wallet to pay? Does it show the amount and the site clearly?
+    2. Does BRC-100's spending permission grant an ALLOWANCE, so the 2nd tip goes
+       through with no prompt? (Send twice and watch; the log times each call.)
+    3. Can the recipient collect the tip the same way as a bounty prize
+       (BRC-29 'wallet payment' via internalizeAction)?
+
+  Flow (no server, no database: the "claim code" carries everything):
+    SENDER (test wallet B):   getPublicKey(BRC-29 protocol, counterparty = recipient)
+                              → P2PKH to that derived key → createAction → claim code
+    RECIPIENT (test wallet C): checks it controls the address (forSelf derive)
+                              → internalizeAction with the remittance → done.
+
+  Same BRC-29 protocol + remittance shape as the bounty Collect in account/index.html.
+  Test wallets only. Never wallet A.
+-->
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#0a1628; color:#e8eef8; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:18px 14px 60px; }
+  h1 { font-size:20px; margin:0 0 4px; color:#ffd23f; }
+  .warn { background:#3b1d1d; border:1px solid #7f2a2a; border-radius:10px; padding:10px 12px; margin:10px 0 16px; font-size:14px; }
+  section { background:#0f1f38; border:1px solid #2a4370; border-radius:14px; padding:14px; margin:14px 0; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  label { display:block; font-size:13px; color:#9fb3d1; margin:10px 0 4px; }
+  input, textarea { width:100%; box-sizing:border-box; background:#08121f; color:#e8eef8; border:1px solid #2a4370; border-radius:8px; padding:9px; font:13px ui-monospace,Menlo,monospace; }
+  textarea { min-height:90px; }
+  button { font:inherit; font-weight:700; border:0; border-radius:10px; padding:10px 16px; margin:10px 8px 0 0; background:#ffd23f; color:#0a1628; cursor:pointer; }
+  button.ghost { background:transparent; color:#e8eef8; border:1px solid #2a4370; }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .chk { display:flex; gap:8px; align-items:flex-start; margin-top:10px; font-size:14px; }
+  .chk input { width:auto; margin-top:3px; }
+  .out { margin-top:10px; font-size:14px; word-break:break-all; }
+  .ok { color:#4ade80; } .bad { color:#f87171; } .dim { color:#9fb3d1; }
+  #log { background:#050b14; border:1px solid #1d3156; border-radius:10px; padding:10px; font:12px/1.4 ui-monospace,Menlo,monospace; white-space:pre-wrap; word-break:break-all; max-height:360px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tip test 🧪</h1>
+  <div class="dim">staging only · BRC-29 payment from a website, collected like a bounty prize</div>
+  <div class="warn" id="warn">
+    <b>Test wallets only. Never your main wallet (A).</b> Max 1,000 sats per send.<br>
+    Best setup: the sender wallet on your phone, the recipient wallet in Fundy on a <b>different phone</b>.
+    Two wallets in one Fundy on the same phone hit the known guard bug (Danny's fix 730d846), so a refused
+    collect there is that bug, not the tip flow.
+  </div>
+
+  <section>
+    <h2>0 · Wallet check</h2>
+    <div class="row">
+      <button id="b-who" class="ghost">Show this wallet's identity key</button>
+    </div>
+    <div class="out" id="who"></div>
+  </section>
+
+  <section>
+    <h2>1 · Send a test tip (sender wallet)</h2>
+    <label for="to">Recipient identity key (66 hex chars, from step 0 on the recipient's phone)</label>
+    <input id="to" autocomplete="off" spellcheck="false" placeholder="02… or 03…">
+    <label for="sats">Sats</label>
+    <input id="sats" type="number" min="1" max="1000" value="100">
+    <div class="chk"><input type="checkbox" id="ack"><label for="ack" style="margin:0;color:#e8eef8">This sender is a TEST wallet, not my main wallet.</label></div>
+    <div class="row">
+      <button id="b-send" disabled>Send test tip</button>
+    </div>
+    <div class="out" id="sent"></div>
+    <label for="code">Claim code (copy this to the recipient)</label>
+    <textarea id="code" readonly></textarea>
+    <div class="row"><button id="b-copy" class="ghost">Copy claim code</button></div>
+  </section>
+
+  <section>
+    <h2>2 · Collect the tip (recipient wallet)</h2>
+    <label for="claim">Paste the claim code</label>
+    <textarea id="claim" spellcheck="false"></textarea>
+    <div class="row">
+      <button id="b-check" class="ghost">Check I control it</button>
+      <button id="b-collect" disabled>Collect</button>
+    </div>
+    <div class="out" id="got"></div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <div class="dim" style="font-size:13px;margin-bottom:8px">Every wallet call with its timing. A call that waited on a Fundy prompt takes seconds; one that didn't prompt returns almost instantly.</div>
+    <div id="log"></div>
+    <div class="row"><button id="b-copylog" class="ghost">Copy log</button><button id="b-clear" class="ghost">Clear</button></div>
+  </section>
+</main>
+
+<script src="/proof/vendor/bsv.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var PROTO = [2, '3241645161d8'];          // BRC-29 wallet payments (same as bounty payouts)
+  var MAX_SATS = 1000;
+
+  // Hard stop on the live site: this page must only ever run on the dev host.
+  if (location.hostname === 'ds-da.ca' || location.hostname === 'www.ds-da.ca') {
+    document.querySelector('main').innerHTML = '<h1>Staging only</h1><p>This test page does not run on the live site.</p>';
+    return;
+  }
+
+  // ---------- log ----------
+  function log(line, obj) {
+    var t = new Date().toLocaleTimeString();
+    var s = '[' + t + '] ' + line;
+    if (obj !== undefined) { try { s += ' ' + JSON.stringify(obj, null, 0).slice(0, 1500); } catch (e) { s += ' ' + String(obj); } }
+    $('log').textContent += s + '\n';
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function brief(r) {          // shorten big byte arrays for the log
+    if (!r || typeof r !== 'object') return r;
+    var o = {}; Object.keys(r).forEach(function (k) {
+      var v = r[k];
+      o[k] = Array.isArray(v) && v.length > 40 ? '<' + v.length + ' bytes>' : v;
+    }); return o;
+  }
+  function wallet() {
+    if (!window.CWI) throw new Error('No wallet on this page. Open it in Fundy\'s browser with the wallet UNLOCKED, then reload.');
+    return window.CWI;
+  }
+  // Time every wallet call: the duration tells us whether Fundy prompted.
+  function call(name, args) {
+    var w = wallet();
+    if (typeof w[name] !== 'function') return Promise.reject(new Error('This wallet has no ' + name + '()'));
+    var t0 = performance.now();
+    log('→ ' + name, args && args.tx ? Object.assign({}, args, { tx: '<' + args.tx.length + ' bytes>' }) : args);
+    return Promise.resolve(w[name](args)).then(function (r) {
+      var ms = Math.round(performance.now() - t0);
+      log('← ' + name + ' ok in ' + ms + ' ms' + (ms > 1500 ? '  (probably waited on a prompt)' : '  (no prompt?)'), brief(r));
+      return r;
+    }, function (e) {
+      var ms = Math.round(performance.now() - t0);
+      log('✗ ' + name + ' failed in ' + ms + ' ms', { message: (e && e.message) || String(e), code: e && e.code, name: e && e.name });
+      throw e;
+    });
+  }
+
+  // ---------- helpers ----------
+  function rand(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return btoa(String.fromCharCode.apply(null, a)); }
+  function toHex(arr) { return Array.prototype.map.call(arr, function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+  function fromHex(h) { var a = []; for (var i = 0; i < h.length; i += 2) a.push(parseInt(h.substr(i, 2), 16)); return a; }
+  function addrOf(pubHex) { return bsv.PublicKey.fromString(pubHex).toAddress().toString(); }
+  function p2pkh(addr) { return bsv.Script.buildPublicKeyHashOut(bsv.Address.fromString(addr)).toHex(); }
+  function isKey(k) { return /^0[23][0-9a-fA-F]{64}$/.test(k); }
+  function say(id, html) { $(id).innerHTML = html; }
+  function errText(e) { return (e && e.message) || String(e); }
+
+  // ---------- 0: who am I ----------
+  $('b-who').onclick = function () {
+    call('getPublicKey', { identityKey: true }).then(function (r) {
+      say('who', '<span class="dim">Identity key (safe to share):</span><br><b>' + r.publicKey + '</b>' +
+        '<br><button class="ghost" id="b-copyid">Copy</button>');
+      $('b-copyid').onclick = function () { navigator.clipboard.writeText(r.publicKey).then(function () { log('identity key copied'); }); };
+    }).catch(function (e) { say('who', '<span class="bad">' + errText(e) + '</span>'); });
+  };
+
+  // ---------- 1: send ----------
+  function refreshSend() { $('b-send').disabled = !($('ack').checked && isKey($('to').value.trim())); }
+  $('ack').onchange = refreshSend; $('to').oninput = refreshSend;
+
+  $('b-send').onclick = function () {
+    var to = $('to').value.trim().toLowerCase();
+    var sats = Math.floor(Number($('sats').value));
+    if (!isKey(to)) return say('sent', '<span class="bad">That isn\'t an identity key.</span>');
+    if (!(sats >= 1 && sats <= MAX_SATS)) return say('sent', '<span class="bad">1 to ' + MAX_SATS + ' sats only.</span>');
+    var btn = $('b-send'); btn.disabled = true; btn.textContent = 'Approve in Fundy…';
+    var prefix = rand(16), suffix = rand(8), me, addr;
+
+    call('getPublicKey', { identityKey: true }).then(function (r) {
+      me = r.publicKey;
+      if (me === to) throw new Error('That\'s this wallet\'s own key. Tip a different test wallet.');
+      // BRC-29 sender side: the key the RECIPIENT will control for this payment.
+      return call('getPublicKey', { protocolID: PROTO, keyID: prefix + ' ' + suffix, counterparty: to });
+    }).then(function (r) {
+      addr = addrOf(r.publicKey);
+      log('derived recipient address ' + addr);
+      return call('createAction', {
+        description: 'DSDA tip test (staging)',
+        outputs: [{ lockingScript: p2pkh(addr), satoshis: sats, outputDescription: 'DSDA test tip',
+                    customInstructions: JSON.stringify({ derivationPrefix: prefix, derivationSuffix: suffix, payee: to }) }],
+        labels: ['dsda-tip-test'],
+        options: { randomizeOutputs: false }
+      });
+    }).then(function (r) {
+      if (!r || !r.tx) throw new Error('Wallet sent ' + (r && r.txid ? r.txid.slice(0, 12) + '…' : '?') + ' but returned no transaction (tx) to hand to the recipient.');
+      var claim = { v: 1, txid: r.txid, tx: toHex(r.tx), outputIndex: 0, sats: sats, address: addr,
+                    derivationPrefix: prefix, derivationSuffix: suffix, senderIdentityKey: me, payee: to };
+      $('code').value = btoa(JSON.stringify(claim));
+      say('sent', '<span class="ok">✓ Sent ' + sats + ' sats.</span> <span class="dim">txid ' + r.txid + '</span>' +
+        '<br>Copy the claim code to the recipient. <b>Now send a second one</b> and watch whether Fundy prompts again.');
+    }).catch(function (e) {
+      say('sent', '<span class="bad">Send failed: ' + errText(e) + '</span>');
+    }).then(function () { btn.textContent = 'Send test tip'; refreshSend(); });
+  };
+
+  $('b-copy').onclick = function () { if ($('code').value) navigator.clipboard.writeText($('code').value).then(function () { log('claim code copied (' + $('code').value.length + ' chars)'); }); };
+
+  // ---------- 2: collect ----------
+  var parsed = null;
+  function parseClaim() {
+    var c = JSON.parse(atob($('claim').value.trim()));
+    if (c.v !== 1 || !/^[0-9a-f]{64}$/.test(c.txid) || !c.tx || !isKey(c.senderIdentityKey)) throw new Error('That claim code is malformed.');
+    return c;
+  }
+  $('b-check').onclick = function () {
+    $('b-collect').disabled = true; parsed = null;
+    var c;
+    try { c = parseClaim(); } catch (e) { return say('got', '<span class="bad">' + errText(e) + '</span>'); }
+    call('getPublicKey', { identityKey: true }).then(function (r) {
+      if (r.publicKey !== c.payee) throw new Error('This tip is for a different wallet (' + c.payee.slice(0, 10) + '…). Switch to the recipient wallet.');
+      // Recipient side: derive the same key forSelf and confirm it matches the paid address.
+      return call('getPublicKey', { protocolID: PROTO, keyID: c.derivationPrefix + ' ' + c.derivationSuffix, counterparty: c.senderIdentityKey, forSelf: true });
+    }).then(function (r) {
+      var mine = addrOf(r.publicKey);
+      if (mine !== c.address) throw new Error('Derived ' + mine + ' but the tip paid ' + c.address + '. Do not collect.');
+      parsed = c; $('b-collect').disabled = false;
+      say('got', '<span class="ok">✓ This wallet controls the tip address.</span> <span class="dim">' + c.sats + ' sats from ' + c.senderIdentityKey.slice(0, 10) + '…</span>');
+    }).catch(function (e) { say('got', '<span class="bad">' + errText(e) + '</span>'); });
+  };
+  $('b-collect').onclick = function () {
+    if (!parsed) return;
+    var c = parsed, btn = $('b-collect'); btn.disabled = true; btn.textContent = 'Approve in Fundy…';
+    call('internalizeAction', {
+      tx: fromHex(c.tx),
+      outputs: [{ outputIndex: c.outputIndex, protocol: 'wallet payment',
+                  paymentRemittance: { derivationPrefix: c.derivationPrefix, derivationSuffix: c.derivationSuffix, senderIdentityKey: c.senderIdentityKey } }],
+      description: 'DSDA tip test (staging)',
+      labels: ['dsda-tip-test']
+    }).then(function (r) {
+      if (!r || r.accepted === false) throw new Error('The wallet did not accept the payment.');
+      say('got', '<span class="ok">✓ Collected ' + c.sats + ' sats. Check this wallet\'s balance and activity.</span>');
+    }).catch(function (e) {
+      say('got', '<span class="bad">Collect failed: ' + errText(e) + '</span>' +
+        '<br><span class="dim">If both wallets are in one Fundy on this phone, this is probably the known guard bug (fix 730d846). Retry with the recipient on a different phone.</span>');
+      btn.disabled = false;
+    }).then(function () { btn.textContent = 'Collect'; });
+  };
+
+  // ---------- log buttons ----------
+  $('b-copylog').onclick = function () { navigator.clipboard.writeText($('log').textContent).then(function () { log('log copied'); }); };
+  $('b-clear').onclick = function () { $('log').textContent = ''; };
+
+  log('page ready · wallet ' + (window.CWI ? 'detected' : 'NOT detected (unlock Fundy, then reload)') + ' · ' + navigator.userAgent);
+})();
+</script>
+</body>
+</html>
