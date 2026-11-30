@@ -1429,8 +1429,8 @@
     });
   };
   // ---- QR desktop login: show a QR + 4-digit code, poll until the phone's wallet approves.
-  var qrPoll = null;
-  function qrStop() { if (qrPoll) { clearTimeout(qrPoll); qrPoll = null; } $('qr-box').style.display = 'none'; $('b-qr').style.display = ''; }
+  var qrPoll = null, qrReq = null;
+  function qrStop() { if (qrPoll) { clearTimeout(qrPoll); qrPoll = null; } qrReq = null; $('qr-box').style.display = 'none'; $('b-qr').style.display = ''; }
   function qrLib() {
     if (window.QRCode) return Promise.resolve();
     return new Promise(function (ok, bad) {
@@ -1447,11 +1447,12 @@
     Promise.all([qrLib(), post('/start')]).then(function (rs) {
       var r = rs[1];
       if (!r.ok || !r.j.req_id) { $('qr-status').textContent = (r.j && r.j.error) || 'Could not start a QR login.'; return; }
-      var req = r.j;
+      var req = r.j; qrReq = req;
       var url = location.origin + '/account/qr.html?r=' + encodeURIComponent(req.req_id);
       new window.QRCode($('qr-img'), { text: url, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
       $('qr-code').textContent = req.code;
       var tick = function () {
+        if (qrReq !== req) return;
         var left = Math.max(0, Math.round((req.expires_at - Date.now()) / 1000));
         if (left <= 0) { $('qr-status').textContent = 'Expired. Tap Cancel and try again.'; return; }
         post('/status', { req_id: req.req_id, poll_secret: req.poll_secret }).then(function (s) {
@@ -1460,7 +1461,8 @@
             window.DSDA.account.loginWithToken(s.j.token, s.j.account);
             qrStop(); loadCard(); return;
           }
-          if (st === 'expired' || st === 'consumed' || !s.ok) { $('qr-status').textContent = st === 'consumed' ? 'Already used. Start again.' : 'Expired. Tap Cancel and try again.'; return; }
+          if (st === 'declined') { $('qr-status').textContent = 'Declined on your phone. Tap Cancel and try again.'; return; }
+          if (st === 'expired' || st === 'consumed' || st === 'cancelled' || !s.ok) { $('qr-status').textContent = st === 'consumed' ? 'Already used. Start again.' : 'Expired. Tap Cancel and try again.'; return; }
           $('qr-status').textContent = 'Waiting for your phone… ' + left + 's';
           qrPoll = setTimeout(tick, 1500);
         }).catch(function () { qrPoll = setTimeout(tick, 3000); });
@@ -1468,7 +1470,12 @@
       tick();
     }).catch(function (e) { $('qr-status').textContent = (e && e.message) || 'Could not start a QR login.'; });
   };
-  $('b-qr-cancel').onclick = qrStop;
+  // Tell the server too, so a phone that approves afterwards gets refused.
+  $('b-qr-cancel').onclick = function () {
+    var q = qrReq;
+    if (q) fetch((window.DSDA_API_BASE || '') + '/api/account/qr/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ req_id: q.req_id, poll_secret: q.poll_secret }) }).catch(function () {});
+    qrStop();
+  };
   $('b-login').onclick = function () {
     var email = $('email').value.trim(), pw = $('pass').value;
     if (!email || !pw) return msg('Enter your email and password', 'err');
