@@ -270,6 +270,33 @@
         .hero .hg { padding: 7px 12px; font-size: 0.62rem; letter-spacing: 1.6px; }
       }
       @media (prefers-reduced-motion: reduce) { .hero .hk i { animation: none; } }
+      /* grid view (v2): a plain, fast poster grid; default on low-end devices */
+      .view-pill .vi { font-size: 0.9rem; line-height: 0; }
+      @media (max-width: 640px) { .view-pill .vl { display: none; } }
+      #grid { position: fixed; left: 0; right: 0; bottom: 0; top: var(--gridTop, 260px); z-index: 5; display: none;
+        overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior: contain;
+        padding: 6px 18px 40px; background: linear-gradient(180deg, rgba(4, 7, 13, 0.6), #04070d 40px); }
+      body.grid-mode #grid { display: block; }
+      body.grid-mode #cards, body.grid-mode #dragHint, body.grid-mode #scene { visibility: hidden; }
+      .grid-in { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+      .gt { display: flex; flex-direction: column; text-decoration: none; color: #fafaf8; border-radius: 10px; overflow: hidden;
+        background: #0b1526; border: 1px solid rgba(201, 162, 39, 0.22); transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        font-family: 'Inter', system-ui, sans-serif; }
+      .gt:hover { border-color: rgba(232, 198, 90, 0.7); box-shadow: 0 0 22px rgba(201, 162, 39, 0.25); }
+      .gt .gi { aspect-ratio: 16 / 10; background: #060c16 center / cover no-repeat; border-bottom: 3px solid var(--acc, #c9a227); }
+      .gt .gb { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
+      .gt .gn { font-family: 'Playfair Display', serif; font-size: 1.05rem; font-weight: 700; }
+      .gt .gg { font-size: 0.58rem; letter-spacing: 2px; color: #c9a227; font-weight: 600; text-transform: uppercase; }
+      .gt .gd { font-size: 0.72rem; line-height: 1.45; color: #94a3b8; margin-top: 4px; }
+      .gt .stats { font-size: 0.64rem; letter-spacing: 0.8px; color: #94a3b8; margin-top: 6px; }
+      .gt .stats b { color: #fafaf8; }
+      .gt .gp { margin-top: auto; padding-top: 10px; font-size: 0.66rem; font-weight: 700; letter-spacing: 3px; color: #c9a227; }
+      @media (max-width: 640px) {
+        #grid { padding: 6px 10px 120px; }
+        .grid-in { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        .gt .gd { display: none; }
+        .gt .gn { font-size: 0.92rem; }
+      }
       /* slim cards: name, tagline, PLAY. Description + record on hover (desktop) or the (i) button (touch) */
       .card { pointer-events: auto; width: min(230px, 26vw); padding: 10px 14px 12px; }
       .card .name { font-size: 1.08rem; }
@@ -298,6 +325,7 @@
     <canvas id="scene"></canvas>
     <div id="cards"></div>
     <div id="arcadeBootErr"></div>
+    <div id="grid" aria-label="All arcade games"><div class="grid-in" id="gridIn"></div></div>
     <div id="dragHint">◀&nbsp;&nbsp;scroll · drag to explore&nbsp;&nbsp;▶</div>
 
     <!-- HEADER (standard site topper) -->
@@ -338,6 +366,7 @@
                 <button id="passBtn">🏅 Passport <b id="passCount">0</b></button>
                 <a id="dailyLink" href="cookie-frog/?daily=1">📅 <span id="dailyTxt">Daily</span></a>
                 <a id="cardLink" href="../account/">🎴 Your Card</a>
+                <button id="viewBtn" class="view-pill" title="Switch between the 3D hall and a plain grid"><span class="vi">▦</span> <span class="vl">Grid</span></button>
                 <button id="gfxBtn" class="gfx-pill" title="Graphics quality: Auto / High / Low">GFX</button>
             </div>
         </div>
@@ -778,6 +807,8 @@
       const lightPool = [];
       const _glowCol = new THREE.Color(), _accCol = new THREE.Color();
       let lastFrameTs = 0;
+      let booted = false, gridBuilt = false, boardsLoaded = false;
+      const boardStats = {};               // game id -> leaderboard stats (shared by cards + grid)
       let ambLight, hemiLight, dirLight;   // theme-reactive lights
       let floorMat, wallMat;               // theme-reactive materials
 
@@ -815,11 +846,71 @@
         }`;
 
       // ---------- boot ----------
-      try { boot(); } catch (err) {
-        window.__bootErr = err;
-        const e = document.getElementById('arcadeBootErr');
-        e.style.display = 'block';
-        e.textContent = err.stack || String(err);
+      // ---------- view: 3D hall or plain grid ----------
+      // Low-end devices (gfx tier low) and reduced-motion users start in the grid;
+      // a choice made with the pill is remembered. If WebGL can't start, the grid
+      // is the fallback instead of an error box.
+      const VIEW_KEY = 'dsda:arcadeView';
+      function savedView() { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } }
+      function setView(mode, save) {
+        const btn = document.getElementById('viewBtn');
+        if (mode === 'hall') {
+          if (!booted) {
+            booted = true;
+            try { boot(); } catch (err) {
+              window.__bootErr = err;
+              console.error('[arcade] 3D hall failed, showing the grid', err);
+              setView('grid', false);
+              if (btn) btn.style.display = 'none';
+              return;
+            }
+          }
+          document.body.classList.remove('grid-mode');
+          state.phase = 'hall'; state.paused = false; clock.getDelta();
+          fitCamera();
+          if (btn) { btn.querySelector('.vi').textContent = '▦'; btn.querySelector('.vl').textContent = 'Grid'; }
+        } else {
+          buildGrid();
+          if (!boardsLoaded) loadBoards();
+          document.body.classList.add('grid-mode');
+          if (booted) { state.paused = true; if (state.phase === 'hall') state.phase = 'grid'; }
+          placeGrid();
+          if (btn) { btn.querySelector('.vi').textContent = '🎮'; btn.querySelector('.vl').textContent = 'Hall'; }
+        }
+        if (save) { try { localStorage.setItem(VIEW_KEY, mode); } catch (e) {} }
+      }
+      function placeGrid() {
+        const top = document.getElementById('hallTop');
+        const y = top ? Math.round(top.getBoundingClientRect().bottom + 8) : 200;
+        document.getElementById('grid').style.setProperty('--gridTop', y + 'px');
+      }
+      function buildGrid() {
+        if (gridBuilt) return; gridBuilt = true;
+        const wrap = document.getElementById('gridIn');
+        GAMES.filter(g => g.url && !g.dark).forEach(g => {
+          const a = document.createElement('a'); a.className = 'gt'; a.href = g.url;
+          a.style.setProperty('--acc', css(g.accent));
+          const im = document.createElement('div'); im.className = 'gi';
+          if (g.shot) im.style.backgroundImage = 'url("' + g.shot + '")';
+          const b = document.createElement('div'); b.className = 'gb';
+          const add = (cls, txt) => { const e = document.createElement('div'); e.className = cls; e.textContent = txt; b.appendChild(e); return e; };
+          add('gn', g.name); add('gg', g.tag); add('gd', g.desc);
+          const st = add('stats', g.board ? 'loading the record\u2026' : (g.note || ''));
+          st.dataset.game = g.id;
+          if (boardStats[g.id] !== undefined) setStats(st, boardStats[g.id]);
+          add('gp', 'PLAY \u25B6');
+          a.appendChild(im); a.appendChild(b);
+          a.addEventListener('click', () => { try { gtag('event', 'arcade_play', { game: g.id, view: 'grid' }); } catch (e) {} });
+          wrap.appendChild(a);
+        });
+      }
+      {
+        const v = savedView();
+        const lowEnd = G.tier === 'low' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+        setView(v === 'grid' || v === 'hall' ? v : (lowEnd ? 'grid' : 'hall'), false);
+        const vb = document.getElementById('viewBtn');
+        if (vb) vb.addEventListener('click', (e) => { e.stopPropagation(); setView(document.body.classList.contains('grid-mode') ? 'hall' : 'grid', true); });
+        window.addEventListener('resize', () => { if (document.body.classList.contains('grid-mode')) placeGrid(); });
       }
 
       function boot() {
@@ -1275,6 +1366,8 @@
             : `<div class="name">${c.game.name}</div><div class="tag">${c.game.tag}</div><div class="desc">${c.game.desc}</div><div class="stats" data-game="${c.game.id}">${c.game.board ? 'loading the record\u2026' : c.game.note}</div><button class="play" data-i="${i}">P L A Y</button><button class="info" aria-label="About ${c.game.name}">i</button>`;
           cardsEl.appendChild(d);
           c.card = d;
+          const st0 = d.querySelector('.stats');
+          if (st0 && boardStats[c.game.id] !== undefined) setStats(st0, boardStats[c.game.id]);
           if (!c.game.dark) {
             d.querySelector('.play').addEventListener('click', () => startZoom(i));
             d.querySelector('.info').addEventListener('click', (e) => {
@@ -1289,15 +1382,16 @@
 
       function loadBoards() {
         // one fetch per game; fill every card showing that game
+        if (boardsLoaded) return; boardsLoaded = true;
         GAMES.filter(g => !g.dark && g.board).forEach(game => {   // board: null = no leaderboard (Beaverz)
+          const fill = (stats) => {
+            boardStats[game.id] = stats;
+            document.querySelectorAll(`.stats[data-game="${game.id}"]`).forEach(el => setStats(el, stats));
+          };
           fetch(game.board, { cache: 'no-store' })
             .then(r => r.ok ? r.json() : null)
-            .then(j => {
-              document.querySelectorAll(`.card .stats[data-game="${game.id}"]`).forEach(el => setStats(el, j && j.stats));
-            })
-            .catch(() => {
-              document.querySelectorAll(`.card .stats[data-game="${game.id}"]`).forEach(el => setStats(el, null));
-            });
+            .then(j => fill(j && j.stats))
+            .catch(() => fill(null));
         });
       }
       function setStats(el, stats) {
