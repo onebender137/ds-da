@@ -224,6 +224,45 @@
         .arcade-stat span { font-size: 0.58rem; letter-spacing: 1.8px; }
         .arcade-div { height: 26px; }
       }
+
+      /* ===== v2 layout (arcade-hall-v2): top column, one-line strip, slim cards ===== */
+      .hall-top { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6;
+        display: flex; flex-direction: column; align-items: center; gap: 8px;
+        width: max-content; max-width: 96vw; pointer-events: none; transition: opacity 0.45s ease; }
+      .hall-top > * { pointer-events: auto; }
+      .hall-top > .install-banner, .hall-top > .arcade-stats { position: static; transform: none; top: auto; left: auto; }
+      .hall-top > .install-banner.hidden { display: none; }
+      #zooming .hall-top, body.zooming .hall-top { opacity: 0; pointer-events: none; }
+      @media (min-width: 641px) {
+        .arcade-stats { gap: 16px; padding: 6px 16px; row-gap: 6px; }
+        .arcade-stat { gap: 7px; }
+        .arcade-stat b { font-size: 1.15rem; }
+        .arcade-stat span { font-size: 0.62rem; letter-spacing: 1.8px; }
+        .arcade-div { height: 18px; }
+        .arcade-pass { flex-basis: auto; }
+        .arcade-pass button, .arcade-pass a { padding: 5px 10px; font-size: 0.64rem; }
+        .arcade-stats .arcade-pass > .champ-ticker { flex: 0 1 360px; width: 360px; }
+      }
+      /* slim cards: name, tagline, PLAY. Description + record on hover (desktop) or the (i) button (touch) */
+      .card { pointer-events: auto; width: min(230px, 26vw); padding: 10px 14px 12px; }
+      .card .name { font-size: 1.08rem; }
+      .card .tag { font-size: 0.58rem; letter-spacing: 2px; }
+      .card .desc, .card .stats { display: none; }
+      .card.open .desc, .card.open .stats { display: block; }
+      .card .play { margin-top: 9px; padding: 7px 26px; font-size: 0.68rem; }
+      .card .info { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; padding: 0; border-radius: 50%;
+        border: 1px solid rgba(201, 162, 39, 0.4); background: transparent; color: #c9a227;
+        font: italic 600 0.72rem/1 Georgia, serif; cursor: pointer; }
+      .card.open .info { background: rgba(201, 162, 39, 0.2); }
+      @media (hover: hover) and (pointer: fine) {
+        .card:hover { z-index: 2; }
+        .card:hover .desc, .card:hover .stats { display: block; }
+        .card .info { display: none; }
+      }
+      @media (max-width: 640px) {
+        .card { width: min(240px, 78vw); padding: 10px 12px 12px; }
+        .card.open .desc { display: block; }
+      }
     </style>
 </head>
 <body class="banner-open">
@@ -253,6 +292,7 @@
 
     <!-- HALL (one static viewport: install banner above, record strip, infinite cabinets below) -->
     <section class="arcade-hall" aria-label="DSDA Arcade hall">
+        <div class="hall-top" id="hallTop">
         <div class="install-banner" id="installBanner" role="region" aria-label="Install the DSDA Arcade on your phone">
             <div class="install-icon">📱</div>
             <div class="install-body">
@@ -271,6 +311,7 @@
                 <a id="dailyLink" href="cookie-frog/?daily=1">📅 <span id="dailyTxt">Daily</span></a>
                 <a id="cardLink" href="../account/">🎴 Your Card</a>
             </div>
+        </div>
         </div>
         <div class="champ-ticker" id="champTicker" hidden aria-label="Latest scores across the arcade">
             <span class="ct-label"><i></i>LIVE<span> SCORES</span></span>
@@ -630,6 +671,13 @@
       let renderer, scene, camera, clock = new THREE.Clock();
       let cabinets = [];           // { group, screen, screenMat, marqueeMat, spot, screenLight, x, game, card }
       let state = { phase: 'hall', zoom: 0, hover: -1, time: 0, paused: false, camX: 0, dragging: false, dragVel: 0, lastInteract: -10 };
+      // Camera framing (v2): pulled back / tilted so the marquees clear the top
+      // column (banner + hero + strip) and the slim cards fit above the bottom pills.
+      let LOOK_Y = 0.62, CAM_D = CAM_DIST;
+      const fit = { lookY: 0.62, dist: CAM_DIST, top: -1, h: -1, w: -1, n: 0 };
+      const SLIM_H = 96;                     // slim card height (closed) used for the baseline
+      const isPhone = () => window.innerWidth <= 640;
+      const _pv = new THREE.Vector3();     // (declared up here: boot() runs before the code below)
       let ambLight, hemiLight, dirLight;   // theme-reactive lights
       let floorMat, wallMat;               // theme-reactive materials
 
@@ -728,6 +776,9 @@
           view()   { return { renderer, scene, camera }; }
         };
 
+        fitCamera(); CAM_D = fit.dist; LOOK_Y = fit.lookY;
+        setTimeout(fitCamera, 400); setTimeout(fitCamera, 1600);
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCamera);
         requestAnimationFrame(loop);
       }
 
@@ -1079,10 +1130,18 @@
           d.className = 'card';
           d.innerHTML = c.game.dark
             ? `<div class="name">${c.game.name}</div><div class="tag">${c.game.tag}</div><div class="desc">${c.game.desc}</div><div class="soon">\u2014 in development \u2014</div>`
-            : `<div class="name">${c.game.name}</div><div class="tag">${c.game.tag}</div><div class="desc">${c.game.desc}</div><div class="stats" data-game="${c.game.id}">${c.game.board ? 'loading the record\u2026' : c.game.note}</div><button class="play" data-i="${i}">P L A Y</button>`;
+            : `<div class="name">${c.game.name}</div><div class="tag">${c.game.tag}</div><div class="desc">${c.game.desc}</div><div class="stats" data-game="${c.game.id}">${c.game.board ? 'loading the record\u2026' : c.game.note}</div><button class="play" data-i="${i}">P L A Y</button><button class="info" aria-label="About ${c.game.name}">i</button>`;
           cardsEl.appendChild(d);
           c.card = d;
-          if (!c.game.dark) d.querySelector('.play').addEventListener('click', () => startZoom(i));
+          if (!c.game.dark) {
+            d.querySelector('.play').addEventListener('click', () => startZoom(i));
+            d.querySelector('.info').addEventListener('click', (e) => {
+              e.stopPropagation();
+              const open = !d.classList.contains('open');
+              cabinets.forEach(o => o.card && o.card.classList.remove('open'));
+              d.classList.toggle('open', open);
+            });
+          }
         });
       }
 
@@ -1152,7 +1211,7 @@
       }
 
       function unitsPerPx() {
-        const worldH = 2 * CAM_DIST * Math.tan(23 * Math.PI / 180);
+        const worldH = 2 * CAM_D * Math.tan(23 * Math.PI / 180);
         return (worldH * camera.aspect) / window.innerWidth;
       }
 
@@ -1231,7 +1290,7 @@
         zoomState.toPos = tgt.clone().add(n.multiplyScalar(0.52));
         zoomState.toTgt = tgt;
         zoomState.fromPos = camera.position.clone();
-        zoomState.fromTgt = new THREE.Vector3(state.camX, 1.10, 0);
+        zoomState.fromTgt = new THREE.Vector3(state.camX, LOOK_Y, 0);
         state.phase = 'zooming';
         document.body.classList.add('zooming');
         coin();
@@ -1282,8 +1341,11 @@
             const _r = state.camX - _c.x;
             if (Math.abs(_r) > CYCLE_W) shiftWorld(Math.round(_r / CYCLE_W) * CYCLE_W);
           }
-          camera.position.x = state.camX;
-          camera.lookAt(state.camX, 0.62, 0);
+          CAM_D += (fit.dist - CAM_D) * Math.min(1, dt * 4);
+          LOOK_Y += (fit.lookY - LOOK_Y) * Math.min(1, dt * 4);
+          camera.position.set(state.camX, 1.42, CAM_D);
+          camera.lookAt(state.camX, LOOK_Y, 0);
+          if (++fit.n % 30 === 0) maybeRefit();
           // keep the shadow-casting sun over the visible cabinets, offset to
           // the side so shadows fall beside (not behind) the cabinets
           if (dirLight) {
@@ -1316,37 +1378,57 @@
         }
       }
 
-      // ---------- cards follow cabinets ----------
+      // ---------- camera fit (v2) ----------
+      function projY(x, y, z) { _pv.set(x, y, z).project(camera); return (-_pv.y * 0.5 + 0.5) * window.innerHeight; }
+      function setCam(dist, lookY) { camera.position.set(state.camX, 1.42, dist); camera.lookAt(state.camX, lookY, 0); camera.updateMatrixWorld(); }
+      function topLimit() { const el = document.getElementById('hallTop'); return el ? el.getBoundingClientRect().bottom + 14 : 80; }
+      function bottomLimit() { return window.innerHeight - (isPhone() ? 132 : 18) - SLIM_H; }
+      function fitCamera() {
+        if (state.phase !== 'hall') return;
+        const tl = topLimit(), bl = bottomLimit();
+        let pick = null;
+        for (const dist of [CAM_DIST, 6.4, 6.9, 7.5, 8.2, 9.0, 10.0]) {
+          let lo = 0.2, hi = 1.8;                       // smallest tilt-up that drops the marquee below the top column
+          for (let k = 0; k < 18; k++) { const mid = (lo + hi) / 2; setCam(dist, mid); if (projY(state.camX, 1.96, 0.35) >= tl) hi = mid; else lo = mid; }
+          const lookY = Math.max(hi, 0.62);
+          setCam(dist, lookY);
+          pick = { dist, lookY };
+          if (projY(state.camX, 0.02, 1.05) <= bl) break;  // floor line leaves room for the slim cards
+        }
+        setCam(CAM_D, LOOK_Y);
+        fit.dist = pick.dist; fit.lookY = pick.lookY;
+        fit.top = tl; fit.h = window.innerHeight; fit.w = window.innerWidth;
+      }
+      function maybeRefit() {
+        if (Math.abs(topLimit() - fit.top) > 2 || fit.h !== window.innerHeight || fit.w !== window.innerWidth) fitCamera();
+      }
+
+      // ---------- slim cards follow cabinets ----------
       const _v = new THREE.Vector3();
       function placeCards() {
         const w = window.innerWidth, h = window.innerHeight;
-        // project anchors; only cards near the viewport are shown
         const visible = [];
         cabinets.forEach((c, i) => {
           _v.set(c.x, 0.02, 1.05).project(camera);
           const x = (_v.x * 0.5 + 0.5) * w;
           const y = (-_v.y * 0.5 + 0.5) * h;
-          // where the cabinet's screen bottom edge projects — cards must stay below it
-          _v.set(c.x, 1.13, 0.32).project(camera);
-          const screenBottom = (-_v.y * 0.5 + 0.5) * h;
           const near = Math.abs(c.x - state.camX) < 11;
           if (near && x > -350 && x < w + 350) {
             c.card.style.display = 'block';
-            visible.push({ c, i, x, y, screenBottom, ch: c.card.offsetHeight || 240 });
+            visible.push({ c, x, y, ch: c.card.offsetHeight || SLIM_H });
           } else {
             c.card.style.display = 'none';
+            if (c.card.classList.contains('open')) c.card.classList.remove('open');
           }
         });
         if (!visible.length) return;
-        // common baseline across visible cards — lift off the screen bottom so
-        // the floor (and cabinet shadows) stay visible in light theme
-        let commonBottom = h - 188;
-        visible.forEach(v => { commonBottom = Math.min(commonBottom, v.y + v.ch); });
+        // one baseline for every visible card: the card's BOTTOM sits there, so an
+        // opened card (description) grows upward over its cabinet instead of off-screen
+        let base = h - (isPhone() ? 132 : 18);
+        visible.forEach(v => { base = Math.min(base, v.y + SLIM_H); });
         visible.forEach(v => {
           v.c.card.style.left = v.x + 'px';
-          // never cover the cabinet screen: top edge stays below the screen's bottom
-          const top = Math.max(commonBottom - v.ch, v.screenBottom + 4);
-          v.c.card.style.top = top + 'px';
+          v.c.card.style.top = Math.max(8, base - v.ch) + 'px';
         });
       }
 
@@ -1354,6 +1436,7 @@
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
         renderer.setSize(window.innerWidth, window.innerHeight);
+        fitCamera();
       }
     </script>
 </body>
