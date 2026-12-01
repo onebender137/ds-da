@@ -59,9 +59,11 @@
   var ACTIVE = { open: 1, live: 1, settling: 1 };
   function isInvite(c, me) {
     if (!ACTIVE[c.status || 'open']) return false;
+    // never my own challenge, whatever my_status says (the creator is auto-'accepted')
+    if (!c.creator || same(c.creator, me)) return false;
+    // someone else's challenge that I'm in: invited (still to accept) or accepted (joined via link)
     if (c.my_status) return c.my_status === 'invited' || c.my_status === 'accepted';
-    // /mine only lists challenges I'm in, so someone else's = one I was brought into
-    return !!c.creator && !same(c.creator, me);
+    return true;
   }
   function isFreshResult(c) {
     if (c.status !== 'settled') return false;
