@@ -22,7 +22,6 @@
   var MODE = /^\/challenge\/(index\.html)?$/.test(path) ? 'challenge' : /^\/account\//.test(path) ? 'account' : 'hall';
 
   function tok() { try { return localStorage.getItem('dsda-token') || ''; } catch (e) { return ''; } }
-  function acc() { try { return JSON.parse(localStorage.getItem('dsda-account') || 'null'); } catch (e) { return null; } }
   function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
   function gName(g) { return (GAMES[g] || [g])[0]; }
   function gEm(g) { return (GAMES[g] || [0, '🕹️'])[1]; }
@@ -39,12 +38,30 @@
     try { localStorage.setItem(key(a), JSON.stringify(s)); } catch (e) {}
   }
 
+  // ---- who am I: ask the server, never trust the cached dsda-account ----
+  // The /mine list follows the token; the cached account can be stale (another login
+  // on this browser), which made your own challenges look like invites to you.
+  var who = null, whoTok = '';
+  function whoAmI(t) {
+    if (who && whoTok === t) return Promise.resolve(who);
+    return fetch(API + '/api/account/me', { headers: { 'Authorization': 'Bearer ' + t }, cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var a = j && j.account;
+        if (!a || !a.handle) return null;
+        who = { id: a.id, handle: String(a.handle) }; whoTok = t;
+        return who;
+      });
+  }
+  function same(x, y) { return !!x && !!y && String(x).toLowerCase() === String(y).toLowerCase(); }
+
   // ---- classify ----
   var ACTIVE = { open: 1, live: 1, settling: 1 };
   function isInvite(c, me) {
     if (!ACTIVE[c.status || 'open']) return false;
     if (c.my_status) return c.my_status === 'invited' || c.my_status === 'accepted';
-    return !!c.creator && c.creator !== me;
+    // /mine only lists challenges I'm in, so someone else's = one I was brought into
+    return !!c.creator && !same(c.creator, me);
   }
   function isFreshResult(c) {
     if (c.status !== 'settled') return false;
@@ -141,7 +158,7 @@
         m: '<b>' + esc(c.creator || 'Someone') + '</b> challenged you',
         s: esc([gtxt, tries, left(c)].filter(Boolean).join(' · ')) };
     }
-    var won = c.rank === 1, other = c.creator === me ? (c.opponent || '') : (c.creator || '');
+    var won = c.rank === 1, other = same(c.creator, me) ? (c.opponent || '') : (c.creator || '');
     return { kind: 'res', icon: won ? '🏆' : '⚔️', k: 'RESULTS ARE IN', go: 'SEE',
       m: won ? (other ? 'You beat <b>' + esc(other) + '</b>' : '<b>You won!</b>')
              : (c.rank ? 'You placed <b>#' + c.rank + '</b>' + (other ? ' vs ' + esc(other) : '') : (other ? '<b>' + esc(other) + '</b> took it' : 'Challenge settled')),
@@ -151,10 +168,15 @@
   // ---- the loop ----
   var busy = false, timer = null;
   function poll() {
-    var t = tok(), a = acc();
-    if (!t || !a || !a.handle) { dot(0); return; }
+    var t = tok();
+    if (!t) { dot(0); return; }
     if (busy || document.hidden) return; busy = true;
-    fetch(API + '/api/challenge/mine', { headers: { 'dsda-token': t }, cache: 'no-store' })
+    var a = null;
+    whoAmI(t).then(function (w) {
+      if (!w) throw new Error('no identity');                 // can't confirm who we are: stay quiet
+      a = w;
+      return fetch(API + '/api/challenge/mine', { headers: { 'dsda-token': t }, cache: 'no-store' });
+    })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         busy = false;
@@ -195,7 +217,7 @@
     clearInterval(timer); timer = setInterval(poll, POLL_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
     window.addEventListener('DSDA:account-login', poll);
-    window.addEventListener('DSDA:account-logout', function () { dot(0); if (wrap) wrap.innerHTML = ''; shown = {}; });
+    window.addEventListener('DSDA:account-logout', function () { who = null; dot(0); if (wrap) wrap.innerHTML = ''; shown = {}; });
   }
   // test hook: window.__dsdaNotify.poll()
   window.__dsdaNotifyPoll = poll;
