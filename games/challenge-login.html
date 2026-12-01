@@ -35,12 +35,21 @@
   .msg { text-align:center; font-size:12px; margin-top:14px; min-height:16px; color:var(--mut); }
   .msg.err { color:#ff8f8f; } .msg.ok { color:var(--acc); }
   .back { display:block; text-align:center; margin-top:16px; color:var(--mut); font-size:11px; text-decoration:none; }
+  .wallet-btn { margin-top:0; background:var(--gold); color:#1d1600; }
+  .wallet-btn small { display:block; font-weight:600; font-size:11px; opacity:.75; margin-top:4px; letter-spacing:.02em; }
+  .divider { display:flex; align-items:center; gap:10px; color:var(--mut); font-size:10px; letter-spacing:.12em; margin:18px 0 6px; }
+  .divider::before, .divider::after { content:''; flex:1; height:1px; background:rgba(108,255,178,.2); }
+  .hint { color:var(--mut); font-size:11px; text-align:center; margin-top:8px; }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="t">🎯 DSDA ARCADE</div>
     <div class="sub" id="sub">Log in to join this challenge</div>
+    <button type="button" class="wallet-btn" id="walletGo">🔐 SIGN IN WITH FUNDY<small>(or any BRC-100 wallet)</small></button>
+    <div class="hint">Bounties need a wallet-linked account.</div>
+    <div class="msg" id="walletMsg"></div>
+    <div class="divider">OR WITH EMAIL</div>
     <div class="tabs">
       <div class="tab on" id="tabLogin">LOG IN</div>
       <div class="tab" id="tabSignup">SIGN UP</div>
@@ -73,7 +82,40 @@
   if (typeof next === 'string' && /^\/[^/\\]/.test(next)) {
     backHref = next;
   }
-  document.getElementById('back').href = backHref;
+  // "Keep playing as a guest" must NOT go back to `next` blindly: challenge
+  // links on a cabinet (?c=) and /challenge/new.html force login on load, so
+  // sending a guest back there bounced them straight to this page again (the
+  // "it didn't go anywhere" report). Guests get the game itself without the
+  // challenge, or the arcade.
+  var guestHref = '/games/';
+  try {
+    var nu = new URL(backHref, location.origin);
+    if (nu.origin === location.origin && /^\/games\/[^/]+\//.test(nu.pathname) && nu.searchParams.has('c')) {
+      nu.searchParams.delete('c');
+      guestHref = nu.pathname + (nu.searchParams.toString() ? '?' + nu.searchParams.toString() : '');
+    }
+  } catch (e) {}
+  var backEl = document.getElementById('back');
+  backEl.href = guestHref;
+  backEl.textContent = guestHref === '/games/'
+    ? '← back to the arcade as a guest (challenges need an account)'
+    : '← play this game as a guest (no challenge entry)';
+
+  // Wallet sign-in (same login as the player card). In Fundy the wallet is
+  // only injected once it's unlocked, so say so instead of a bare error.
+  var walletGo = document.getElementById('walletGo'), walletMsg = document.getElementById('walletMsg');
+  function wsay(t, cls) { walletMsg.textContent = t || ''; walletMsg.className = 'msg' + (cls ? ' ' + cls : ''); }
+  walletGo.onclick = function () {
+    if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') {
+      wsay('No wallet found. In Fundy? Unlock your wallet first, then reload this page. Otherwise open this link inside Fundy or another BRC-100 wallet browser.', 'err');
+      return;
+    }
+    walletGo.disabled = true; wsay('Approve the signature in your wallet…');
+    window.DSDA.account.loginBrc100().then(function (r) {
+      if (r && r.ok) { wsay('welcome, ' + (r.account.handle || 'player') + '…', 'ok'); setTimeout(function () { location.replace(backHref); }, 350); }
+      else { wsay((r && r.error) || 'wallet sign-in did not work', 'err'); walletGo.disabled = false; }
+    }).catch(function (err) { wsay(String(err && err.message || err), 'err'); walletGo.disabled = false; });
+  };
   var mode = 'login';
   var tabLogin = document.getElementById('tabLogin'), tabSignup = document.getElementById('tabSignup');
   var handle = document.getElementById('handle'), go = document.getElementById('go'), msg = document.getElementById('msg');
@@ -82,9 +124,11 @@
     tabLogin.classList.toggle('on', m === 'login');
     tabSignup.classList.toggle('on', m === 'signup');
     handle.classList.toggle('row-hide', m === 'login');
+    document.getElementById('handleWrap').style.display = (m === 'login') ? 'none' : '';  // hide the label too, not just the input
     handle.required = (m === 'signup');
     go.textContent = (m === 'signup') ? 'SIGN UP' : 'LOG IN';
   }
+  setMode('login');
   tabLogin.onclick = function () { setMode('login'); };
   tabSignup.onclick = function () { setMode('signup'); };
   function say(t, cls) { msg.textContent = t || ''; msg.className = 'msg' + (cls ? ' ' + cls : ''); }

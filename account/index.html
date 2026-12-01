@@ -446,7 +446,7 @@
     <div class="login-card">
       <div class="brand">DSDA ARCADE<small>PLAYER CARD</small></div>
       <p class="tagline">Log in to see your card, sync your scores &amp; badges, and go on-chain. Your WIF stays yours.</p>
-      <button class="btn" id="b-wallet">🔐 Log in with wallet</button>
+      <button class="btn" id="b-wallet">🔐 Sign in with Fundy<small style="display:block;font-weight:600;font-size:.78em;opacity:.75;margin-top:3px">(or any BRC-100 wallet)</small></button>
       <div class="divider">OR EMAIL</div>
       <input id="email" type="email" placeholder="email address" autocomplete="email">
       <input id="pass" type="password" placeholder="password" autocomplete="current-password">
@@ -473,7 +473,7 @@
       <div class="card-body">
         <div class="id-row">
           <div class="id-left">
-            <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span><a class="rename-link" id="c-rename" href="#" style="display:none">✎ CHANGE NAME</a></div>
+            <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span><a class="rename-link" id="c-rename" href="#" style="display:none">✎ CHANGE NAME</a><a class="rename-link" id="c-challenge" href="#" style="display:none">⚔ CHALLENGE ME</a></div>
             <div class="addr" id="c-addr">—</div>
           </div>
           <div class="avatar-wrap">
@@ -767,6 +767,15 @@
     var renameLink = $('c-rename');
     if (isOwner) { renameLink.style.display = 'inline'; renameLink.onclick = function (e) { e.preventDefault(); showNameOverlay('change'); }; }
     else { renameLink.style.display = 'none'; renameLink.onclick = null; }
+    // "Challenge me" — someone else's card only: opens the challenge builder
+    // with this player pre-filled in the invite list. Handles are [a-z0-9_-],
+    // still encoded. Logged-out viewers go through login and come back here
+    // (new.html keeps its query string through requireLogin).
+    var chLink = $('c-challenge');
+    if (!isOwner && account.handle && /^[a-z0-9_-]{2,16}$/.test(account.handle)) {
+      chLink.href = '/challenge/new.html?invite=' + encodeURIComponent(account.handle);
+      chLink.style.display = 'inline';
+    } else { chLink.style.display = 'none'; chLink.removeAttribute('href'); }
     var tier = TIER_LABEL[profile.tier] || 'ROOKIE';
     $('c-tier').textContent = tier;
     // address
@@ -1405,6 +1414,11 @@
   }
   // login handlers
   $('b-wallet').onclick = function () {
+    // No injected wallet: say what to do instead of a bare error. In Fundy the
+    // wallet is only injected once it's unlocked (web2 mode until then).
+    if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') {
+      return msg('No wallet found. In Fundy? Unlock your wallet first, then reload this page. Otherwise open ds-da.ca inside Fundy or another BRC-100 wallet browser.', 'err');
+    }
     msg('Approve the signature in your wallet…');
     window.DSDA.account.loginBrc100().then(function (r) {
       if (r.ok) { msg(''); loadCard(); } else { msg(r.error, 'err'); }

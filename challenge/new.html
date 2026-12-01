@@ -83,7 +83,8 @@
     ];
     var DEFAULT_WINDOW = 1440; // 24 hours — long enough for a friend to actually play
 
-    if (!CH.requireLogin('/challenge/new.html')) return;
+    // Keep ?invite= through the login round-trip ("Challenge me" from a player card).
+    if (!CH.requireLogin('/challenge/new.html' + location.search)) return;
     var me = CH.account();
 
     function form() {
@@ -125,6 +126,14 @@
         });
       });
       document.getElementById('b-create').onclick = create;
+      // "Challenge me" from a player card: pre-fill that handle (validated —
+      // handles are [a-z0-9_-]{2,16}; anything else is ignored). Not yourself.
+      try {
+        var inv = (new URLSearchParams(location.search).get('invite') || '').trim().toLowerCase();
+        if (/^[a-z0-9_-]{2,16}$/.test(inv) && !(me && me.handle && me.handle.toLowerCase() === inv)) {
+          document.getElementById('invites').value = inv;
+        }
+      } catch (e) {}
     }
 
     function msg(text, cls) { var m = document.getElementById('msg'); m.textContent = text || ''; m.className = 'msg ' + (cls || ''); }
