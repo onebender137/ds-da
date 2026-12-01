@@ -40,6 +40,7 @@
     .pill.live{ color:#1d1200; background:var(--gold); border-color:var(--gold); box-shadow:0 0 14px rgba(232,198,90,.45); }
     .pill.settled{ color:var(--dim); border-color:rgba(255,255,255,.18); }
     .pill.expired{ color:var(--red); border-color:rgba(255,107,107,.4); }
+    .timeleft.early{ color:var(--gold); }
     .timeleft{ font-size:12px; color:var(--ink); letter-spacing:.06em; font-variant-numeric:tabular-nums; }
     .tbar{ height:3px; background:rgba(255,255,255,.07); border-radius:3px; margin-top:12px; overflow:hidden; }
     .tbar i{ display:block; height:100%; background:linear-gradient(90deg,var(--green),var(--gold),#ff8a3d); border-radius:3px; transition:width 1s linear; }
@@ -386,6 +387,10 @@
       return dt.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + ' · ' + dt.toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit' });
     }
 
+    function settledLine(d) {
+      var at = d.settled_at || d.closes_at;
+      return (d.settle_reason === 'all_done' ? '⚡ settled early — everyone played · ' : (d.settled_at ? 'settled ' : 'closed ')) + esc(fmtTime(at));
+    }
     function card(innerHTML) { stage.innerHTML = '<div class="card">' + innerHTML + '</div>'; }
     function noId() {
       card('<div class="hero-empty"><div class="vs-ghosts"><span class="av ghost">?</span><span class="vs">VS</span><span class="av ghost">?</span></div>' +
@@ -411,6 +416,15 @@
       var winner = settled ? (ps.filter(function (p) { return p.rank === 1; })[0] || null) : null;
       var playedN = ps.filter(function (p) { return p.played; }).length;
       var leader = !over && playedN >= 2 && ps[0].played && ps[0].norm > ps[1].norm ? ps[0] : null;
+      // everyone who's in has used every try and nobody's still invited
+      var accepted = ps.filter(function (p) { return p.status === 'accepted'; });
+      var allDone = !over && accepted.length >= 2 && !ps.some(function (p) { return p.status === 'invited'; }) &&
+        accepted.every(function (p) { return games.every(function (g) { return (p.used[g] || 0) >= (d.attempts || 1); }); });
+      // early settle (Worker settle_reason='all_done') applies to invite challenges without a bounty;
+      // open links and bounties always run their window
+      var willSettleEarly = allDone && d.open_link === 0 && !d.bounty;
+      var doneLine = willSettleEarly ? '⚡ everyone\'s played — settling as runs verify'
+        : allDone && d.open_link === 1 ? 'everyone\'s played — results at the close · ' + esc(CH.timeLeft(d)) : esc(CH.timeLeft(d));
       var html = '';
 
       // ---- header ----
@@ -418,7 +432,7 @@
       html += '<p class="eyebrow">' + (d.bounty ? '🏆 BOUNTY' : isCreator ? 'YOUR CHALLENGE' : 'CHALLENGE') + ' · ' + games.map(function (g) { return gMeta(g).em; }).join(' ') + '</p>';
       html += '<h1>' + esc(d.title || 'Challenge') + '</h1>';
       html += '<div class="status-line"><span class="pill' + pillCls + '">' + (d.pending_runs > 0 && !settled ? 'SETTLING' : CH.status(st)) + '</span>' +
-        '<span class="timeleft" id="cd">' + (over ? (settled ? 'settled ' + esc(fmtTime(d.settled_at)) : '') : esc(CH.timeLeft(d))) + '</span></div>';
+        '<span class="timeleft' + ((willSettleEarly || d.settle_reason === 'all_done') ? ' early' : '') + '" id="cd">' + (over ? (settled ? settledLine(d) : '') : (allDone ? doneLine : esc(CH.timeLeft(d)))) + '</span></div>';
       var wf = windowFrac(d);
       if (!over && wf != null) html += '<div class="tbar"><i id="tbar" style="width:' + (wf * 100).toFixed(1) + '%"></i></div>';
       html += '</div>';
@@ -502,6 +516,8 @@
         else html += '<a class="btn gold big" href="/games/challenge-login.html?next=' + encodeURIComponent(location.pathname + location.search) + '">LOG IN TO JOIN</a>';
       } else if (mine.status !== 'accepted') {
         html += '<button class="btn gold big" id="b-accept">✓ ACCEPT CHALLENGE</button>';
+      } else if (willSettleEarly) {
+        html += '<div class="note">⚡ Everyone\'s played. This settles the moment the last run verifies.</div>';
       } else if (!attemptsLeft(d, mine)) {
         html += '<div class="note">You\'re all played out — standings update as runs verify.</div>';
       }
@@ -522,7 +538,7 @@
       clearInterval(tick);
       if (!over && d.closes_at) {
         tick = setInterval(function () {
-          var cd = document.getElementById('cd'); if (cd) cd.textContent = CH.timeLeft(d);
+          var cd = document.getElementById('cd'); if (cd && !willSettleEarly) cd.textContent = (allDone && d.open_link === 1 ? 'everyone\'s played — results at the close · ' : '') + CH.timeLeft(d);
           var tb = document.getElementById('tbar'), f = windowFrac(d); if (tb && f != null) tb.style.width = (f * 100).toFixed(1) + '%';
         }, 1000);
       }
