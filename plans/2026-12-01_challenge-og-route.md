@@ -5,7 +5,7 @@
 
 **Frontend side (done, on main with this branch):**
 - Posters, 1200×630 JPG: `/challenge/og/{tappycat,dropblock,popper,pipebombs,slipstream}.jpg`,
-  `/challenge/og/challenge.jpg` (multi-game + fallback). Bounty poster stays at `/challenge/og-bounty.jpg` (it's DropBlock art).
+  `/challenge/og/challenge.jpg` (multi-game + fallback). Bounty posters: `/challenge/og-bounty.jpg` (DropBlock) and `/challenge/og/bounty-tappycat.jpg` (the 100k TappyCat bounty), picked via `OG_BOUNTY`.
 - `challenge/index.html` defaults are now the generic poster + "⚔ You've been challenged". Every tag
   the route should rewrite carries `data-og="title|desc|image"` (og:* and twitter:* both).
 
@@ -26,6 +26,8 @@ Checklist:
 const OG_BASE = 'https://ds-da.ca/challenge/';
 const OG_GAMES = { tappycat: 'TappyCat', dropblock: 'DropBlock', popper: 'Machine Elves', pipebombs: 'Pipebombs', slipstream: 'Slipstream' };
 const OG_V = 1; // bump when the poster JPGs change (FB caches images by URL)
+// bounty posters by game (a bounty on a game without one falls back to that game's challenge poster)
+const OG_BOUNTY = { dropblock: 'og-bounty.jpg?v=2', tappycat: 'og/bounty-tappycat.jpg?v=1' };
 
 function ogFor(d) {
   const games = (d.games || []).filter(g => OG_GAMES[g]);
@@ -42,7 +44,7 @@ function ogFor(d) {
   // image: DropBlock bounty → bounty poster; one game → its poster; else the showdown poster
   let image = OG_BASE + 'og/challenge.jpg?v=' + OG_V;
   if (games.length === 1) image = OG_BASE + 'og/' + games[0] + '.jpg?v=' + OG_V;
-  if (d.bounty && games.length === 1 && games[0] === 'dropblock') image = OG_BASE + 'og-bounty.jpg?v=2';
+  if (d.bounty && games.length === 1 && OG_BOUNTY[games[0]]) image = OG_BASE + OG_BOUNTY[games[0]];
 
   let title, desc;
   if (d.bounty) {
