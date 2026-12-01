@@ -183,6 +183,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 #roundVal.under{color:var(--turf-300)}#roundVal.over{color:var(--warn)}#roundVal.even{color:var(--cream)}
 .hud-btns{display:flex;gap:8px}
 .hud-bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:0 14px calc(14px + var(--sab));pointer-events:none}
+#hud>.hud-bottom{pointer-events:none}   /* the empty strip between the panels belongs to the course (drag / tap-to-target) */
 .hud-bottom>*{pointer-events:auto}
 .hud-left{display:flex;flex-direction:column;gap:9px;align-items:flex-start;animation:hudUp .5s cubic-bezier(.2,1,.3,1) both .1s}
 @keyframes hudUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
@@ -202,7 +203,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 #btnShot{touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none}
 .tgt-btn{cursor:pointer;color:var(--cream);font:inherit;font-size:11px;font-weight:700;letter-spacing:.16em}
 .tgt-btn:hover{border-color:rgba(242,178,62,.6)}.tgt-btn.on{color:var(--ink);background:var(--gold);border-color:var(--gold)}
-.tgt-info{position:absolute;left:50%;top:calc(84px + var(--sat));transform:translate(-50%,-8px);padding:8px 16px;border-radius:99px;
+.tgt-info{position:absolute;left:50%;top:calc(84px + var(--sat));transform:translate(-50%,-8px);padding:8px 16px;border-radius:22px;
   font-size:11px;letter-spacing:.14em;color:var(--cream);white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:5}
 .tgt-info.on{opacity:1;transform:translate(-50%,0)}.tgt-info b{color:var(--gold);font-size:13px}
 .tgt-info .s-water{color:#6FC8F0}.tgt-info .s-sand{color:var(--sand)}.tgt-info .s-green{color:var(--ok)}.tgt-info .s-rough{color:var(--warn)}.tgt-info .s-fairway{color:var(--turf-300)}
@@ -242,6 +243,17 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
   clip-path:polygon(0 0,11px 50%,0 100%,0 0,100% 0,calc(100% - 11px) 50%,100% 100%,100% 0);background:#9FE3FF}
 .g-acc.hot::before{background:#FFD27A;box-shadow:0 0 16px #FFD27A,0 0 4px #fff}.g-acc.hot::after{background:#FFD27A}
 .g-read{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+/* target power: where to stop the fill so a pure strike carries to the reticle */
+.g-tgt{position:absolute;left:2px;width:calc(100% - 4px);height:0;z-index:5;opacity:0;pointer-events:none;transition:bottom .14s ease-out,opacity .2s}
+.g-tgt.on{opacity:1}
+.g-tgt::before{content:"";position:absolute;left:11px;right:11px;top:-2px;height:4px;border-radius:2px;background:#FF4A2E;box-shadow:0 0 10px rgba(255,74,46,.95)}
+.g-tgt::after{content:"";position:absolute;left:0;right:0;top:-7px;height:14px;background:#FF4A2E;
+  clip-path:polygon(0 0,10px 50%,0 100%,0 0,100% 0,calc(100% - 10px) 50%,100% 100%,100% 0)}
+.g-tgt span{position:absolute;left:-6px;top:-17px;font-size:10px;font-weight:800;letter-spacing:.05em;color:#FF6A50;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.g-tgt.hit::before{background:#fff;box-shadow:0 0 14px #fff,0 0 4px #FF4A2E}.g-tgt.hit::after{background:#fff}
+.g-tgt.clamp span{color:#fff}
+.tgt-info small{display:block;text-align:center;font-size:9px;letter-spacing:.16em;color:rgba(244,239,227,.62);margin-top:2px}
+.tgt-info .t-pow{color:#FF6A50}.tgt-info .t-max{color:#FF6A50;font-weight:800}
 .g-read b{font-size:22px;font-variant-numeric:tabular-nums;color:var(--cream);text-shadow:0 1px 8px rgba(0,0,0,.6)}
 .g-read small{font-size:9px;letter-spacing:.22em;color:var(--gold)}
 .gauge{position:relative}
@@ -524,7 +536,7 @@ kbd{font-family:var(--sans);font-size:10px;font-weight:700;padding:3px 8px;borde
     <div class="hud-right">
       <div class="gauge glass" id="gauge">
         <div class="g-result" id="gResult"></div>
-        <div class="g-wrap"><div class="g-track"><div class="g-ticks"></div><div class="g-early">EARLY</div><div class="g-late">LATE</div><div class="g-zone"></div><div class="g-cap" id="gCap"></div><div class="g-fill" id="gFill"></div></div><div class="g-lock" id="gLock"></div><div class="g-acc" id="gAcc"></div></div>
+        <div class="g-wrap"><div class="g-track"><div class="g-ticks"></div><div class="g-early">EARLY</div><div class="g-late">LATE</div><div class="g-zone"></div><div class="g-cap" id="gCap"></div><div class="g-fill" id="gFill"></div></div><div class="g-lock" id="gLock"></div><div class="g-acc" id="gAcc"></div><div class="g-tgt" id="gTgt"><span id="gTgtP"></span></div></div>
         <div class="g-read"><b id="gPct">—</b><small id="gPhase">READY</small></div>
       </div>
       <button id="btnShot" class="shot ready"><span id="shotLabel">SWING</span></button>
@@ -611,7 +623,7 @@ kbd{font-family:var(--sans);font-size:10px;font-weight:700;padding:3px 8px;borde
   <div class="modal glass">
     <div class="modal-head"><h3>How to play Links</h3><button class="icon-btn" id="btnHelpClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="modal-body help-grid">
-      <div class="help-step"><div class="n">1</div><div><h4>Aim</h4><p>Drag anywhere to aim (slow drags are fine-grained; ◀ FINE ▶ for exact nudges) — the dotted arc and gold ring show your predicted carry with the current wind. Tap <b>◎ LANDING</b> to fly the camera out to where it'll come down, and keep aiming from there. Pinch or scroll to zoom. The compass shows where the wind pushes the ball.</p><div class="help-keys"><kbd>DRAG</kbd><kbd>A / D fine aim</kbd><kbd>WHEEL zoom</kbd><kbd>V flyover</kbd><kbd>T landing view</kbd></div></div></div>
+      <div class="help-step"><div class="n">1</div><div><h4>Aim</h4><p>Drag anywhere to aim (slow drags are fine-grained; ◀ FINE ▶ for exact nudges) — the dotted arc and gold ring show your predicted carry with the current wind. Tap <b>◎ LANDING</b> to fly the camera out to where it'll come down, then <b>pick your spot</b>: drag up/down (or <b>W / S</b>, or scroll) to set the distance, or just tap the ground to drop the target there. The <b style="color:#FF6A50">red mark</b> on the gauge moves to the power that carries a pure strike onto the target — the dashed arcs show the shortest and longest the current club can reach, so switching clubs snaps the target into that club's range. Pinch or scroll to zoom. The compass shows where the wind pushes the ball.</p><div class="help-keys"><kbd>DRAG</kbd><kbd>A / D fine aim</kbd><kbd>WHEEL zoom</kbd><kbd>V flyover</kbd><kbd>T landing view</kbd><kbd>W / S target</kbd></div></div></div>
       <div class="help-step"><div class="n">2</div><div><h4>Three-tap swing</h4><p>Tap <b>SWING</b> to start the gauge. Tap again to lock <b>power</b>. A marker slides down — tap when it crosses the <b>gold band</b> for a pure strike — both meters keep cycling until you tap, but the timing marker speeds up a little each pass. Early = pull-hook left, late = push-slice right.</p><div class="help-keys"><kbd>SPACE ×3</kbd><kbd>← → aim</kbd><kbd>↑ ↓ club</kbd><kbd>ESC pause</kbd><kbd>M mute</kbd><kbd>TAB card</kbd></div></div></div>
       <div class="help-step"><div class="n">3</div><div><h4>Read the ground</h4><p>On the green the dotted line previews your putt's break — aim off-line and let the slope feed it in. Water and out-of-bounds cost <b>+1</b> and a re-drop. Rounds post <b>Stableford points</b> to the arcade board: par 2 · birdie 3 · eagle 4 · bogey 1.</p></div></div>
       <div class="help-step"><div class="n">✦</div><div><h4>Lies matter</h4><table class="lie-table">
@@ -1283,6 +1295,18 @@ const prevPts=new THREE.Points(prevGeo,new THREE.PointsMaterial({size:.55,map:do
 prevPts.frustumCulled=false;scene.add(prevPts);
 const ring=new THREE.Mesh(new THREE.RingGeometry(1.5,2.0,40),new THREE.MeshBasicMaterial({color:0xF2B23E,transparent:true,opacity:.85,side:THREE.DoubleSide,depthWrite:false}));
 ring.rotation.x=-Math.PI/2;scene.add(ring);
+/* target reticle (where you've asked the ball to land) + the club's reach arcs */
+const tgtMark=new THREE.Group();scene.add(tgtMark);tgtMark.visible=false;tgtMark.renderOrder=6;
+{const m=new THREE.MeshBasicMaterial({color:0xFF4A2E,transparent:true,opacity:.95,side:THREE.DoubleSide,depthWrite:false,depthTest:false});
+ const flat=new THREE.Group();flat.rotation.x=-Math.PI/2;tgtMark.add(flat);
+ const add=g=>{const o=new THREE.Mesh(g,m);o.renderOrder=6;flat.add(o);return o;};
+ add(new THREE.RingGeometry(.62,.8,36));add(new THREE.CircleGeometry(.14,16));
+ for(const [x,y,w,h] of [[1.15,0,.6,.14],[-1.15,0,.6,.14],[0,1.15,.14,.6],[0,-1.15,.14,.6]])add(new THREE.PlaneGeometry(w,h)).position.set(x,y,0);}
+const RANGE_N=56;
+function mkArc(col){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(RANGE_N*3),3));
+  const l=new THREE.Line(g,new THREE.LineDashedMaterial({color:col,dashSize:2,gapSize:1.2,transparent:true,opacity:.9,depthTest:false,depthWrite:false}));
+  l.frustumCulled=false;l.renderOrder=5;l.visible=false;scene.add(l);return l;}
+const arcMin=mkArc(0xF4EFE3),arcMax=mkArc(0xFF4A2E);
 
 /* ============================== GOLFER ==============================
    A skinned human (Ready Player Me avatar from the three.js examples, re-dressed
@@ -2385,6 +2409,7 @@ function loadHole(idx){
   G.lie='tee';G.phase='AIM';G.camMode='orbit';golfer.toAddress();
   G.aim=Math.atan2(H.pts[4].x-t.x,H.pts[4].y-t.y);
   G.cam.yawOff=0;G.cam.pitch=.16;G.cam.dist=isMobile?6.8:4.6;
+  G.tgtUser=false;G.tgtWant=null;G.tgtDirty=true;G.tgtLand=null;
   autoClub();
   // fireflies scatter
   ffBase.length=0;ffPh.length=0;
@@ -2427,7 +2452,7 @@ function cycleClub(dir){
   let i=G.clubIdx;
   for(let k=0;k<CLUBS.length;k++){i=(i+dir+CLUBS.length)%CLUBS.length;
     break;}
-  G.clubIdx=i;updateClubUI();updateGaugeUI();G.previewDirty=true;A.ui();
+  G.clubIdx=i;updateClubUI();G.tgtDirty=true;G.tgtShowT=G.time+1.6;updateGaugeUI();G.previewDirty=true;A.ui();
 }
 function puttRollOut(v0){const b=G.ball.p,a=Math.atan2(H.green.x-b.x,H.green.y-b.z);
   const p={x:b.x,z:b.z},v={x:Math.sin(a)*v0,y:0,z:Math.cos(a)*v0},w={x:0,y:0,z:0};let d=0;
@@ -2486,6 +2511,8 @@ function updateGaugeUI(){
     $('gPhase').textContent='TIMING';$('gauge').classList.add('acc');}
   else if(G.phase==='FLIGHT'){lbl.textContent='···';btn.classList.add('busy');$('gauge').classList.remove('acc');$('gAcc').classList.remove('hot');}
   else if(G.phase==='DONE'){lbl.textContent='NEXT ▸';btn.classList.add('ready');}
+  if(G.phase==='FLIGHT'||G.phase==='DONE'||G.camMode==='overview')$('gTgt').classList.remove('on','hit');
+  else if(G.phase==='AIM')G.previewDirty=true;
 }
 function shotAction(){
   if(G.screen==='intro'){skipIntro();return;}
@@ -2498,7 +2525,7 @@ function shotAction(){
     A.gaugeStart();A.ui();
     if(!G.hintDone){G.hintDone=true;$('hintLine').classList.add('gone');}
   }else if(G.phase==='POWER'){
-    G.gauge.locked=Math.max(G.gauge.power,.05);G.phase='ACC';G.gauge.acc=1;G.gauge.t=0;G.gauge.pass=0;G.gauge.down=true;G.gauge.hot=false;
+    G.gauge.locked=Math.max(G.gauge.power,.05);G.phase='ACC';$('gTgt').classList.remove('hit');G.gauge.acc=1;G.gauge.t=0;G.gauge.pass=0;G.gauge.down=true;G.gauge.hot=false;
     $('gauge').classList.remove('max');
     A.lock();$('gLock').style.bottom=(G.gauge.locked*100)+'%';$('gLock').dataset.p=Math.round(G.gauge.locked*100)+'%';$('gLock').style.opacity=1;
   }else if(G.phase==='ACC'){
@@ -2523,6 +2550,7 @@ function stepGauge(dt){
     const max=g.power>.97;
     if(max&&!g.maxed){g.maxed=true;A.maxTick();}else if(!max)g.maxed=false;
     $('gauge').classList.toggle('max',max);
+    $('gTgt').classList.toggle('hit',G.tgtPow!=null&&Math.abs(g.power-G.tgtPow)<.015);
     $('gFill').style.height=(g.power*100)+'%';
     $('gPct').textContent=max?'MAX':Math.round(g.power*100)+'%';
     A.gaugeSet(g.power);G.previewDirty=true;
@@ -2595,7 +2623,7 @@ function strike(){
   trailGeo.attributes.position.needsUpdate=true;
   {const lie=G.lie;A.whoosh(eff,G.ball.hold,putt);setTimeout(()=>A.impact(c.id,eff,lie),G.ball.hold*1000);}
   if(!putt&&G.lie!=='tee'){const bx=G.ball.p.x,by=G.ball.p.y,bz=G.ball.p.z;setTimeout(()=>burst(bx,by-.05,bz,10,[[.4,.6,.3],[.7,.8,.5],[.55,.45,.3]],1.6,1.6,5,.5,2),G.ball.hold*1000);}
-  prevPts.visible=false;ring.visible=false;aimGroup.visible=false;
+  prevPts.visible=false;ring.visible=false;aimGroup.visible=false;tgtMark.visible=false;arcMin.visible=arcMax.visible=false;
   updateHUD();updateGaugeUI();
 }
 
@@ -2744,6 +2772,7 @@ function onRest(fromPenalty){
   let target=H.green;
   if(G.lie!=='green'&&remain>240){const p=H.pathPoint(q.t+170/H.total,0);target=p;}
   G.aim=Math.atan2(target.x-b.p.x,target.y-b.p.z);
+  G.tgtUser=false;G.tgtWant=null;G.tgtDirty=true;G.tgtLand=null;
   autoClub();
   if(G.lie==='green'){
     const d=distToPin();
@@ -2788,7 +2817,7 @@ function finishHole(pickedUp){
   updateHUD();updateGaugeUI();
   $('btnNext').textContent=G.holeIdx>=G.course.holes-1?'Finish round ▸':'Continue ▸';
   $('btnNext').classList.remove('hidden');
-  prevPts.visible=false;ring.visible=false;aimGroup.visible=false;
+  prevPts.visible=false;ring.visible=false;aimGroup.visible=false;tgtMark.visible=false;arcMin.visible=arcMax.visible=false;
 }
 function nextHole(){
   if(G.phase!=='DONE')return;A.ui();
@@ -2846,52 +2875,141 @@ async function postRound(){
 }
 
 /* ============================== PREVIEW ============================== */
-function computePreview(){
-  if(!H||G.phase==='FLIGHT'||G.phase==='DONE')return;
+/* Fly (or roll) the current club at gauge power p with the live wind, exactly the
+   way strike() launches a PURE hit (the +3 % power and +8 % spin a perfect strike
+   gets), so the reticle, the gold ring and the red gauge mark all agree with what
+   a nailed swing actually does. fill=true also writes the dotted preview arc. */
+const SIM_DT=1/60;
+/* lowest power the target picker offers per club: you don't hit a 15 m driver,
+   so short targets push you down the bag (the gauge itself still goes anywhere) */
+const P_MIN={DR:.7,'3W':.68,HY:.65,'5I':.62,'7I':.58,'9I':.5,PW:.4,SW:.2,PT:.06};
+function simShot(p,fill){
   const c=CLUBS[G.clubIdx],b=G.ball;
-  const power=G.phase==='POWER'?Math.max(G.gauge.power,.05):G.phase==='ACC'?G.gauge.locked:.92;
-  const eff=power*lieCap();
+  const eff=Math.max(Math.min(p*1.03,1),.08)*lieCap();
   const pos=prevGeo.attributes.position.array,col=prevGeo.attributes.color.array;
-  const windMs=G.wind.cur/3.6;
-  const wind={x:Math.sin(G.wind.curDir)*windMs,z:Math.cos(G.wind.curDir)*windMs};
-  let lx=b.p.x,ly=b.p.y,lz=b.p.z,n=0;
+  let lx,lz,n=0;
   if(c.id==='PT'){
-    const p={x:b.p.x,y:b.p.y,z:b.p.z};
+    const q={x:b.p.x,z:b.p.z};
     const v={x:Math.sin(G.aim)*G.puttMax*eff,y:0,z:Math.cos(G.aim)*G.puttMax*eff},w={x:0,y:0,z:0};
     const dt=1/30;
     for(let i=0;i<900;i++){
-      H.normal(p.x,p.z,_n);
-      const sf=H.surface(p.x,p.z);if(sf==='water')break;
+      H.normal(q.x,q.z,_n);
+      const sf=H.surface(q.x,q.z);if(sf==='water')break;
       const st=rollStep(v,w,_n,sf,dt);
-      p.x+=v.x*dt;p.z+=v.z*dt;
+      q.x+=v.x*dt;q.z+=v.z*dt;
       if(st)break;
-      if(i%6===0&&n<PREV_N){pos[n*3]=p.x;pos[n*3+1]=H.height(p.x,p.z)+.03;pos[n*3+2]=p.z;
+      if(fill&&i%6===0&&n<PREV_N){pos[n*3]=q.x;pos[n*3+1]=H.height(q.x,q.z)+.03;pos[n*3+2]=q.z;
         const f=1-n/PREV_N;col[n*3]=.4*f+.15;col[n*3+1]=.9*f+.1;col[n*3+2]=.5*f+.1;n++;}
-      }
-    lx=p.x;lz=p.z;ly=H.height(lx,lz);
+    }
+    lx=q.x;lz=q.z;
   }else{
-    const p={x:b.p.x,y:b.p.y,z:b.p.z},v={x:0,y:0,z:0},w={x:0,y:0,z:0};
-    launch(v,w,Math.sin(G.aim),Math.cos(G.aim),(c.la+(1-eff)*3.5-(G.lie==='rough'?1.5:0))*D2R,c.speed*eff,c.rpm*(.55+.45*eff)*LIE_SPIN[G.lie],0);
-    const dt=1/30;
-    for(let i=0;i<360;i++){
-      p.yAbove=p.y-H.height(p.x,p.z);
-      flightStep(p,v,w,wind,dt);
-      if(i%4===0&&n<PREV_N){pos[n*3]=p.x;pos[n*3+1]=p.y;pos[n*3+2]=p.z;
+    const windMs=G.wind.cur/3.6;
+    const wind={x:Math.sin(G.wind.curDir)*windMs,z:Math.cos(G.wind.curDir)*windMs};
+    const q={x:b.p.x,y:b.p.y,z:b.p.z},v={x:0,y:0,z:0},w={x:0,y:0,z:0};
+    launch(v,w,Math.sin(G.aim),Math.cos(G.aim),(c.la+(1-eff)*3.5-(G.lie==='rough'?1.5:0))*D2R,c.speed*eff,c.rpm*(.55+.45*eff)*LIE_SPIN[G.lie]*1.08,0);
+    for(let i=0;i<720;i++){
+      q.yAbove=q.y-H.height(q.x,q.z);
+      flightStep(q,v,w,wind,SIM_DT);
+      if(fill&&i%8===0&&n<PREV_N){pos[n*3]=q.x;pos[n*3+1]=q.y;pos[n*3+2]=q.z;
         const f=1-n/PREV_N;col[n*3]=1*f+.1;col[n*3+1]=.85*f+.08;col[n*3+2]=.45*f+.05;n++;}
-      const h=H.height(p.x,p.z);
-      if(p.y<=h){p.y=h;break;}}
-    lx=p.x;lz=p.z;ly=H.height(lx,lz);
+      const h=H.height(q.x,q.z);
+      if(q.y<=h){q.y=h;break;}}
+    lx=q.x;lz=q.z;
   }
-  for(let i=n;i<PREV_N;i++){pos[i*3]=lx;pos[i*3+1]=-999;pos[i*3+2]=lz;col[i*3]=col[i*3+1]=col[i*3+2]=0;}
-  prevGeo.attributes.position.needsUpdate=true;prevGeo.attributes.color.needsUpdate=true;
-  prevPts.material.size=c.id==='PT'?.07:.32;G.ringK=c.id==='PT'?.14:1;
+  if(fill){for(let i=n;i<PREV_N;i++){pos[i*3]=lx;pos[i*3+1]=-999;pos[i*3+2]=lz;col[i*3]=col[i*3+1]=col[i*3+2]=0;}
+    prevGeo.attributes.position.needsUpdate=true;prevGeo.attributes.color.needsUpdate=true;}
+  return{x:lx,y:H.height(lx,lz),z:lz,carry:Math.hypot(lx-b.p.x,lz-b.p.z),p};
+}
+/* What you WANT (G.tgtWant, metres of carry — or roll-out for a putt) → the gauge
+   power that delivers it. The club's reach [P_MIN..100 %] bounds it, so a target
+   past the club's range snaps to its max (and back again if you change clubs). */
+function defaultTarget(lo,hi){
+  const c=CLUBS[G.clubIdx],dp=distToPin();
+  if(c.id==='PT')return dp;
+  return Math.min(dp,simShot(.92).carry);
+}
+function solveTarget(){
+  const lo=simShot(P_MIN[CLUBS[G.clubIdx].id]||.2),hi=simShot(1);
+  G.tgtRange=[lo.carry,hi.carry];
+  if(!G.tgtUser||G.tgtWant==null)G.tgtWant=defaultTarget(lo,hi);
+  const want=G.tgtWant;
+  let r;
+  G.tgtClamp=want>=hi.carry-.05?1:want<=lo.carry+.05?-1:0;
+  if(G.tgtClamp>0)r=hi;else if(G.tgtClamp<0)r=lo;
+  else{/* Illinois regula falsi: carry(power) is smooth and monotone, ~5 sims to 5 cm */
+    let a=lo,b=hi,side=0;
+    for(let k=0;k<12;k++){
+      const fa=a.carry-want,fb=b.carry-want;
+      let m=(a.p*fb-b.p*fa)/(fb-fa);
+      if(!(m>a.p&&m<b.p))m=(a.p+b.p)/2;
+      r=simShot(m);const fr=r.carry-want;
+      if(Math.abs(fr)<.05)break;
+      if(fr>0){b=r;if(side===1)a={p:a.p,carry:want+(a.carry-want)/2};side=1;}
+      else{a=r;if(side===-1)b={p:b.p,carry:want+(b.carry-want)/2};side=-1;}
+    }
+  }
+  G.tgtPow=r.p;G.tgtD=r.carry;
+  (G.tgtLand||(G.tgtLand=new THREE.Vector3())).set(r.x,r.y,r.z);
+  G.tgtT=G.time;G.tgtDirty=false;
+  G.tgtArcs=[lo,hi];
+  return r;
+}
+function wrapA(a){return Math.atan2(Math.sin(a),Math.cos(a));}
+/* nudge the wanted distance (metres; + = longer) */
+function adjustTarget(dm){
+  if(G.screen!=='play'||G.paused||G.phase!=='AIM'||!H)return;
+  if(G.tgtD==null)solveTarget();
+  const R=G.tgtRange||[0,1e9];
+  G.tgtWant=clamp((G.tgtUser?clamp(G.tgtWant,R[0],R[1]):G.tgtD)+dm,R[0],R[1]);
+  G.tgtUser=true;G.tgtDirty=true;G.previewDirty=true;G.tgtShowT=G.time+1.6;
+}
+/* drop the target on a ground point: aim + distance, corrected for wind drift */
+function setTargetPoint(px,pz){
+  if(G.screen!=='play'||G.phase!=='AIM'||!H)return;
+  const b=G.ball.p,want=Math.atan2(px-b.x,pz-b.z);
+  G.aim=want;G.tgtWant=Math.hypot(px-b.x,pz-b.z);G.tgtUser=true;
+  for(let k=0;k<3;k++){const T=solveTarget();
+    if(T.carry<.5)break;
+    G.aim+=wrapA(want-Math.atan2(T.x-b.x,T.z-b.z));}
+  G.tgtDirty=true;G.previewDirty=true;G.tgtShowT=G.time+1.6;A.ui();
+  if(G.tgtClamp)toast(CLUBS[G.clubIdx].name+(G.tgtClamp>0?' tops out at ':' can’t go shorter than ')+Math.round(G.tgtClamp>0?G.tgtRange[1]:G.tgtRange[0])+' m','info');
+}
+function setArc(l,r,bear,span,putt){
+  const b=G.ball.p,a=l.geometry.attributes.position.array,lift=putt?.03:.3;
+  for(let i=0;i<RANGE_N;i++){const t=bear+(i/(RANGE_N-1)-.5)*span;const x=b.x+Math.sin(t)*r,z=b.z+Math.cos(t)*r;
+    a[i*3]=x;a[i*3+1]=H.height(x,z)+lift;a[i*3+2]=z;}
+  l.geometry.attributes.position.needsUpdate=true;l.geometry.computeBoundingSphere();l.computeLineDistances();
+  l.material.dashSize=putt?.12:Math.max(1,r*.018);l.material.gapSize=l.material.dashSize*.6;
+}
+function computePreview(){
+  if(!H||G.phase==='FLIGHT'||G.phase==='DONE')return;
+  const c=CLUBS[G.clubIdx],putt=c.id==='PT';
+  /* the solver is ~6 sims: re-run on any change, and every 0.3 s for the gusts */
+  if(G.tgtDirty||G.phase==='AIM'||G.tgtLand==null||G.time-(G.tgtT||-9)>.3)solveTarget();
+  const live=G.phase==='POWER'?Math.max(G.gauge.power,.05):G.phase==='ACC'?G.gauge.locked:G.tgtPow;
+  const r=simShot(live,true);
+  const lx=r.x,ly=r.y,lz=r.z;
+  prevPts.material.size=putt?.07:.32;G.ringK=putt?.14:1;
   prevPts.visible=true;
-  ring.position.set(lx,ly+(c.id==='PT'?.02:.08),lz);ring.visible=true;
+  ring.position.set(lx,ly+(putt?.02:.08),lz);ring.visible=true;
   (G.prevLand||(G.prevLand=new THREE.Vector3())).set(lx,ly,lz);
-  G.prevCarry=Math.hypot(lx-b.p.x,lz-b.p.z);G.prevLeft=Math.hypot(lx-H.green.x,lz-H.green.y);G.prevSurf=H.surface(lx,lz);
-  if(G.camMode==='target')updateTargetInfo();
-  const landSurf=H.surface(lx,lz);
+  G.prevCarry=r.carry;G.prevLeft=Math.hypot(lx-H.green.x,lz-H.green.y);G.prevSurf=H.surface(lx,lz);
+  const landSurf=G.prevSurf;
   ring.material.color.set(landSurf==='water'?0xF0503C:landSurf==='sand'?0xE8D9B5:landSurf==='green'?0x4ADE80:0xF2B23E);
+  /* reticle + gauge mark */
+  const T=G.tgtLand;
+  tgtMark.position.set(T.x,T.y+(putt?.02:.12),T.z);tgtMark.scale.setScalar(putt?.15:1);tgtMark.visible=true;
+  const gt=$('gTgt');gt.style.bottom=(G.tgtPow*100)+'%';gt.classList.add('on');gt.classList.toggle('clamp',!!G.tgtClamp);
+  $('gTgtP').textContent=(G.tgtClamp>0?'MAX ':'')+Math.round(G.tgtPow*100)+'%';
+  if(G.phase==='AIM'&&G.camMode!=='overview'){$('gPct').textContent=Math.round(G.tgtPow*100)+'%';$('gPhase').textContent='TARGET';}
+  /* reach arcs: shortest and longest this club goes, bent with the wind like the shot */
+  const showArcs=G.phase==='AIM'&&(G.camMode==='target'||G.time<(G.tgtShowT||0));
+  arcMin.visible=arcMax.visible=showArcs;
+  if(showArcs){const b=G.ball.p,[lo,hi]=G.tgtArcs;
+    const span=putt?.5:clamp(46/Math.max(hi.carry,20),.16,.6);
+    setArc(arcMin,lo.carry,Math.atan2(lo.x-b.x,lo.z-b.z),span,putt);
+    setArc(arcMax,hi.carry,Math.atan2(hi.x-b.x,hi.z-b.z),span,putt);}
+  if(G.camMode==='target')updateTargetInfo();
 }
 
 /* ============================== CAMERA & INPUT ============================== */
@@ -2965,7 +3083,7 @@ cv.addEventListener('pointerdown',e=>{
   A.init();A.resume();
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2){const it=[...pointers.values()];pinchD=Math.hypot(it[0].x-it[1].x,it[0].y-it[1].y);}
-  dragState={x:e.clientX,y:e.clientY,moved:0,t:performance.now(),btn:e.button};
+  dragState={x:e.clientX,y:e.clientY,moved:0,t:performance.now(),btn:e.button,axis:null,ax:0,ay:0};
   try{cv.setPointerCapture(e.pointerId);}catch(err){}
 });
 cv.addEventListener('pointermove',e=>{
@@ -2990,21 +3108,46 @@ cv.addEventListener('pointermove',e=>{
     if(G.camMode==='overview'){G.cam.ovZoom=clamp(G.cam.ovZoom*(1+dy*.002),.45,1.6);return;}
     const freeLook=G.phase==='FLIGHT'||dragState.btn===2;
     if(freeLook){G.cam.yawOff+=dx*.005;G.cam.pitch=clamp(G.cam.pitch+dy*.004,.06,1.25);}
+    else if(G.camMode==='target'&&G.phase==='AIM'){
+      /* landing view: sideways = aim, up/down = how far. Each drag locks to the
+         axis it starts on so a long push doesn't also swing the line. */
+      dragState.ax+=Math.abs(dx);dragState.ay+=Math.abs(dy);
+      if(!dragState.axis&&dragState.ax+dragState.ay>10)dragState.axis=dragState.ay>dragState.ax*1.2?'y':'x';
+      if(dragState.axis==='x'){G.aim-=dx*(isMobile?.003:.0045)*fine;G.previewDirty=true;G.tgtDirty=true;}
+      else if(dragState.axis==='y'){const putt=CLUBS[G.clubIdx].id==='PT';
+        const fy=(keys['Shift']||G.fineAim?.25:1)*clamp(Math.abs(dy)/mdt/.8,.25,1);
+        adjustTarget(-dy*(putt?.03:.28)*fy);}
+    }
     else if(G.phase==='AIM'||G.phase==='POWER'||G.phase==='ACC'){
       G.aim-=dx*(isMobile?.003:.0045)*fine;
       G.cam.pitch=clamp(G.cam.pitch+dy*.003,.1,1.1);
-      G.previewDirty=true;}
+      G.previewDirty=true;G.tgtDirty=true;}
   }
 });
 function endPointer(e){pointers.delete(e.pointerId);pinchD=0;
   if(dragState&&dragState.moved<8&&performance.now()-dragState.t<350){
     if(G.screen==='intro')skipIntro();
-    else if(G.phase==='DONE'&&G.screen==='play')nextHole();}
+    else if(G.phase==='DONE'&&G.screen==='play')nextHole();
+    else if(G.screen==='play'&&!G.paused&&G.phase==='AIM'&&G.camMode==='target'&&dragState.btn!==2){
+      const hit=groundHit(e.clientX,e.clientY);if(hit)setTargetPoint(hit.x,hit.z);}}
   dragState=null;}
+/* screen point → ground (march the view ray over the heightfield, then bisect) */
+const _ray=new THREE.Raycaster(),_ndc=new THREE.Vector2();
+function groundHit(cx,cy){
+  const rc=cv.getBoundingClientRect();_ndc.set((cx-rc.left)/rc.width*2-1,-(cy-rc.top)/rc.height*2+1);
+  _ray.setFromCamera(_ndc,camera);const o=_ray.ray.origin,d=_ray.ray.direction;
+  let prev=0;
+  for(let t=.5;t<1200;t+=t<80?.5:t<300?1.5:3){
+    if(o.y+d.y*t<=H.height(o.x+d.x*t,o.z+d.z*t)){
+      let a=prev,b=t;for(let k=0;k<14;k++){const m=(a+b)/2;if(o.y+d.y*m<=H.height(o.x+d.x*m,o.z+d.z*m))b=m;else a=m;}
+      return{x:o.x+d.x*b,z:o.z+d.z*b};}
+    prev=t;}
+  return null;}
 cv.addEventListener('pointerup',endPointer);
 cv.addEventListener('pointercancel',endPointer);
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('wheel',e=>{e.preventDefault();
+  if(G.camMode==='target'&&G.phase==='AIM'){const putt=CLUBS[G.clubIdx].id==='PT';adjustTarget(-Math.sign(e.deltaY)*Math.min(Math.abs(e.deltaY),120)*(putt?.004:.04)*(keys['Shift']?.25:1));return;}
   if(G.camMode==='overview')G.cam.ovZoom=clamp(G.cam.ovZoom*(1+e.deltaY*.001),.45,1.6);
   else G.cam.dist=clamp(G.cam.dist*(1+e.deltaY*.0012),3.5,42);
 },{passive:false});
@@ -3037,8 +3180,10 @@ function toggleTarget(){
 function updateTargetInfo(){
   const putt=CLUBS[G.clubIdx].id==='PT';
   const sl={water:'WATER',sand:'BUNKER',green:'GREEN',fringe:'FRINGE',fairway:'FAIRWAY',rough:'ROUGH',tee:'TEE'}[G.prevSurf]||'';
-  $('tgtInfo').innerHTML=putt?`ROLLS OUT <b>${G.prevCarry.toFixed(1)} m</b> · <b>${G.prevLeft.toFixed(1)} m</b> FROM THE CUP`
-    :`CARRY <b>${Math.round(G.prevCarry)} m</b> · <b>${Math.round(G.prevLeft)} m</b> TO PIN · <span class="s-${G.prevSurf}">${sl}</span>`;
+  const R=G.tgtRange||[0,0],pw=Math.round((G.tgtPow||0)*100)+'%',mx=G.tgtClamp>0?' <span class="t-max">MAX</span>':G.tgtClamp<0?' <span class="t-max">MIN</span>':'';
+  const sub=`<small>${CLUBS[G.clubIdx].name} REACH ${putt?R[0].toFixed(1)+'–'+R[1].toFixed(1):Math.round(R[0])+'–'+Math.round(R[1])} m · ${isMobile?'DRAG ↕ OR TAP TO PLACE':'DRAG ↕ · W/S · CLICK TO PLACE'}</small>`;
+  $('tgtInfo').innerHTML=(putt?`ROLLS OUT <b>${G.prevCarry.toFixed(1)} m</b> · <b class="t-pow">${pw}</b>${mx} · <b>${G.prevLeft.toFixed(1)} m</b> FROM THE CUP`
+    :`CARRY <b>${Math.round(G.prevCarry)} m</b> · <b class="t-pow">${pw}</b>${mx} · <b>${Math.round(G.prevLeft)} m</b> TO PIN · <span class="s-${G.prevSurf}">${sl}</span>`)+sub;
 }
 function toggleOverview(){
   if(G.screen!=='play'||G.phase==='FLIGHT')return;
@@ -3065,7 +3210,7 @@ $('btnShot').addEventListener('click',e=>e.preventDefault());
 $('btnShot').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();shotAction();}});
 /* aim nudges (hold to repeat) + FINE toggle — precision aiming without a Shift key */
 function nudgeAim(sign){if(G.screen!=='play'||G.paused||!(G.phase==='AIM'||G.phase==='POWER'||G.phase==='ACC'))return;
-  G.aim-=sign*(G.fineAim?.05:.25)*D2R;G.previewDirty=true;}
+  G.aim-=sign*(G.fineAim?.05:.25)*D2R;G.previewDirty=true;G.tgtDirty=true;}
 for(const [id,sg] of [['aimL',-1],['aimR',1]]){const b=$(id);let rt=null,iv=null;
   const stop=()=>{clearTimeout(rt);clearInterval(iv);rt=iv=null;};
   b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();nudgeAim(sg);A.ui();
@@ -3147,7 +3292,7 @@ function goLobby(){
     for(let i=0;i<FF_N;i++){const p=H.pathPoint(fr(),(fr()-.5)*70);
       ffBase.push({x:p.x,y:H.height(p.x,p.y)+1+fr()*3,z:p.y});ffPh.push(fr()*TAU);}
     setScreen('lobby');refreshCards();
-    prevPts.visible=false;ring.visible=false;aimGroup.visible=false;trail.visible=false;
+    prevPts.visible=false;ring.visible=false;aimGroup.visible=false;tgtMark.visible=false;arcMin.visible=arcMax.visible=false;trail.visible=false;
     renderer.shadowMap.needsUpdate=true;G.lastShadowPos.set(1e9,0,0);
   });
 }
@@ -3170,8 +3315,11 @@ function loop(now){
   // keyboard fine aim
   if(active&&G.screen==='play'&&(G.phase==='AIM'||G.phase==='POWER')&&G.camMode!=='overview'){
     const fine=keys['Shift']?.08:.35;
-    if(keys['a']||keys['A']||keys['ArrowLeft']){G.aim+=fine*dt;G.previewDirty=true;}
+    if(keys['a']||keys['A']||keys['ArrowLeft']){G.aim+=fine*dt;G.previewDirty=true;G.tgtDirty=true;}
     if(keys['d']||keys['D']||keys['ArrowRight']){G.aim-=fine*dt;G.previewDirty=true;}
+    if(G.phase==='AIM'){const putt=CLUBS[G.clubIdx].id==='PT',rate=(putt?2.5:32)*(keys['Shift']?.2:1);
+      if(keys['w']||keys['W'])adjustTarget(rate*dt);
+      if(keys['s']||keys['S'])adjustTarget(-rate*dt);}
   }
   // gauge + physics
   if(active&&G.screen==='play'){
@@ -3200,7 +3348,7 @@ function loop(now){
       aimLineGeo.attributes.position.needsUpdate=true;
       aimCone.position.set(al[3],al[4],al[5]);aimCone.rotation.set(Math.PI/2,0,-G.aim);
       ring.scale.setScalar((G.ringK||1)*(1+Math.sin(G.time*3)*.06));
-    }else{aimGroup.visible=false;if(G.phase==='FLIGHT'||G.phase==='DONE'){prevPts.visible=false;ring.visible=false;}}
+    }else{aimGroup.visible=false;arcMin.visible=arcMax.visible=false;if(G.phase==='FLIGHT'||G.phase==='DONE'){prevPts.visible=false;ring.visible=false;tgtMark.visible=false;}else if(G.camMode==='overview')tgtMark.visible=false;}
     // HUD throttles
     hudTimer-=dt;windHudT-=dt;
     if(windHudT<=0){updateWindHUD();windHudT=.25;}
@@ -3273,7 +3421,7 @@ function loop(now){
 }
 
 window.__lk={get G(){return G;},get H(){return H;},start:i=>startRound(COURSES[i||0]),finish:()=>{for(let i=0;i<G.course.holes;i++)G.scores[i]={strokes:G.course.rows[i][2]-(i%3===0?1:0),putts:2,fw:true};finishRound();},
-  shot:()=>shotAction(),golfer,placeGolfer,hole:i=>loadHole(i),
+  shot:()=>shotAction(),golfer,simShot,solveTarget,setTargetPoint,adjustTarget,groundHit,computePreview,project:P=>{const v=new THREE.Vector3(P.x,P.y,P.z).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height];},placeGolfer,hole:i=>loadHole(i),
   step:ms=>{lastT=performance.now()-(ms||16);loop(performance.now());},
   phys:()=>{physStep(1/120);},
   gstep:dt=>stepGauge(dt||1/60),
@@ -3315,7 +3463,7 @@ function boot(){
     ffBase.push({x:p.x,y:H.height(p.x,p.y)+1+fr()*3,z:p.y});ffPh.push(fr()*TAU);}
   camPos.set(H.green.x+40,18,H.green.y+40);camLook.set(H.green.x,H.cupY,H.green.y);
   renderer.shadowMap.needsUpdate=true;
-  prevPts.visible=false;ring.visible=false;aimGroup.visible=false;
+  prevPts.visible=false;ring.visible=false;aimGroup.visible=false;tgtMark.visible=false;arcMin.visible=arcMax.visible=false;
   setScreen('lobby');
   requestAnimationFrame(loop);
   setTimeout(()=>{$('boot').classList.add('hidden');},700);

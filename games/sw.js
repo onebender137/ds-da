@@ -42,7 +42,7 @@
 // v28: shared games/gfx.js (AUTO/HIGH/LOW render quality); TappyCat wired first.
 // v30: gfx.js v2 — PowerVR/crash guard (DPR pin + paused-3D overlay), loaded in every cabinet.
 // v31: per-cabinet badges (arcade-social v21 — 32 new badges, cabinets award the in-the-moment ones).
-const CACHE = 'dsda-arcade-v31';
+const CACHE = 'dsda-arcade-v32';
 const CORE = [
   './',
   './manifest.webmanifest',
