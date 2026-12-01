@@ -76,6 +76,13 @@
     .bh-tx a{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; color:var(--ink); text-decoration:none; }
     .bh-tx a:hover{ color:var(--green); text-decoration:underline; }
     .bh-tx button{ flex:none; background:transparent; border:1px solid rgba(108,255,178,.3); color:var(--green); border-radius:7px; font-size:12px; padding:4px 8px; cursor:pointer; }
+    .bh-nft{ display:flex; align-items:center; gap:12px; margin-top:12px; padding:10px; border-radius:12px; background:rgba(0,0,0,.3); border:1px solid rgba(180,140,255,.35); box-shadow:inset 0 0 18px rgba(140,90,255,.12); }
+    .bh-nft img{ flex:none; width:72px; height:72px; border-radius:10px; object-fit:cover; border:2px solid rgba(232,198,90,.6); box-shadow:0 0 16px rgba(232,198,90,.35); }
+    .bh-nft div{ min-width:0; display:flex; flex-direction:column; gap:2px; }
+    .bh-nft .k{ font-family:ui-monospace,monospace; font-size:9.5px; letter-spacing:.22em; color:#c9a8ff; }
+    .bh-nft b{ font-size:14px; color:#fff; }
+    .bh-nft small{ font-size:11.5px; color:var(--dim); line-height:1.35; }
+    .bh-nft small a{ color:var(--green); }
     .bh-terms{ margin-top:10px; font-size:12px; color:var(--ink); opacity:.8; }
     .crowned .pot{ display:block; margin-top:4px; font-family:ui-monospace,monospace; font-size:12px; font-weight:700; letter-spacing:.22em; color:var(--gold); text-shadow:none; }
 
@@ -245,6 +252,9 @@
     html[data-theme="light"] .bh-win b{ color:var(--ink); }
     html[data-theme="light"] .bh-tx{ background:rgba(255,255,255,.75); border-color:rgba(22,163,74,.3); }
     html[data-theme="light"] .bh-stamp{ background:#f0fdf4; }
+    html[data-theme="light"] .bh-nft{ background:rgba(255,255,255,.7); border-color:rgba(124,58,237,.3); box-shadow:none; }
+    html[data-theme="light"] .bh-nft .k{ color:#6d28d9; }
+    html[data-theme="light"] .bh-nft b{ color:var(--ink); }
     html[data-theme="light"] .av.ghost{ border-color:rgba(0,0,0,.25); color:rgba(0,0,0,.3); background:rgba(0,0,0,.02); }
   </style>
   <script>
@@ -656,6 +666,15 @@
           '<a class="mono" href="https://whatsonchain.com/tx/' + txid + '" target="_blank" rel="noopener" title="' + txid + '">' + txid.slice(0, 10) + '…' + txid.slice(-10) + ' ↗</a>' +
           '<button type="button" data-tx="' + txid + '" title="Copy txid">⧉</button></div>';
       }
+      var nft = FEAT && FEAT.challenge === d.id && FEAT.nft && FEAT.nft.image ? FEAT.nft : null;
+      if (nft) {
+        var nftTx = /^[0-9a-f]{64}$/i.test(String(nft.txid || '')) ? String(nft.txid) : '';
+        h += '<div class="bh-nft"><img src="' + esc(nft.image) + '" alt="Trophy NFT" loading="lazy">' +
+          '<div><span class="k">🎁 ' + (live ? 'WINNER ALSO GETS' : 'TROPHY NFT') + '</span>' +
+          '<b>' + esc(nft.name || 'Trophy NFT') + '</b>' +
+          '<small>' + (nftTx ? 'sent to the winner · <a href="https://whatsonchain.com/tx/' + nftTx + '" target="_blank" rel="noopener">view on chain ↗</a>'
+            : live ? '1-of-1 · minted on BSV as a 1Sat ordinal, sent to the winner\'s wallet' : 'on its way to the winner\'s wallet') + '</small></div></div>';
+      }
       h += '<div class="bh-terms">' + (live ? 'top verified score wins · ' + (d.attempts || 3) + ' tries · wallet required'
         : paid ? 'paid on BSV' + (txid ? ' · tap the tx to see it on chain' : '') : kind === 'pend' ? 'winner verified · payout goes out on BSV shortly' : 'nobody posted a verified score this round') + '</div>';
       return h + '</div>';
@@ -678,6 +697,11 @@
       setTimeout(function () { m.textContent = ''; }, 3000);
     }
 
+    // the arcade's featured.json: extras for the live bounty (trophy NFT) keyed by its challenge id
+    var FEAT = null;
+    fetch('/games/featured.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { FEAT = (j && j.bounty) || null; if (FEAT && FEAT.challenge === id && FEAT.nft && LAST) render(LAST); }).catch(function () {});
+    var LAST = null;
     function load() {
       CH.api('/' + id).then(function (r) {
         if (!r.ok || !r.j.id) {
@@ -686,7 +710,7 @@
             '<div class="actions"><a class="btn ghost" href="/account/">← Back to challenges</a></div></div>');
           return;
         }
-        render(r.j);
+        LAST = r.j; render(r.j);
         if (r.j.status === 'open' || r.j.status === 'live') {
           clearInterval(load._t);
           load._t = setInterval(function () {
