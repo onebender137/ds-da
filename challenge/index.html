@@ -141,6 +141,10 @@
     .play:active{ transform:translateY(1px); }
     .play small{ font-weight:600; font-size:10px; letter-spacing:.1em; opacity:.7; }
     .play.done{ color:var(--dim); background:transparent; border:1px solid rgba(255,255,255,.14); box-shadow:none; font-weight:600; }
+    .play.done{ flex-wrap:wrap; row-gap:2px; }
+    .play.done small{ white-space:nowrap; }
+    .play.done.vf{ color:var(--gold); white-space:nowrap; font-size:13px; letter-spacing:.06em; border:1px dashed rgba(232,198,90,.45); background:rgba(232,198,90,.06); animation:vfPulse 2.2s ease-in-out infinite; }
+    @keyframes vfPulse{ 50%{ border-color:rgba(232,198,90,.15); } }
 
     /* actions + share */
     .actions{ display:flex; gap:10px; flex-wrap:wrap; margin-top:18px; }
@@ -200,6 +204,7 @@
     html[data-theme="light"] .btn.gold{ color:#fff; background:linear-gradient(180deg,#d6ae3a,#9a7b1a); }
     html[data-theme="light"] .play{ color:#fff; background:linear-gradient(180deg,#22c55e,#16a34a); }
     html[data-theme="light"] .play.done{ color:var(--dim); background:transparent; border-color:rgba(0,0,0,.14); }
+    html[data-theme="light"] .play.done.vf{ color:#7a5c14; border-color:rgba(154,123,26,.5); background:rgba(232,198,90,.1); }
     html[data-theme="light"] .av.ghost{ border-color:rgba(0,0,0,.25); color:rgba(0,0,0,.3); background:rgba(0,0,0,.02); }
   </style>
   <script>
@@ -321,6 +326,17 @@
           used: p.attempts_used || {}, best: (x.st && x.st.best) || {}, points: x.st ? x.st.points : null,
           verifying: x.st ? (x.st.verifying || 0) : 0, rank: x.res ? x.res.rank : null, rpoints: x.res ? x.res.points : null
         };
+      }).map(function (q) {
+        // tries used can't be lower than what we can see: a scored best is at least one run, and on a
+        // single-game challenge every run still verifying is another one. Stops "1 of 1 left" showing
+        // next to your own verifying run when the payload's attempts_used lags.
+        var gs = d.games || [], max = d.attempts || 1, u = {};
+        gs.forEach(function (g) {
+          var seen = (q.best[g] != null ? 1 : 0) + (gs.length === 1 ? q.verifying : 0);
+          u[g] = Math.min(max, Math.max(+q.used[g] || 0, seen));
+        });
+        q.used = Object.assign({}, q.used, u);
+        return q;
       });
     }
     // who's ahead: final rank once settled, else points, else most games led
@@ -431,7 +447,7 @@
       html += '<div class="head">';
       html += '<p class="eyebrow">' + (d.bounty ? '🏆 BOUNTY' : isCreator ? 'YOUR CHALLENGE' : 'CHALLENGE') + ' · ' + games.map(function (g) { return gMeta(g).em; }).join(' ') + '</p>';
       html += '<h1>' + esc(d.title || 'Challenge') + '</h1>';
-      html += '<div class="status-line"><span class="pill' + pillCls + '">' + (d.pending_runs > 0 && !settled ? 'SETTLING' : CH.status(st)) + '</span>' +
+      html += '<div class="status-line"><span class="pill' + pillCls + '">' + (d.pending_runs > 0 && !settled ? (over || allDone || (d.closes_at && Date.now() >= d.closes_at) ? 'SETTLING' : 'VERIFYING') : CH.status(st)) + '</span>' +
         '<span class="timeleft' + ((willSettleEarly || d.settle_reason === 'all_done') ? ' early' : '') + '" id="cd">' + (over ? (settled ? settledLine(d) : '') : (allDone ? doneLine : esc(CH.timeLeft(d)))) + '</span></div>';
       var wf = windowFrac(d);
       if (!over && wf != null) html += '<div class="tbar"><i id="tbar" style="width:' + (wf * 100).toFixed(1) + '%"></i></div>';
@@ -499,7 +515,8 @@
         html += '</div>';
         if (canPlay) {
           var used = mine.used[g] || 0, maxA = d.attempts || 1;
-          html += used >= maxA ? '<div class="play done">ALL ' + maxA + ' TRIES USED ✓</div>'
+          html += used >= maxA ? (mine.verifying ? '<div class="play done vf">⏳ VERIFYING YOUR RUN<small>no tries left</small></div>'
+              : '<div class="play done">✓ ALL ' + maxA + ' ' + (maxA > 1 ? 'TRIES' : 'TRY') + ' USED<small>you\'re out</small></div>')
             : '<a class="play" href="' + CH.playUrl(g, d.id) + '">▶ PLAY ' + esc(m.name.toUpperCase()) + '<small>' + (maxA - used) + ' of ' + maxA + ' left</small></a>';
         }
         html += '</div>';
