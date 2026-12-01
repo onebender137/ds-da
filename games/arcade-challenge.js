@@ -1,7 +1,7 @@
 /* DSDA Arcade — AUTHORITATIVE challenges (Phase 2, shadow verification).
  *
- * Drop-in for eligible cabinets (TappyCat, DropBlock):
- *   <script src="../arcade-challenge.js?v=5"></script>
+ * Drop-in for eligible cabinets (TappyCat, DropBlock, Machine Elves):
+ *   <script src="../arcade-challenge.js?v=7"></script>
  *
  * A no-op unless the URL has ?c=<challengeId>. When it does:
  *   - Loads the challenge (GET /api/challenge/<id>, session-authed) and shows a
@@ -38,7 +38,7 @@
   var API = (window.DSDA_API_BASE || '') + '/api/challenge';
   var TOKEN_KEY = 'dsda-token';
   var GAME = (location.pathname.match(/\/games\/([a-z0-9-]+)/) || [])[1] || '';
-  var EM = { tappycat: '🐱', dropblock: '🧱' };
+  var EM = { tappycat: '🐱', dropblock: '🧱', popper: '🍄', pipebombs: '💣', slipstream: '🏎️' };
 
   function tok() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
   function member() {

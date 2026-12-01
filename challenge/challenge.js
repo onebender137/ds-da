@@ -29,11 +29,18 @@
   function status(s) {
     return { open: 'OPEN', invited: 'INVITED', live: 'LIVE', settled: 'SETTLED', expired: 'EXPIRED' }[s] || (s || '').toUpperCase();
   }
-  function gameLabel(g) { return g === 'tappycat' ? '🐱 TappyCat' : g === 'dropblock' ? '🧱 DropBlock' : g; }
+  // Challenge-eligible cabinets (each has a deterministic sim.js + replay driver).
+  // path = the cabinet page that boots arcade-challenge.js on ?c=.
+  var CABS = {
+    tappycat:  { label: '🐱 TappyCat',      path: '/games/tappycat/' },
+    dropblock: { label: '🧱 DropBlock',     path: '/games/dropblock/' },
+    popper:    { label: '🍄 Machine Elves', path: '/games/popper/machine-elves.html' }
+  };
+  function gameLabel(g) { return CABS[g] ? CABS[g].label : g; }
   function gamesLabel(gs) { return (gs || []).map(gameLabel).join('  ·  '); }
   // Cabinet URL for playing a challenge game (?c= boots the challenge module in-cabinet).
   function playUrl(game, id) {
-    return (game === 'tappycat' ? '/games/tappycat/' : '/games/dropblock/') + '?c=' + id;
+    return (CABS[game] ? CABS[game].path : '/games/' + encodeURIComponent(game) + '/') + '?c=' + id;
   }
   function timeLeft(d) {
     if (!d || !d.closes_at) return '';
