@@ -444,7 +444,7 @@ let state = 'menu'; // menu | aim | charging | flight | impact | return | over
 let paused = false, inputFrozen = false, skipRender = false;
 let yaw = 0, pitch = 0;
 let power = 0, creakT = 0, recoil = 0;
-let score = 0, shotsFired = 0;
+let score = 0, shotsFired = 0, misses = 0; // misses: badge Perfect Plunge
 let arrow = null, arrowVel = null, arrowTrail = null, trailN = 0, trailPos = null;
 let impactT = 0, returnT = 0;
 let lastT = performance.now() / 1000, t0 = lastT;
@@ -1329,6 +1329,7 @@ function stickToGround(point, dir) {
 }
 
 function registerHit(pts, ring) {
+  if (!(pts > 0)) misses++;
   score += pts;
   $('score').textContent = score;
   showPopup(pts === 100 ? '+100 BULLSEYE!' : (pts > 0 ? `+${pts}` : 'MISS — THE BOARD WON'));
@@ -1582,7 +1583,7 @@ async function shareScore(){
 // ======================= round flow =======================
 let scoreSaved = false;
 function resetRound() {
-  score = 0; shotsFired = 0; power = 0; recoil = 0; scoreSaved = false;
+  score = 0; shotsFired = 0; misses = 0; power = 0; recoil = 0; scoreSaved = false;
   $('score').textContent = '0';
   $('shotCount').textContent = `SHOT 1 / ${ROUNDS}`;
   $('savedMsg').textContent = '';
@@ -1610,6 +1611,7 @@ function startGame() {
   track('game_start');
 }
 function gameOver() {
+  if (shotsFired >= ROUNDS && misses === 0) try{window.DSDA&&window.DSDA.badge&&window.DSDA.badge('bob-perfect')}catch(e){};
   state = 'over';
   const prev = loadScores();
   const best = score > 0 && (!prev.length || score > prev[0].s);
@@ -1835,7 +1837,7 @@ try {
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=19"></script>
+  <script src="../arcade-social.js?v=21"></script>
   <script src="../../radio/radio.js?v=11"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;

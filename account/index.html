@@ -153,6 +153,23 @@
   .badge-detail .bd-tx small { font-size:10.5px; color:var(--ink); opacity:0.85; }
   .badge-detail .bd-st { font-size:8.5px; letter-spacing:1.5px; font-weight:700; color:var(--muted); white-space:nowrap; }
   .badge-detail.got .bd-st { color:#7dffb0; }
+  .badge-cabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:10px; }
+  .bcab { border:1px solid rgba(255,255,255,0.06); border-radius:9px; background:rgba(255,255,255,0.015); min-width:0; }
+  .bcab.open { grid-column:1 / -1; border-color:var(--line); }
+  .bcab.some { border-color:rgba(201,162,39,0.22); }
+  .bcab-head { width:100%; display:flex; align-items:center; gap:6px; padding:7px 8px; background:none; border:0; color:var(--ink); font:500 10.5px Inter,sans-serif; cursor:pointer; text-align:left; }
+  .bcab-ic { font-size:14px; line-height:1; }
+  .bcab-nm { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bcab-n { font-size:9px; letter-spacing:1px; color:var(--muted); }
+  .bcab.some .bcab-n { color:var(--gold-bright); }
+  .bcab.all .bcab-n::after { content:" ✓"; color:#7dffb0; }
+  .bcab .chev { display:none; }
+  .bcab.open .chev { display:inline; font-size:8px; color:var(--muted); transform:rotate(90deg); }
+  .bcab-n { white-space:nowrap; }
+  .bcab-body { display:none; padding:2px 9px 9px; }
+  .bcab.open .bcab-body { display:block; }
+  html[data-theme="light"] .bcab { background:rgba(154,123,26,0.04); border-color:rgba(154,123,26,0.15); }
+  html[data-theme="light"] .bcab-head { color:#2a2418; }
   .onchain { display:flex; align-items:center; gap:9px; background:rgba(201,162,39,0.05); border:1px dashed var(--line); border-radius:10px; padding:10px 12px; }
   .onchain .ic { font-size:15px; }
   .onchain .t { font-size:10px; color:var(--ink); flex:1; }
@@ -556,6 +573,7 @@
               <div class="k"><span>BADGES</span><span id="c-badges-label">0 / 16</span></div>
               <div class="badge-row" id="c-badge-row"></div>
               <div class="badge-detail" id="c-badge-detail" aria-live="polite">Tap a badge to see how to earn it.</div>
+              <div class="badge-cabs" id="c-badge-cabs"></div>
             </div>
           </div>
           <div class="full-w global-board" id="c-global-board">
@@ -639,7 +657,7 @@
 <!-- Cabinet names, emoji and badges come from the arcade's own list (data-only:
      no champ polling, toasts or game hooks on this page). -->
 <script>window.DSDA_SOCIAL_DATA_ONLY = true;</script>
-<script src="/games/arcade-social.js?v=20"></script>
+<script src="/games/arcade-social.js?v=21"></script>
 <script>
 (function () {
   'use strict';
@@ -667,7 +685,7 @@
   var D = window.DSDA || {};
   if (D.BADGES && D.BADGES.length) {
     BADGES = {};
-    D.BADGES.forEach(function (b) { BADGES[b.id] = { icon: b.icon, name: b.name, desc: b.desc || '' }; });
+    D.BADGES.forEach(function (b) { BADGES[b.id] = { icon: b.icon, name: b.name, desc: b.desc || '', cab: b.cab || '' }; });
   }
   var CAB_NAMES = D.CABINETS || { tappycat: 'TappyCat', dropblock: 'DropBlock', blockcrush: 'BlockCrush' };
   var CAB_EMOJI = D.EMOJI || {};
@@ -978,11 +996,16 @@
     var earned = profile.badges || [];
     $('c-badges-n').textContent = earned.length + ' / ' + Object.keys(BADGES).length;
     $('c-badges-label').textContent = earned.length + ' / ' + Object.keys(BADGES).length;
+    // Arcade-wide badges in the top row; each cabinet's badges in its own
+    // collapsible group ("🐸 Cookie Frog 1/2"). One shared detail line moves
+    // under whichever row was tapped.
     var row = $('c-badge-row'); row.innerHTML = '';
+    var cabsBox = $('c-badge-cabs'); cabsBox.innerHTML = '';
     var detail = $('c-badge-detail');
+    var badgeBox = row.parentNode;
+    badgeBox.insertBefore(detail, cabsBox);
     detail.textContent = 'Tap a badge to see how to earn it.'; detail.className = 'badge-detail';
-    Object.keys(BADGES).forEach(function (id) {
-      var b = BADGES[id], got = earned.indexOf(id) >= 0;
+    function makeBadge(id, b, got, holder) {
       var d = document.createElement('button');
       d.type = 'button';
       d.className = 'badge' + (got ? '' : ' locked');
@@ -992,8 +1015,9 @@
       // Tap/click (works on phones, where hover never fires): name, how to
       // earn it, and whether this player has it.
       d.onclick = function () {
-        Array.prototype.forEach.call(row.querySelectorAll('.badge.sel'), function (x) { x.classList.remove('sel'); });
+        Array.prototype.forEach.call(badgeBox.querySelectorAll('.badge.sel'), function (x) { x.classList.remove('sel'); });
         d.classList.add('sel');
+        holder.appendChild(detail);
         detail.textContent = '';
         detail.className = 'badge-detail on' + (got ? ' got' : '');
         var ic = document.createElement('span'); ic.className = 'bd-ic'; ic.textContent = b.icon;
@@ -1005,7 +1029,37 @@
         st.textContent = got ? '✓ EARNED' : '🔒 LOCKED';
         detail.appendChild(ic); detail.appendChild(tx); detail.appendChild(st);
       };
-      row.appendChild(d);
+      return d;
+    }
+    var byCab = {}, cabOrder = [];
+    Object.keys(BADGES).forEach(function (id) {
+      var b = BADGES[id], got = earned.indexOf(id) >= 0;
+      if (!b.cab) { row.appendChild(makeBadge(id, b, got, badgeBox)); return; }
+      if (!byCab[b.cab]) { byCab[b.cab] = []; cabOrder.push(b.cab); }
+      byCab[b.cab].push({ id: id, b: b, got: got });
+    });
+    // Cabinets in the arcade's own order.
+    var known = Object.keys(CAB_NAMES);
+    cabOrder.sort(function (a, b) { return (known.indexOf(a) + 1 || 99) - (known.indexOf(b) + 1 || 99); });
+    cabOrder.forEach(function (cab) {
+      var list = byCab[cab], n = list.filter(function (x) { return x.got; }).length;
+      var g = chEl('div', 'bcab' + (n ? ' some' : '') + (n === list.length ? ' all' : ''));
+      var head = chEl('button', 'bcab-head');
+      head.type = 'button';
+      head.appendChild(chEl('span', 'bcab-ic', gameEmoji(cab)));
+      head.appendChild(chEl('span', 'bcab-nm', gameLabel(cab)));
+      head.appendChild(chEl('span', 'bcab-n', n + ' / ' + list.length));
+      head.appendChild(chEl('span', 'chev', '▸'));
+      var body = chEl('div', 'bcab-body');
+      var brow = chEl('div', 'badge-row');
+      list.forEach(function (x) { brow.appendChild(makeBadge(x.id, x.b, x.got, body)); });
+      body.appendChild(brow);
+      head.onclick = function () {
+        var open = g.classList.toggle('open');
+        if (!open && detail.parentNode === body) badgeBox.insertBefore(detail, cabsBox);
+      };
+      g.appendChild(head); g.appendChild(body);
+      cabsBox.appendChild(g);
     });
     // on-chain
     var oc = $('c-onchain');

@@ -57,8 +57,43 @@
     { id: 'daily-1', icon: '📅', name: 'Daily Dipper', desc: 'Finish a Daily challenge' },
     { id: 'streak-3', icon: '🔥', name: 'On Fire', desc: '3-day Daily streak' },
     { id: 'streak-7', icon: '☄️', name: 'Week Warrior', desc: '7-day Daily streak' },
-    { id: 'frog-frost', icon: '❄️', name: 'Thin Ice', desc: 'Cookie Frog: reach Frost Pond (level 4)' },
-    { id: 'frog-marsh', icon: '🐸', name: 'Marsh King', desc: 'Cookie Frog: reach Amber Marsh (level 6)' }
+    { id: 'frog-frost', icon: '❄️', name: 'Thin Ice', desc: 'Cookie Frog: reach Frost Pond (level 4)', cab: 'cookie-frog' },
+    { id: 'frog-marsh', icon: '🐸', name: 'Marsh King', desc: 'Cookie Frog: reach Amber Marsh (level 6)', cab: 'cookie-frog' },
+    /* Per-cabinet badges (cab = cabinet id). Score/level ones fire from the
+       cabinet's game_over params in onOver(); the moment ones ("in one shot",
+       "in a row") are called by the cabinet itself via DSDA.badge(id). */
+    { id: 'dropblock-5k', icon: '📚', name: 'Top Shelf', desc: 'DropBlock: score 5,000', cab: 'dropblock' },
+    { id: 'dropblock-chain', icon: '⛓️', name: 'Chain Reaction', desc: 'DropBlock: set off a 4-chain', cab: 'dropblock' },
+    { id: 'shatter-wall', icon: '🚪', name: 'Through the Wall', desc: 'ShatterBlock: reach level 11', cab: 'shatterblock' },
+    { id: 'shatter-all', icon: '💎', name: 'Shattered', desc: 'ShatterBlock: clear all 20 levels', cab: 'shatterblock' },
+    { id: 'elves-master', icon: '✨', name: 'Master Spark', desc: 'Machine Elves: burst 5+ in one shot', cab: 'popper' },
+    { id: 'elves-phenom', icon: '🌌', name: 'Phenomenal', desc: 'Machine Elves: burst 10+ in one shot', cab: 'popper' },
+    { id: 'slip-fast', icon: '⏱️', name: 'Fast Lane', desc: 'Slipstream: score 515,000 in Normal', cab: 'slipstream' },
+    { id: 'slip-clean', icon: '🧼', name: 'Clean Run', desc: 'Slipstream: finish a Normal race without hitting anything', cab: 'slipstream' },
+    { id: 'stunts-triple', icon: '🎯', name: 'Triple Threat', desc: 'STUNTS: land all 3 runs clean', cab: 'stunts' },
+    { id: 'stunts-mctwist', icon: '🌀', name: 'McTwist', desc: 'STUNTS: land a MCTwist clean', cab: 'stunts' },
+    { id: 'crush-fever', icon: '🌡️', name: 'Fever Pitch', desc: 'BlockCrush: trigger FEVER ×2', cab: 'blockcrush' },
+    { id: 'crush-150k', icon: '🍭', name: 'Sugar Rush', desc: 'BlockCrush: score 150,000', cab: 'blockcrush' },
+    { id: 'bob-redseal', icon: '🔴', name: 'Red Seal', desc: 'Plumber Bob: score 800', cab: 'plumber-bob' },
+    { id: 'bob-perfect', icon: '🪠', name: 'Perfect Plunge', desc: 'Plumber Bob: land all 10 plungers on the board', cab: 'plumber-bob' },
+    { id: 'dragon-4k', icon: '⛷️', name: 'Slalom Pro', desc: 'Dragon Slalom: score 4,000', cab: 'dragon-slalom' },
+    { id: 'dragon-combo', icon: '🐉', name: 'Dragon Combo', desc: 'Dragon Slalom: 10 rings in a row', cab: 'dragon-slalom' },
+    { id: 'tappy-100', icon: '🐾', name: 'Nine Lives', desc: 'TappyCat: score 100', cab: 'tappycat' },
+    { id: 'tappy-150', icon: '😼', name: 'Purrfect', desc: 'TappyCat: score 150', cab: 'tappycat' },
+    { id: 'nerds-daily', icon: '🗓️', name: 'Daily Nerd', desc: 'Angry Nerds: win a Daily', cab: 'angry-nerds' },
+    { id: 'nerds-campaign', icon: '🎓', name: 'Campaign Hero', desc: 'Angry Nerds: win campaign level 10', cab: 'angry-nerds' },
+    { id: 'neon-podium', icon: '🥈', name: 'Podium', desc: 'Neon Circuit: finish top 3', cab: 'neon-circuit' },
+    { id: 'neon-win', icon: '🏁', name: 'Checkered Flag', desc: 'Neon Circuit: win a race', cab: 'neon-circuit' },
+    { id: 'poke-40k', icon: '🎈', name: 'Pop Star', desc: 'Poke It: score 40,000', cab: 'poke-it' },
+    { id: 'poke-combo', icon: '🎪', name: 'Combo King', desc: 'Poke It: max out the ×8 combo', cab: 'poke-it' },
+    { id: 'pipe-clear', icon: '💣', name: 'All Clear', desc: 'Pipebombs: clear every sector', cab: 'pipebombs' },
+    { id: 'pipe-8k', icon: '🧨', name: 'Demo Expert', desc: 'Pipebombs: score 8,000', cab: 'pipebombs' },
+    { id: 'chicken-2k', icon: '🐔', name: 'Crossed Up', desc: 'Chicken: score 2,000', cab: 'chicken' },
+    { id: 'chicken-row100', icon: '🛣️', name: 'Long Road', desc: 'Chicken: reach row 100 on the road', cab: 'chicken' },
+    { id: 'links-under', icon: '⛳', name: 'Under Par', desc: 'Links: finish a course under par', cab: 'links' },
+    { id: 'links-pro', icon: '🏌️', name: 'Pro Tour', desc: 'Links: finish a top-difficulty course', cab: 'links' },
+    { id: 'hustlers-shark', icon: '🦈', name: 'Shark Bait', desc: 'Hustlers: beat the Shark', cab: 'hustlers' },
+    { id: 'hustlers-runout', icon: '🎱', name: 'Run the Table', desc: 'Hustlers: break and run', cab: 'hustlers' }
   ];
   var BADGE_BY_ID = {};
   BADGES.forEach(function (b) { BADGE_BY_ID[b.id] = b; });
@@ -283,6 +318,7 @@
     if (lvl >= 5) badge('deep-diver');
     var h = new Date().getHours(); if (h >= 2 && h < 5) badge('night-owl');
     if (game === 'cookie-frog') { if (lvl >= 4) badge('frog-frost'); if (lvl >= 6) badge('frog-marsh'); }
+    try { cabinetBadges(game, score || 0, lvl, params || {}); } catch (e) {}
     // challenge verdict
     var sameQ = !(CH && CH.q && params.challenge_q) || Object.keys(CH.q).every(function (k) { return String(params.challenge_q[k]) === String(CH.q[k]); });
     if (CH && score != null && game === gameIdFromPath() && sameQ) {
@@ -292,6 +328,40 @@
     if (score != null && score > 0 && !params.no_share) showBar(game, score, params);
     return { duration_s: startedAt ? Math.round((Date.now() - startedAt) / 1000) : undefined, arcade_plays: p.plays, new_best: newBest };
   }
+  // Per-cabinet badges that the game_over params already prove. (The
+  // in-the-moment ones are awarded by the cabinets: DSDA.badge(id).)
+  function cabinetBadges(game, sc, lvl, P) {
+    switch (game) {
+      case 'dropblock': if (sc >= 5000) badge('dropblock-5k'); break;
+      case 'shatterblock': if (lvl >= 11) badge('shatter-wall'); if (lvl >= 21) badge('shatter-all'); break;
+      case 'slipstream': if (P.mode === 'normal' && sc >= 515000) badge('slip-fast'); break;
+      case 'stunts': {
+        var runs = String(P.runs || '').split(',').filter(function (x) { return x !== ''; });
+        if (runs.length >= 3 && runs.every(function (x) { return +x > 0; })) badge('stunts-triple');
+        break;
+      }
+      case 'blockcrush': if (sc >= 150000) badge('crush-150k'); break;
+      case 'plumber-bob': if (sc >= 800) badge('bob-redseal'); break;
+      case 'dragon-slalom': if (sc >= 4000) badge('dragon-4k'); break;
+      case 'tappycat': if (sc >= 100) badge('tappy-100'); if (sc >= 150) badge('tappy-150'); break;
+      case 'angry-nerds':
+        if (P.result === 'win' && P.mode === 'daily') badge('nerds-daily');
+        if (P.result === 'win' && P.mode === 'campaign' && lvl >= 10) badge('nerds-campaign');
+        break;
+      case 'neon-circuit': { var pos = +P.position || 0; if (pos >= 1 && pos <= 3) badge('neon-podium'); if (pos === 1) badge('neon-win'); break; }
+      case 'poke-it': if (sc >= 40000) badge('poke-40k'); break;
+      case 'pipebombs': if (P.win === true) badge('pipe-clear'); if (sc >= 8000) badge('pipe-8k'); break;
+      case 'chicken': {
+        if (sc >= 2000) badge('chicken-2k');
+        var m = /^ROW (\d+)/.exec(String(P.share_extra || ''));
+        if (m && +m[1] >= 100) badge('chicken-row100');
+        break;
+      }
+      case 'links': if (typeof P.to_par === 'number' && P.to_par < 0) badge('links-under'); if (lvl >= 3) badge('links-pro'); break;
+      case 'hustlers': if (P.win === true && P.diff === 'shark') badge('hustlers-shark'); break;
+    }
+  }
+
   var _gtag = null;
   function hookGtag() {
     var orig = window.gtag;

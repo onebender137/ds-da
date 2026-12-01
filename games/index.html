@@ -160,6 +160,8 @@
       #passOv .sub { color: #94a3b8; font-size: 0.8rem; margin-bottom: 14px; }
       #passOv h3 { font-size: 0.68rem; letter-spacing: 2.5px; color: #c9a227; text-transform: uppercase; margin: 16px 0 8px; }
       .pp-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+      .pp-cab { margin: 14px 0 6px; font-size: 0.74rem; letter-spacing: 0.06em; color: #cbd5e1; font-weight: 600; }
+      .pp-cab span { color: #94a3b8; font-weight: 400; margin-left: 4px; }
       .pp-b { display: flex; gap: 9px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07); }
       .pp-b .i { font-size: 1.35rem; } .pp-b b { display: block; font-size: 0.78rem; } .pp-b small { color: #94a3b8; font-size: 0.66rem; line-height: 1.25; display: block; }
       .pp-b.got { background: rgba(201, 162, 39, 0.12); border-color: rgba(201, 162, 39, 0.45); }
@@ -452,7 +454,7 @@
     })();
     </script>
     <div id="passOv" role="dialog" aria-modal="true" aria-label="Your arcade passport"><div class="pp" id="passPanel"></div></div>
-    <script src="arcade-social.js?v=19"></script>
+    <script src="arcade-social.js?v=21"></script>
     <script>
     /* Live score ticker: fed by the champ watch in arcade-social.js (DSDA:boards). */
     (function () {
@@ -531,11 +533,22 @@
           var st = DSDA.daily.streak();
           var h = '<h2>Arcade Passport</h2><div class="sub">' + p.plays + ' games · ' + played + '/' + ids.length + ' cabinets' +
             (st ? ' · 🔥 ' + st + '-day Daily streak' : '') + ' · saved on this device</div>';
+          // Arcade-wide badges first, then each cabinet's own (grouped, in arcade order).
+          var ppB = function (b, desc) {
+            return '<div class="pp-b' + (p.badges[b.id] ? ' got' : '') + '"><span class="i">' + b.icon + '</span><span><b>' + esc(b.name) + '</b><small>' + esc(desc) + '</small></span></div>';
+          };
           h += '<h3>Badges · ' + Object.keys(p.badges).length + '/' + DSDA.BADGES.length + '</h3><div class="pp-badges">';
-          DSDA.BADGES.forEach(function (b) {
-            h += '<div class="pp-b' + (p.badges[b.id] ? ' got' : '') + '"><span class="i">' + b.icon + '</span><span><b>' + esc(b.name) + '</b><small>' + esc(b.desc) + '</small></span></div>';
+          DSDA.BADGES.forEach(function (b) { if (!b.cab) h += ppB(b, b.desc); });
+          h += '</div>';
+          ids.forEach(function (g) {
+            var cb = DSDA.BADGES.filter(function (b) { return b.cab === g; });
+            if (!cb.length) return;
+            var got = cb.filter(function (b) { return p.badges[b.id]; }).length;
+            h += '<h4 class="pp-cab">' + ((DSDA.EMOJI || {})[g] || '🕹️') + ' ' + esc(DSDA.CABINETS[g]) + ' <span>' + got + '/' + cb.length + '</span></h4><div class="pp-badges">';
+            cb.forEach(function (b) { h += ppB(b, String(b.desc).replace(/^[^:]+:\s*/, '')); });
+            h += '</div>';
           });
-          h += '</div><h3>Cabinets</h3><table class="pp-games">';
+          h += '<h3>Cabinets</h3><table class="pp-games">';
           ids.forEach(function (g) {
             var r = p.games[g];
             h += '<tr' + (r ? '' : ' class="no"') + '><td><a href="' + g + '/" style="color:inherit">' + esc(DSDA.CABINETS[g]) + '</a></td><td class="n">' +

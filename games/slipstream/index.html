@@ -2242,7 +2242,9 @@ function crashFx(yawKick, pan) {
   spawnTyreSmoke(carX, 8, 0.4);
   drive.cut = 0.25;
 }
+let cleanRun = true; // badge: Clean Run (no cars, walls or pedestrians hit)
 function hitRear(c) {
+  cleanRun = false;
   boostTimer = 0;
   speed = 9;
   recoverTimer = 1.0;
@@ -2272,6 +2274,7 @@ function hitRear(c) {
 }
 function hitWall(w) {
   if (w.cd > 0) return;
+  cleanRun = false;
   w.cd = 0.8;
   boostTimer = 0;
   speed = 10;
@@ -2285,6 +2288,7 @@ function hitWall(w) {
 }
 function hitPed(p) {
   if (pedCooldown > 0) return;
+  cleanRun = false;
   pedCooldown = 0.9;
   p.alive = false;
   p.kt = 0; p.kx = p.x >= carX ? 1 : -1;                               // they dive for the shoulder
@@ -2403,6 +2407,7 @@ function startGameFromMenu() {
   startRace();
 }
 function startRace() {
+  cleanRun = true;
   // reset world
   playerDist = 0; speed = 0; carX = 0; prevCarX = 0; roll = 0; rollTarget = 0;
   elapsed = 0; drafting = false; draftPull = 0; onDirt = false; recoverTimer = 0; boostTimer = 0; collisionCooldown = 0; pedCooldown = 0; shake = 0;
@@ -2472,6 +2477,7 @@ function finish() {
     if (bests.endless === null || finishDist > bests.endless) bests.endless = finishDist;
   } else {
     showBanner('FINISH!', fmtClock(finishTime));
+    if (cleanRun && mode === 'normal') try{window.DSDA&&window.DSDA.badge&&window.DSDA.badge('slip-clean')}catch(e){};
     if (bests[mode] === null || finishTime < bests[mode]) bests[mode] = finishTime;
   }
   track('race_finish', { mode, time_ms: Math.round(finishTime), dist_m: runMetres() });
@@ -3839,7 +3845,7 @@ try {
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=19"></script>
+  <script src="../arcade-social.js?v=21"></script>
   <script src="../../radio/radio.js?v=11"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;
