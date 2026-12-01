@@ -63,6 +63,15 @@
   var BADGE_BY_ID = {};
   BADGES.forEach(function (b) { BADGE_BY_ID[b.id] = b; });
 
+  /* Data-only mode: pages outside the arcade (the player card at /account/)
+     set window.DSDA_SOCIAL_DATA_ONLY = true before loading this file to get the
+     cabinet names, emoji and badge list from this single source, with none of
+     the hooks below (no gtag wrapping, champ polling, toasts or share bar). */
+  if (window.DSDA_SOCIAL_DATA_ONLY) {
+    window.DSDA = Object.assign(window.DSDA || {}, { CABINETS: CABINETS, EMOJI: EMOJI, BADGES: BADGES });
+    return;
+  }
+
   /* ---------------- storage ---------------- */
   function load() {
     var p = null;
@@ -449,7 +458,7 @@
 
   window.DSDA = Object.assign(window.DSDA || {}, {
     champs: champs,
-    __social: true, CABINETS: CABINETS, BADGES: BADGES,
+    __social: true, CABINETS: CABINETS, EMOJI: EMOJI, BADGES: BADGES,
     passport: load, badge: badge, toast: toast, share: share,
     challenge: CH, challengeLink: challengeLink, daily: daily, fmt: fmt,
     member: member, memberInits: memberInits

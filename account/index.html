@@ -98,6 +98,7 @@
   .addr { font-size:10px; color:var(--muted); letter-spacing:1px; margin-top:4px; font-family:monospace; }
   .addr.none { color:#5a6273; font-style:italic; }
   .grid-2 { display:grid; grid-template-columns:1fr; gap:14px; }
+  .col-left, .col-right { display:flex; flex-direction:column; gap:14px; min-width:0; }
   .rank-row { display:flex; gap:10px; }
   .rank { flex:1; background:rgba(201,162,39,0.06); border:1px solid var(--line); border-radius:10px; padding:10px 12px; text-align:center; }
   .rank .k { font-size:8.5px; letter-spacing:2px; color:var(--muted); }
@@ -119,11 +120,15 @@
   .tg { display:inline-flex; align-items:center; gap:5px; background:rgba(201,162,39,0.06); border:1px solid var(--line); border-radius:7px; padding:5px 9px; font-size:10.5px; }
   .tg .r { font-family:"Playfair Display",serif; font-weight:800; color:var(--gold-bright); font-size:13px; }
   .tg .g { color:var(--ink); font-weight:500; letter-spacing:0.3px; }
-  .rg-list { max-height:120px; overflow-y:auto; border:1px solid var(--line); border-radius:7px; }
+  .rg-list { border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .rg-list .rg-item.extra { display:none; }
+  .rg-list.all .rg-item.extra { display:flex; }
+  .rg-more { display:block; width:100%; margin-top:6px; padding:6px; background:transparent; border:1px dashed var(--line); border-radius:7px; color:var(--gold); font:600 8.5px Inter,sans-serif; letter-spacing:2px; cursor:pointer; }
+  .rg-more:hover { border-style:solid; }
   .rg-item { display:flex; align-items:center; gap:8px; padding:6px 9px; border-bottom:1px solid var(--line); font-size:10.5px; }
   .rg-item:last-child { border-bottom:none; }
   .rg-date { color:var(--muted); font-size:9.5px; min-width:72px; }
-  .rg-game { color:var(--text); font-weight:600; flex:1; }
+  .rg-game { color:var(--text); font-weight:600; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .rg-score { color:var(--gold-bright, #e6c84a); font-weight:700; font-family:"Playfair Display",serif; }
   .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .stat { background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.05); border-radius:9px; padding:10px 12px; }
@@ -136,7 +141,18 @@
   .badge:hover { transform:translateY(-3px); box-shadow:0 6px 16px rgba(201,162,39,0.3); }
   .badge.locked { opacity:0.28; filter:grayscale(1); background:rgba(255,255,255,0.03); border-color:rgba(255,255,255,0.08); }
   .badge .tip { position:absolute; bottom:115%; left:50%; transform:translateX(-50%); background:#0a0e14; border:1px solid var(--line); color:var(--ink); font-size:9px; padding:3px 7px; border-radius:6px; white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .12s; z-index:2; }
-  .badge:hover .tip { opacity:1; }
+  @media (hover:hover) and (pointer:fine) { .badge:hover .tip { opacity:1; } }
+  button.badge { padding:0; font:inherit; font-size:16px; color:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .badge.sel { outline:2px solid var(--gold-bright); outline-offset:2px; }
+  .badge.locked.sel { opacity:0.6; }
+  .badge-detail { margin-top:9px; min-height:38px; display:flex; align-items:center; gap:10px; padding:8px 11px; border-radius:9px; border:1px dashed rgba(255,255,255,0.08); font-size:10px; color:var(--muted); letter-spacing:0.3px; }
+  .badge-detail.on { border:1px solid var(--line); background:rgba(201,162,39,0.05); color:var(--ink); }
+  .badge-detail .bd-ic { font-size:20px; line-height:1; }
+  .badge-detail .bd-tx { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .badge-detail .bd-tx b { font-size:11.5px; color:var(--gold-bright); font-weight:700; }
+  .badge-detail .bd-tx small { font-size:10.5px; color:var(--ink); opacity:0.85; }
+  .badge-detail .bd-st { font-size:8.5px; letter-spacing:1.5px; font-weight:700; color:var(--muted); white-space:nowrap; }
+  .badge-detail.got .bd-st { color:#7dffb0; }
   .onchain { display:flex; align-items:center; gap:9px; background:rgba(201,162,39,0.05); border:1px dashed var(--line); border-radius:10px; padding:10px 12px; }
   .onchain .ic { font-size:15px; }
   .onchain .t { font-size:10px; color:var(--ink); flex:1; }
@@ -356,6 +372,9 @@
   html[data-theme="light"] .stat .v { color:#2a2418; }
   html[data-theme="light"] .stat .v.gold { color:#9a7b1a; }
   html[data-theme="light"] .badge { background:rgba(154,123,26,0.10); border-color:rgba(154,123,26,0.3); }
+  html[data-theme="light"] .badge-detail.on { background:rgba(154,123,26,0.08); }
+  html[data-theme="light"] .badge-detail .bd-tx b { color:#8a6d1c; }
+  html[data-theme="light"] .badge-detail.got .bd-st { color:#1f8a4c; }
   html[data-theme="light"] .onchain { background:rgba(154,123,26,0.06); border-color:rgba(154,123,26,0.3); }
   html[data-theme="light"] .onchain .t { color:#2a2418; }
   html[data-theme="light"] .onchain .t b { color:#7a5c14; }
@@ -505,8 +524,13 @@
               <div class="rankline" id="c-rankline" style="display:none">🏆 <span>Season rank <b id="c-rank">#—</b> <span class="of">of <span id="c-ranktotal">—</span> players</span></span></div>
             </div>
             <div class="chart-box" id="c-chart-box">
-              <div class="k"><span>SCORE ACTIVITY</span><span class="range" id="c-chart-range">14 days</span></div>
+              <div class="k"><span>POINTS SCORED</span><span class="range" id="c-chart-range">30 days</span></div>
               <canvas class="chart-canvas" id="c-chart"></canvas>
+            </div>
+            <div class="recent-games" id="c-recent-games" style="display:none">
+              <div class="k">RECENT GAMES</div>
+              <div class="rg-list" id="c-recent-games-list"></div>
+              <button type="button" class="rg-more" id="c-rg-more" style="display:none"></button>
             </div>
           </div>
           <div class="col-right">
@@ -528,13 +552,10 @@
               <div class="k">TOP GAMES</div>
               <div class="tg-row" id="c-top-games-row"></div>
             </div>
-            <div class="recent-games" id="c-recent-games" style="display:none">
-              <div class="k">RECENT GAMES</div>
-              <div class="rg-list" id="c-recent-games-list"></div>
-            </div>
             <div class="badges">
               <div class="k"><span>BADGES</span><span id="c-badges-label">0 / 16</span></div>
               <div class="badge-row" id="c-badge-row"></div>
+              <div class="badge-detail" id="c-badge-detail" aria-live="polite">Tap a badge to see how to earn it.</div>
             </div>
           </div>
           <div class="full-w global-board" id="c-global-board">
@@ -615,10 +636,16 @@
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
 </script>
 <script src="/games/arcade-account.js?v=15"></script>
+<!-- Cabinet names, emoji and badges come from the arcade's own list (data-only:
+     no champ polling, toasts or game hooks on this page). -->
+<script>window.DSDA_SOCIAL_DATA_ONLY = true;</script>
+<script src="/games/arcade-social.js?v=20"></script>
 <script>
 (function () {
   'use strict';
   var SEASON_MAX = 2400;
+  // Fallback only: used if arcade-social.js fails to load. The live list is
+  // DSDA.BADGES (same source as the arcade passport), mapped below.
   var BADGES = {
     'first-coin': { icon: '🪙', name: 'First Coin' },
     'tourist': { icon: '🗺️', name: 'Tourist (3 cabinets)' },
@@ -637,6 +664,22 @@
     'frog-frost': { icon: '❄️', name: 'Frog Frost' },
     'frog-marsh': { icon: '🐸', name: 'Frog Marsh' }
   };
+  var D = window.DSDA || {};
+  if (D.BADGES && D.BADGES.length) {
+    BADGES = {};
+    D.BADGES.forEach(function (b) { BADGES[b.id] = { icon: b.icon, name: b.name, desc: b.desc || '' }; });
+  }
+  var CAB_NAMES = D.CABINETS || { tappycat: 'TappyCat', dropblock: 'DropBlock', blockcrush: 'BlockCrush' };
+  var CAB_EMOJI = D.EMOJI || {};
+  // Board / game id → display name: 'cookie-frog' → 'Cookie Frog',
+  // 'popper_master' → 'Machine Elves · Master'. Unknown ids pass through.
+  function gameLabel(id) {
+    id = String(id || '');
+    var i = id.indexOf('_'), base = i < 0 ? id : id.slice(0, i), mode = i < 0 ? '' : id.slice(i + 1);
+    var name = CAB_NAMES[base] || base;
+    return mode ? name + ' · ' + mode.charAt(0).toUpperCase() + mode.slice(1) : name;
+  }
+  function gameEmoji(id) { id = String(id || ''); var i = id.indexOf('_'); return CAB_EMOJI[i < 0 ? id : id.slice(0, i)] || '🕹️'; }
   /* Avatars. Stored on the account as `avatar`: null (initials) | 'p:<preset>' | 'img:<version>'.
      Photos are served by the Worker at /api/account/avatar/<accountId>?v=<version>.
      Badge-locked presets are checked server-side against player_badges too. */
@@ -817,8 +860,9 @@
       gameRanks.slice(0, 3).forEach(function (gr) {
         var d = document.createElement('div');
         d.className = 'tg';
-        // gr.game comes from the trusted GAMES list (not user input)
-        d.innerHTML = '<span class="r">#' + gr.rank + '</span><span class="g">' + gr.game + '</span>';
+        var r = document.createElement('span'); r.className = 'r'; r.textContent = '#' + gr.rank;
+        var g = document.createElement('span'); g.className = 'g'; g.textContent = gameEmoji(gr.game) + ' ' + gameLabel(gr.game);
+        d.appendChild(r); d.appendChild(g);
         tgRow.appendChild(d);
       });
       $('c-top-games').style.display = 'block';
@@ -827,8 +871,9 @@
     var recentGames = profile.recentGames || [];
     if (recentGames.length) {
       var rgList = $('c-recent-games-list'); rgList.innerHTML = '';
-      recentGames.forEach(function (rg) {
-        var d = document.createElement('div'); d.className = 'rg-item';
+      var RG_SHOW = 5;
+      recentGames.forEach(function (rg, idx) {
+        var d = document.createElement('div'); d.className = 'rg-item' + (idx >= RG_SHOW ? ' extra' : '');
         var date = new Date(typeof rg.created === 'number' && rg.created < 1e12 ? rg.created * 1000 : rg.created);
         // Owner view: full date + time (full-precision timestamps). Public view
         // of someone else's card: date-only — the server rounds their
@@ -837,11 +882,21 @@
         var dateStr = isOwner
           ? (date.toLocaleDateString('en-US', {month:'short', day:'numeric'}) + ' ' + date.toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit'}))
           : date.toLocaleDateString('en-US', {month:'short', day:'numeric'});
-        [['rg-date', dateStr], ['rg-game', String(rg.game || '')], ['rg-score', (Number(rg.score) || 0).toLocaleString()]].forEach(function (p) {
+        [['rg-date', dateStr], ['rg-game', gameEmoji(rg.game) + ' ' + gameLabel(rg.game)], ['rg-score', (Number(rg.score) || 0).toLocaleString()]].forEach(function (p) {
           var sp = document.createElement('span'); sp.className = p[0]; sp.textContent = p[1]; d.appendChild(sp);
         });
         rgList.appendChild(d);
       });
+      rgList.classList.remove('all');
+      var more = $('c-rg-more');
+      if (recentGames.length > RG_SHOW) {
+        more.style.display = 'block';
+        more.textContent = 'SHOW ALL ' + recentGames.length + ' ▾';
+        more.onclick = function () {
+          var all = rgList.classList.toggle('all');
+          more.textContent = all ? 'SHOW LESS ▴' : 'SHOW ALL ' + recentGames.length + ' ▾';
+        };
+      } else { more.style.display = 'none'; }
       $('c-recent-games').style.display = 'block';
     }
     // score chart — 30-day cumulative from the full history (scoreHistory),
@@ -924,12 +979,32 @@
     $('c-badges-n').textContent = earned.length + ' / ' + Object.keys(BADGES).length;
     $('c-badges-label').textContent = earned.length + ' / ' + Object.keys(BADGES).length;
     var row = $('c-badge-row'); row.innerHTML = '';
+    var detail = $('c-badge-detail');
+    detail.textContent = 'Tap a badge to see how to earn it.'; detail.className = 'badge-detail';
     Object.keys(BADGES).forEach(function (id) {
-      var b = BADGES[id];
-      var d = document.createElement('div');
-      d.className = 'badge' + (earned.indexOf(id) >= 0 ? '' : ' locked');
-      // Safe: b.icon + b.name come from the trusted BADGES constant (not user input).
-      d.innerHTML = b.icon + '<span class="tip">' + b.name + '</span>';
+      var b = BADGES[id], got = earned.indexOf(id) >= 0;
+      var d = document.createElement('button');
+      d.type = 'button';
+      d.className = 'badge' + (got ? '' : ' locked');
+      d.setAttribute('aria-label', b.name + (got ? ' (earned)' : ' (locked)'));
+      d.appendChild(document.createTextNode(b.icon));
+      var tip = document.createElement('span'); tip.className = 'tip'; tip.textContent = b.name; d.appendChild(tip);
+      // Tap/click (works on phones, where hover never fires): name, how to
+      // earn it, and whether this player has it.
+      d.onclick = function () {
+        Array.prototype.forEach.call(row.querySelectorAll('.badge.sel'), function (x) { x.classList.remove('sel'); });
+        d.classList.add('sel');
+        detail.textContent = '';
+        detail.className = 'badge-detail on' + (got ? ' got' : '');
+        var ic = document.createElement('span'); ic.className = 'bd-ic'; ic.textContent = b.icon;
+        var tx = document.createElement('span'); tx.className = 'bd-tx';
+        var nm = document.createElement('b'); nm.textContent = b.name;
+        var how = document.createElement('small'); how.textContent = b.desc || '';
+        tx.appendChild(nm); if (b.desc) tx.appendChild(how);
+        var st = document.createElement('span'); st.className = 'bd-st';
+        st.textContent = got ? '✓ EARNED' : '🔒 LOCKED';
+        detail.appendChild(ic); detail.appendChild(tx); detail.appendChild(st);
+      };
       row.appendChild(d);
     });
     // on-chain
@@ -938,7 +1013,7 @@
     // Prizes/tips need identity_pubkey, so an owner who signed in with a wallet but
     // never linked it gets the Link button too. Never shown on someone else's card.
     var prizeReady = !!(account.wallet_linked || account.identity_pubkey);
-    if (account.address && (prizeReady || !isOwner)) { oc.className = 'onchain'; $('c-onchain-b').textContent = 'On-chain identity linked'; $('c-onchain-s').textContent = account.address.slice(0, 10) + '… · milestones coming soon'; $('b-link-wallet').style.display = 'none'; }
+    if (account.address && (prizeReady || !isOwner)) { oc.className = 'onchain'; $('c-onchain-b').textContent = 'On-chain identity linked'; $('c-onchain-s').textContent = account.address.slice(0, 10) + '… · wallet-verified player'; $('b-link-wallet').style.display = 'none'; }
     else if (account.address) { oc.className = 'onchain'; $('c-onchain-b').textContent = 'Wallet signed in'; $('c-onchain-s').textContent = 'link it once to receive prizes & tips'; $('b-link-wallet').textContent = '🔐 Link Wallet'; $('b-link-wallet').style.display = 'inline-block'; }
     else if (isOwner) { oc.className = 'onchain dim'; $('c-onchain-b').textContent = 'Connect a wallet to go on-chain'; $('c-onchain-s').textContent = 'anchor your scores on BSV'; $('b-link-wallet').style.display = 'inline-block'; }
     else { oc.className = 'onchain dim'; $('c-onchain-b').textContent = 'No wallet linked'; $('c-onchain-s').textContent = 'chain not linked'; $('b-link-wallet').style.display = 'none'; }
@@ -1281,14 +1356,14 @@
     g.appendChild(body);
     return g;
   }
-  function gameName(g) { return { tappycat: 'TappyCat', dropblock: 'DropBlock', blockcrush: 'BlockCrush' }[g] || g; }
+  function gameName(g) { return gameLabel(g); }
   function chItem(c, account, isActive, isOwner) {
     var a = document.createElement('a');
     a.className = 'ch-item';
     a.href = '/challenge/?c=' + c.id;
     var st = c.status || 'open';
     // games come from the trusted eligible list; c.id is a server ulid.
-    var games = (c.games || []).map(function (g) { return g === 'tappycat' ? '🐱' : '🧱'; }).join(' ');
+    var games = (c.games || []).map(gameEmoji).join(' ');
     var gameNames = (c.games || []).map(gameName).join(' & ');
     // Descriptive role line: who played, in what game, + the outcome.
     //   created  → "<who> challenged <opponent> in <game>"
@@ -1820,7 +1895,7 @@
         run += byDay[key] || 0;
         data.push({ date: key, score: run });
       }
-      $('c-chart-range').textContent = '30 days';
+      $('c-chart-range').textContent = 'every run · 30 days';
       drawChart();
     };
 
