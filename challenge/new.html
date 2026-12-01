@@ -181,12 +181,25 @@
         img.onerror = function () { var a = img.parentNode; a.innerHTML = '<span class="ini">' + CH.esc(String(a.getAttribute('data-h') || '?').slice(0, 2).toUpperCase()) + '</span>'; };
       });
     }
+    // invitee pfps: public handle -> {id, handle, avatar} lookup (404 = unknown handle -> initials)
+    var HANDLE_API = (window.DSDA_API_BASE || '') + '/api/challenge/handle?handle=';
+    var WHO = {};   // handle -> {id, avatar} | null
+    function lookup(hs, then) {
+      var todo = hs.filter(function (h) { return !(h in WHO); });
+      if (!todo.length) return;
+      Promise.all(todo.map(function (h) {
+        WHO[h] = null;
+        return fetch(HANDLE_API + encodeURIComponent(h)).then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { if (j && j.id) WHO[h] = { id: j.id, avatar: j.avatar || '' }; }).catch(function () {});
+      })).then(then);
+    }
+    function invAv(h, cls) { var w = WHO[h]; return avHTML(h, w ? w.avatar : '', w ? w.id : '', cls); }
     // the face-off at the top: you vs whoever's in the invite box (or the open slot)
     function arena(invitees) {
       var you = avHTML(me && me.handle, me && me.avatar, me && me.id, 'lg a');
       var them = invitees.length === 0 ? '<div class="av lg ghost">?</div>'
-        : invitees.length === 1 ? avHTML(invitees[0], '', '', 'lg b')
-        : '<div class="stack">' + invitees.slice(0, 4).map(function (h) { return avHTML(h, '', '', 'md b'); }).join('') + (invitees.length > 4 ? '<span class="more">+' + (invitees.length - 4) + '</span>' : '') + '</div>';
+        : invitees.length === 1 ? invAv(invitees[0], 'lg b')
+        : '<div class="stack">' + invitees.slice(0, 4).map(function (h) { return invAv(h, 'md b'); }).join('') + (invitees.length > 4 ? '<span class="more">+' + (invitees.length - 4) + '</span>' : '') + '</div>';
       var label = invitees.length === 0 ? 'ANYONE WITH THE LINK' : invitees.length === 1 ? CH.esc(invitees[0]) : invitees.length + ' RIVALS';
       return '<div class="side">' + you + '<div class="nm">' + CH.esc((me && me.handle) || 'you') + '</div></div>' +
         '<div class="vs"><span>VS</span></div>' +
@@ -255,7 +268,13 @@
         b.onclick = function () { pick.window = +b.getAttribute('data-win'); Array.prototype.forEach.call(stage.querySelectorAll('[data-win]'), function (x) { x.classList.toggle('on', x === b); }); summary(); };
       });
       var inp = document.getElementById('invites');
-      var redraw = function () { document.getElementById('arena').innerHTML = arena(invitesFrom(inp.value)); imgFallbacks(); };
+      var lt = null;
+      var redraw = function () {
+        var hs = invitesFrom(inp.value);
+        document.getElementById('arena').innerHTML = arena(hs); imgFallbacks();
+        // look the handles up once typing settles, then redraw with their pfps
+        clearTimeout(lt); lt = setTimeout(function () { lookup(hs, function () { var a = document.getElementById('arena'); if (a) { a.innerHTML = arena(invitesFrom(inp.value)); imgFallbacks(); } }); }, 350);
+      };
       inp.addEventListener('input', redraw);
       document.getElementById('b-create').onclick = create;
       // "Challenge me" from a player card: pre-fill that handle (validated —
