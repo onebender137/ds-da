@@ -97,7 +97,7 @@
   .handle .verified { width:16px; height:16px; border-radius:50%; background:var(--gold); display:flex; align-items:center; justify-content:center; font-size:10px; color:#0a0e14; }
   .addr { font-size:10px; color:var(--muted); letter-spacing:1px; margin-top:4px; font-family:monospace; }
   .addr.none { color:#5a6273; font-style:italic; }
-  .grid-2 { display:grid; grid-template-columns:1fr; gap:14px; }
+  .grid-2 { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
   .col-left, .col-right { display:flex; flex-direction:column; gap:14px; min-width:0; }
   .rank-row { display:flex; gap:10px; }
   .rank { flex:1; background:rgba(201,162,39,0.06); border:1px solid var(--line); border-radius:10px; padding:10px 12px; text-align:center; }
@@ -212,9 +212,25 @@
   html[data-theme="light"] .ch-group-head:hover { background:rgba(154,123,26,0.1); }
   html[data-theme="light"] .ch-group.wins .ch-group-head .label, html[data-theme="light"] .ch-group.wins .ch-group-head .count { color:#16a34a; }
   html[data-theme="light"] .ch-group.losses .ch-group-head .label, html[data-theme="light"] .ch-group.losses .ch-group-head .count { color:#dc2626; }
-  .ch-item { display:flex; align-items:center; gap:10px; border:1px solid rgba(255,255,255,0.07); border-radius:9px; padding:9px 11px; text-decoration:none; color:var(--ink); transition:border-color 0.15s ease, background 0.15s ease; }
+  .ch-item { min-width:0; display:flex; align-items:center; gap:10px; border:1px solid rgba(255,255,255,0.07); border-radius:9px; padding:9px 11px; text-decoration:none; color:var(--ink); transition:border-color 0.15s ease, background 0.15s ease; }
   .ch-item:hover { border-color:var(--gold); background:rgba(201,162,39,0.06); }
   .ch-item .games { font-size:15px; flex-shrink:0; }
+  .ch-item .title .vsw { color:var(--muted); font-style:italic; }
+  .ch-item .title b { font-weight:600; font-size:12px; }
+  .ch-item .sub { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ch-item .duel { display:flex; align-items:center; flex-shrink:0; }
+  .ch-item .duel .x { font-family:"Playfair Display",serif; font-style:italic; font-weight:800; font-size:10px; color:var(--gold-bright); margin:0 -3px; z-index:2; text-shadow:0 0 6px rgba(0,0,0,.9); }
+  .cav { width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;
+    background:radial-gradient(circle at 50% 35%, hsl(var(--hue,200) 45% 26%), hsl(var(--hue,200) 50% 11%) 72%); border:2px solid rgba(255,255,255,.2); font-size:15px; line-height:1; }
+  .cav img { width:100%; height:100%; object-fit:cover; display:block; }
+  .cav.ini { font-family:"Playfair Display",serif; font-weight:800; font-size:11px; color:hsl(var(--hue,200) 80% 82%); }
+  .cav.emo { font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; }
+  .cav.open { border-style:dashed; background:transparent; color:var(--muted); }
+  .cav.me { border-color:#35e6ff; box-shadow:0 0 8px rgba(53,230,255,.35); }
+  .cav.them { border-color:#ff3d9a; box-shadow:0 0 8px rgba(255,61,154,.3); }
+  .duel.won .cav.me, .duel.lost .cav.them { border-color:var(--gold); box-shadow:0 0 9px rgba(232,198,90,.55); }
+  .duel.won .cav.them, .duel.lost .cav.me { filter:grayscale(.8) brightness(.65); }
+  html[data-theme="light"] .cav.ini { color:hsl(var(--hue,200) 70% 92%); }
   .ch-item .meta { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
   .ch-item .title { font-size:11px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ch-item .sub { font-size:9px; color:var(--muted); font-family:monospace; margin-top:1px; }
@@ -455,7 +471,7 @@
     .avatar .glyph { font-size:60px; }
     .avatar .glyph.emoji { font-size:72px; }
     .handle .name { font-size:28px; }
-    .grid-2 { grid-template-columns:1fr 1fr; gap:20px; }
+    .grid-2 { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; }
     .col-left { display:flex; flex-direction:column; gap:14px; }
     .col-right { display:flex; flex-direction:column; gap:14px; }
     .full-w { grid-column:1 / -1; }
@@ -711,7 +727,9 @@
   ];
   var ACC_API = (window.DSDA_API_BASE || '') + '/api/account';
   function avatarPreset(id) { for (var i = 0; i < AVATARS.length; i++) if (AVATARS[i].id === id) return AVATARS[i]; return null; }
+  var CHIP_SELF = { av: '', id: '' };   // the card owner's avatar, reused on the challenge rows
   function setAvatar(av, accountId, initials) {
+    CHIP_SELF = { av: typeof av === 'string' ? av : '', id: accountId || '' };
     var box = $('c-avatar'), glyph = $('c-glyph'), old = box.querySelector('.pic');
     if (old) old.remove();
     glyph.style.display = ''; glyph.className = 'glyph';
@@ -1411,6 +1429,25 @@
     return g;
   }
   function gameName(g) { return gameLabel(g); }
+  // a small avatar disc for the challenge rows (preset emoji, photo, or tinted initials)
+  function chipAv(av, id, handle, cls) {
+    var d = chEl('span', 'cav ' + (cls || ''));
+    var h = String(handle || '?'), hue = 0;
+    for (var i = 0; i < h.length; i++) hue = (hue * 31 + h.charCodeAt(i)) >>> 0;
+    d.style.setProperty('--hue', hue % 360);
+    d.title = h;
+    av = typeof av === 'string' ? av : '';
+    var ini = function () { d.textContent = h ? h.replace(/^player-/, '').slice(0, 2).toUpperCase() : '?'; d.classList.add('ini'); };
+    if (av.indexOf('p:') === 0 && avatarPreset(av.slice(2))) { d.textContent = avatarPreset(av.slice(2)).e; d.classList.add('emo'); }
+    else if (av.indexOf('img:') === 0 && id) {
+      var img = document.createElement('img'); img.alt = '';
+      img.src = ACC_API + '/avatar/' + encodeURIComponent(id) + '?v=' + encodeURIComponent(av.slice(4));
+      img.onerror = function () { img.remove(); ini(); };
+      d.appendChild(img);
+    } else if (!handle) { d.textContent = '?'; d.classList.add('ini', 'open'); }
+    else ini();
+    return d;
+  }
   function chItem(c, account, isActive, isOwner) {
     var a = document.createElement('a');
     a.className = 'ch-item';
@@ -1437,10 +1474,23 @@
       var dstr = new Date(c.closes_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       sub = isActive ? 'closes ' + dstr : dstr;
     }
-    a.appendChild(chEl('span', 'games', games));
+    // pfp vs pfp chip: this card's player, then who they're up against
+    var opp = isCreator ? (c.opponent || '') : (c.creator || '');
+    var oppId = isCreator ? (c.opponent_id || '') : (c.creator_id || '');
+    var oppAv = isCreator ? c.opponent_avatar : c.creator_avatar;
+    var duel = chEl('span', 'duel' + (st === 'settled' ? (c.rank === 1 ? ' won' : ' lost') : ''));
+    duel.appendChild(chipAv(CHIP_SELF.av, CHIP_SELF.id, account.handle, 'me'));
+    duel.appendChild(chEl('span', 'x', 'VS'));
+    duel.appendChild(chipAv(oppAv, oppId, opp, 'them'));
+    a.appendChild(duel);
+    // short line next to the chip (the full sentence stays as the hover title)
+    a.title = role;
     var meta = chEl('span', 'meta');
-    meta.appendChild(chEl('span', 'title', role));
-    if (sub) meta.appendChild(chEl('span', 'sub', sub));
+    var t = chEl('span', 'title');
+    t.appendChild(chEl('span', 'vsw', 'vs '));
+    t.appendChild(chEl('b', null, opp || (isCreator ? 'anyone with the link' : 'a player')));
+    meta.appendChild(t);
+    meta.appendChild(chEl('span', 'sub', games + ' ' + gameNames + (sub ? '  ·  ' + sub : '')));
     a.appendChild(meta);
     // status / outcome badge
     var stCls = 'st', stText;
