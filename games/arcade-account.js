@@ -114,6 +114,12 @@
       return { ok: false, error: r.j.error || 'register failed' };
     });
   }
+  // QR desktop login (v15): the desktop page receives a normal session token from
+  // /api/account/qr/status after the phone's wallet approves; adopt it like a login.
+  function loginWithToken(token, account) {
+    if (!token || !account) return { ok: false, error: 'missing token' };
+    setTok(token); emitLogin(account); return { ok: true, account: account };
+  }
   function logout() {
     setTok(''); setAcc(null);
     window.dispatchEvent(new CustomEvent('DSDA:account-logout'));
@@ -458,7 +464,7 @@
     loginBrc100: loginBrc100, loginEmail: loginEmail, register: register,
     forgotPassword: forgotPassword, resetPassword: resetPassword,
     logout: logout, signOutEverywhere: signOutEverywhere, pull: pull, push: push, submitScore: submitScore, linkWallet: linkWallet,
-    getToken: tok, getAccount: getAcc,
+    getToken: tok, getAccount: getAcc, loginWithToken: loginWithToken,
     setHandle: setHandle, needsName: needsName, refreshAccount: refreshAccount, // v11: handle rename
     boardBest: boardBest, pending: loadPend // v9: board gate reads passport.boards (live-board bests), not passport.scores (test hooks)
   };

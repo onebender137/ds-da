@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Approve sign-in — DSDA Arcade</title>
+  <style>
+    :root { --bg:#0b0d14; --card:#121522; --line:#262a3d; --text:#e8e9f2; --dim:#9aa0b8; --gold:#ffd54a; --ok:#4ade80; --bad:#f87171; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--text);
+           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding:20px; }
+    .card { width:100%; max-width:420px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px; text-align:center; }
+    .brand { color:var(--gold); letter-spacing:.2em; font-size:12px; }
+    h1 { font-size:20px; margin:10px 0 6px; }
+    .code { font-size:44px; font-weight:700; letter-spacing:.3em; color:var(--gold); margin:14px 0 4px; }
+    .dim { color:var(--dim); font-size:13px; line-height:1.5; word-break:break-word; }
+    .warn { background:rgba(255,213,74,.08); border:1px solid rgba(255,213,74,.3); border-radius:10px; padding:10px; margin:14px 0; font-size:13px; }
+    button { width:100%; padding:14px; margin-top:10px; border-radius:10px; border:1px solid var(--gold); background:rgba(255,213,74,.12);
+             color:var(--gold); font:inherit; font-weight:700; letter-spacing:.08em; cursor:pointer; }
+    button.ghost { border-color:var(--line); background:transparent; color:var(--dim); }
+    button:disabled { opacity:.5; }
+    .msg { margin-top:12px; font-size:14px; min-height:1.2em; word-break:break-word; }
+    .ok { color:var(--ok); } .bad { color:var(--bad); }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="brand">DSDA ARCADE</div>
+    <h1>Sign in on another device?</h1>
+    <p class="dim" id="sub">Loading…</p>
+  </div>
+<script>
+(function () {
+  'use strict';
+  var API = (window.DSDA_API_BASE || '') + '/api/account/qr';
+  var card = document.getElementById('card');
+  var r = new URLSearchParams(location.search).get('r') || '';
+  var esc = function (s) { var d = document.createElement('div'); d.textContent = String(s == null ? '' : s); return d.innerHTML; };
+  var getJ = function (path) { return fetch(API + path).then(function (x) { return x.json().then(function (j) { return { ok: x.ok, status: x.status, j: j }; }); }); };
+  var postJ = function (path, body) { return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (x) { return x.json().then(function (j) { return { ok: x.ok, status: x.status, j: j }; }); }); };
+  function screen(html) { card.innerHTML = '<div class="brand">DSDA ARCADE</div>' + html; }
+  function fail(title, text) { screen('<h1>' + esc(title) + '</h1><p class="dim">' + esc(text) + '</p>'); }
+  function device(ua) {
+    ua = String(ua || '');
+    var os = /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Linux/.test(ua) ? 'Linux' : 'unknown OS';
+    var br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Brave/.test(ua) ? 'Brave' : /Chrome\//.test(ua) ? 'Chrome-based browser' : /Safari\//.test(ua) ? 'Safari' : 'a browser';
+    return br + ' on ' + os;
+  }
+
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(r)) { fail('Link looks broken', 'Scan the QR code on your computer again.'); return; }
+  // The wallet bridge (window.CWI) can be injected a moment AFTER the page starts,
+  // so wait up to ~4 s for it before saying "open this in your wallet".
+  var waited = 0;
+  (function waitCwi() {
+    if (window.CWI && typeof window.CWI.createSignature === 'function') return start();
+    if ((waited += 100) < 4000) return setTimeout(waitCwi, 100);
+    noWallet();
+  })();
+  function noWallet() {
+    screen('<h1>Open this in your wallet</h1><p class="dim">This page needs a BRC-100 wallet to approve the sign-in. Open the same link in <b>Fundy</b>\'s browser (or any BRC-100 wallet).</p>' +
+      '<button id="b-copy">COPY LINK</button><div class="msg" id="msg"></div>');
+    document.getElementById('b-copy').onclick = function () {
+      (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(function () { document.getElementById('msg').textContent = 'Copied ✓ Paste it into Fundy.'; }, function () { document.getElementById('msg').textContent = location.href; });
+    };
+  }
+
+  function start() {
+  Promise.all([getJ('/info?r=' + encodeURIComponent(r)), getJ('/nonce?r=' + encodeURIComponent(r))]).then(function (rs) {
+    var info = rs[0], n = rs[1];
+    if (info.status === 404) return fail('Unknown sign-in request', 'Scan the QR code on your computer again.');
+    if (!info.ok || !n.ok || !n.j.nonce) {
+      var e = (n.j && n.j.error) || (info.j && info.j.error) || 'This sign-in request is no longer valid.';
+      return fail(/expired/i.test(e) ? 'This code expired' : 'Can\'t approve this', e + ' Start again on your computer.');
+    }
+    var mins = Math.max(0, Math.round((info.j.expires_at - Date.now()) / 1000));
+    screen('<h1>Sign in on another device?</h1>' +
+      '<p class="dim">Requested by: <b>' + esc(device(info.j.ua)) + '</b></p>' +
+      '<div class="code">' + esc(n.j.code) + '</div>' +
+      '<div class="warn">Only approve if this code matches the code on <b>your own</b> computer screen right now. If someone sent you this link, don\'t approve; it would sign <b>them</b> in as you.</div>' +
+      '<p class="dim">Expires in about ' + mins + 's.</p>' +
+      '<button id="b-ok">✓ APPROVE SIGN-IN</button><button class="ghost" id="b-no">DECLINE</button><div class="msg" id="msg"></div>');
+    var msg = function (t, cls) { var m = document.getElementById('msg'); m.textContent = t; m.className = 'msg ' + (cls || ''); };
+    document.getElementById('b-no').onclick = function () {
+      postJ('/decline', { req_id: r, nonce: n.j.nonce }).catch(function () {}).then(function () { fail('Declined', 'Nothing was signed. You can close this page.'); });
+    };
+    document.getElementById('b-ok').onclick = function () {
+      var btn = this; btn.disabled = true; msg('Approve the signature in your wallet…');
+      var cwi = window.CWI;
+      var proto = { protocolID: [0, 'dsda ca login'], keyID: 'login', counterparty: 'anyone', forSelf: true };
+      var data = Array.from(new TextEncoder().encode('dsda-qr|' + r + '|' + n.j.nonce));
+      Promise.all([
+        cwi.getPublicKey(proto),
+        cwi.createSignature({ data: data, protocolID: proto.protocolID, keyID: proto.keyID, counterparty: proto.counterparty, forSelf: true }),
+        cwi.getPublicKey({ identityKey: true }).catch(function () { return {}; })
+      ]).then(function (a) {
+        var hex = Array.from(a[1].signature).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        var body = { req_id: r, nonce: n.j.nonce, publicKey: a[0].publicKey, signature: hex };
+        if (a[2] && a[2].publicKey) body.identityPub = a[2].publicKey;
+        return postJ('/approve', body);
+      }).then(function (res) {
+        if (res.ok) fail('✓ Approved', 'Your computer is signing in now. You can close this page.');
+        else { btn.disabled = false; msg((res.j && res.j.error) || 'Approval failed.', 'bad'); }
+      }).catch(function (e) { btn.disabled = false; msg((e && e.message) || String(e), 'bad'); });
+    };
+  }).catch(function () { fail('Couldn\'t reach DSDA', 'Check your connection and scan again.'); });
+  }
+})();
+</script>
+</body>
+</html>
