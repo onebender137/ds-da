@@ -681,6 +681,8 @@ window.addEventListener('error', e => {
 });
 </script>
 
+<!-- gameplay sim (pure, deterministic) — shared with replayd at the same git sha -->
+<script src="sim.js?v=1"></script>
 <script type="importmap">
 { "imports": { "three": "./three.module.js" } }
 </script>
@@ -1206,27 +1208,6 @@ let rowShift = 0;
 const isOddRow = r => ((r + rowShift) & 1) === 1;
 const worldX = (r, c) => (c - (C - 1) / 2) * COL_W + (isOddRow(r) ? 0.5 : 0) * COL_W + XOFF;
 const worldY = r => TOP_Y - r * ROW_H;
-// safe lookup: rows below the current bottom simply read as empty
-const cellAt = (r, c) => (r >= 0 && c >= 0 && c < C && grid[r] && grid[r][c]) || null;
-function ensureRow(r) { while (grid.length <= r) grid.push(new Array(C).fill(null)); }
-// 6 hex neighbors. NOT capped at the bottom row, so a bubble can stick below the cluster.
-function neighbors(r, c) {
-  const odd = isOddRow(r);
-  const d = odd
-    ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
-    : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]];
-  const out = [];
-  for (const [dr, dc] of d) { const rr = r + dr, cc = c + dc; if (rr >= 0 && cc >= 0 && cc < C) out.push([rr, cc]); }
-  return out;
-}
-function rebuildList() {
-  // drop empty rows off the bottom so the grid only spans what's really there
-  while (grid.length > 0 && grid[grid.length - 1].every(x => !x)) grid.pop();
-  bubbleList = [];
-  for (let r = 0; r < grid.length; r++) for (let c = 0; c < C; c++) {
-    if (grid[r] && grid[r][c]) bubbleList.push({ x: worldX(r, c), y: worldY(r), row: r, col: c });
-  }
-}
 function bubbleCount() { return bubbleList.length; }
 
 // ---------------- bubble assets ----------------
@@ -2209,7 +2190,8 @@ function updateFairy(dt) {
   }
 }
 function wandTipWorld() {
-  return { x: SHOOTER_X + WAND_LEN * Math.cos(aim), y: SHOOTER_Y + WAND_LEN * Math.sin(aim) };
+  const qa = Sim.qToAim(Sim.aimToQ(aim));
+  return { x: SHOOTER_X + WAND_LEN * Sim.cosA(qa), y: SHOOTER_Y + WAND_LEN * Sim.sinA(qa) };
 }
 function updateWandTip() {
   wandRot.rotation.z = aim;
@@ -2237,8 +2219,9 @@ function makeReticle() {
 }
 function tracePath(fromX, fromY, speed) {
   let x = fromX, y = fromY;
-  // Use the same velocity magnitude as the sim so step sizes match exactly.
-  let vx = Math.cos(aim) * speed, vy = Math.sin(aim) * speed;
+  // Same quantized aim + same trig as the sim, so the line is what will fire.
+  const qa = Sim.qToAim(Sim.aimToQ(aim));
+  let vx = Sim.cosA(qa) * speed, vy = Sim.sinA(qa) * speed;
   // Step in "seconds" matching the sim's dt/16 substep at 60fps (0.016/16).
   const step = 0.001, pts = [];
   const maxSteps = Math.ceil(85 / (speed * step)) + 20;
@@ -2254,7 +2237,7 @@ function tracePath(fromX, fromY, speed) {
     if (bounces > 1) { pts.push(x, y); return pts; }
     if (y > CEILING_Y) {
       // Snap to the grid cell the ball will actually land in
-      const cell = findStickCell(x, y);
+      const cell = simState ? Sim.findStickCell(simState, x, y) : null;
       if (cell) { x = worldX(cell.r, cell.c); y = worldY(cell.r); }
       pts.push(x, y); return pts;
     }
@@ -2265,7 +2248,7 @@ function tracePath(fromX, fromY, speed) {
     }
     if (hit) {
       // Snap to the grid cell the ball will actually land in
-      const cell = findStickCell(x, y);
+      const cell = simState ? Sim.findStickCell(simState, x, y) : null;
       if (cell) { x = worldX(cell.r, cell.c); y = worldY(cell.r); }
       pts.push(x, y); return pts;
     }
@@ -2303,306 +2286,211 @@ function updateGuide() {
   }
 }
 
-// ---------------- board build ----------------
-function newBoard(rows, colors) {
-  clearFieldObjects();
-  rowShift = 0;
-  grid = [];
-  for (let r = 0; r < rows; r++) {
-    const row = [];
-    for (let c = 0; c < C; c++) {
-      // solid ceiling on row 0; lower rows nearly full so the bottom edge stays ragged
-      const density = (r === 0) ? 1.0 : 0.96;
-      if (Math.random() < density) {
-        const color = (Math.random() * colors) | 0;
-        const mesh = makeBubble(color);
-        mesh.position.set(worldX(r, c), worldY(r), 0);
-        scene.add(mesh);
-        row.push({ color, mesh, row: r, col: c });
-      } else row.push(null);
-    }
-    grid.push(row);
-  }
-  // strip anything that spawned unattached to the ceiling (it would just hang in mid-air)
-  const keep = ceilingConnected();
-  for (let r = 0; r < grid.length; r++) for (let c = 0; c < C; c++) {
-    if (grid[r][c] && !keep.has(r + ',' + c)) { scene.remove(grid[r][c].mesh); grid[r][c] = null; }
-  }
-  rebuildList();
-}
+// ---------------- gameplay = sim.js (ElvesSim) ----------------
+// Challenge Phase 0: ALL gameplay state lives in sim.js — deterministic 60 Hz,
+// seeded mulberry32, no engine trig. This block is the bridge: it feeds the
+// sim one packed shot per release, steps it at a fixed 60 Hz and turns its
+// events into meshes, bursts, banners, voices and SFX. `grid`, `bubbleList`,
+// `score`, `level`, colours etc. are read-only MIRRORS of the sim for the
+// renderer (aim guide, HUD, danger vignette, the fairy).
+const Sim = window.ElvesSim;          // property lookups each call: the recorder wraps Sim.step
+let simState = null;
+let simAcc = 0;
+let pendingFireBits = 0;              // consumed by the FIRST sim step after release
+let shotParity = 0;
+let lastSeed = 0;
+const meshById = new Map();           // sim cell/shot id -> bubble mesh
+window.__dsdaTick = () => (simState && simState.tick != null) ? simState.tick : 0;
+
 function clearFieldObjects() {
-  for (let r = 0; r < grid.length; r++) for (let c = 0; c < C; c++) {
-    if (grid[r] && grid[r][c]) scene.remove(grid[r][c].mesh);
-  }
-  for (const b of activeBubbles) scene.remove(b.mesh);
+  for (const m of meshById.values()) scene.remove(m);
+  meshById.clear();
   for (const b of fallingBubbles) scene.remove(b.mesh);
   for (const p of particles) scene.remove(p.m);
   grid = []; activeBubbles = []; fallingBubbles = []; particles = [];
   bubbleList = [];
 }
-
-// ---------------- match / pop / fall ----------------
-function floodFill(r, c, color) {
-  const seen = new Set();
-  const stack = [[r, c]];
-  const out = [];
-  while (stack.length) {
-    const [cr, cc] = stack.pop();
-    const key = cr + ',' + cc;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const cell = grid[cr] && grid[cr][cc];
-    if (!cell || cell.color !== color) continue;
-    out.push([cr, cc]);
-    for (const [nr, nc] of neighbors(cr, cc)) stack.push([nr, nc]);
-  }
-  return out;
+function meshFor(id, color) {
+  let m = meshById.get(id);
+  if (!m) { m = makeBubble(color); scene.add(m); meshById.set(id, m); }
+  return m;
 }
-function ceilingConnected() {
-  const seen = new Set();
-  const stack = [];
-  for (let c = 0; c < C; c++) if (grid[0] && grid[0][c]) { stack.push([0, c]); seen.add(0 + ',' + c); }
-  while (stack.length) {
-    const [cr, cc] = stack.pop();
-    for (const [nr, nc] of neighbors(cr, cc)) {
-      const key = nr + ',' + nc;
-      if (seen.has(key) || !(grid[nr] && grid[nr][nc])) continue;
-      seen.add(key);
-      stack.push([nr, nc]);
+function dropMesh(id) {
+  const m = meshById.get(id);
+  if (m) { scene.remove(m); meshById.delete(id); }
+}
+// read the sim's events → visuals/audio
+function drainSimEvents() {
+  const s = simState;
+  if (!s || !s.events.length) return;
+  const evs = s.events.splice(0);
+  for (const e of evs) {
+    switch (e.type) {
+      case 'board':
+        for (const m of meshById.values()) scene.remove(m);
+        meshById.clear();
+        for (const b of fallingBubbles) scene.remove(b.mesh);
+        fallingBubbles = [];
+        break;
+      case 'fire': {
+        const m = meshFor(e.id, e.color);
+        m.position.set(e.x, e.y, 0);
+        gnomeFire();
+        sfx.shot(e.power);
+        break;
+      }
+      case 'bounce': sfx.bounce(); break;
+      case 'lost': {
+        const m = meshById.get(e.id);
+        if (m) m.visible = false;    // ball lost at the wall (Master: no bank shots)
+        dropMesh(e.id);
+        break;
+      }
+      case 'stick': {
+        const m = meshById.get(e.id);
+        if (m) m.position.set(e.x, e.y, 0);
+        lastStuckPos = { x: e.x, y: e.y, r: e.r, c: e.c };
+        sfx.stick();
+        shake(0.05 + 0.05 * e.power);
+        break;
+      }
+      case 'pop': {
+        spawnBurst({ x: e.x, y: e.y }, e.color, 8, 3.2, true);
+        dropMesh(e.id);
+        break;
+      }
+      case 'fall': {
+        const m = meshById.get(e.id);
+        if (m) {
+          meshById.delete(e.id);
+          fallingBubbles.push({ mesh: m, x: e.x, y: e.y, vy: -2 - Math.random() * 2, vx: (Math.random() - 0.5) * 2, spin: (Math.random() - 0.5) * 6 });
+        }
+        sfx.fall();
+        break;
+      }
+      case 'match': {
+        const n = e.matched;
+        if (n >= 5) try { window.DSDA && window.DSDA.badge && window.DSDA.badge('elves-master'); } catch (x) {} // badge: Master Spark
+        if (n >= 10) try { window.DSDA && window.DSDA.badge && window.DSDA.badge('elves-phenom'); } catch (x) {} // badge: Phenomenal
+        sfx.pop(n);
+        if (n >= 10) {
+          sfx.phenom(); voices.play('phenomenal'); shake(0.42);
+          showBanner('PHENOMENAL SPARK ✦✦✦', '+' + e.bonus + ' · ' + n + ' in one!');
+        } else if (n >= 5) {
+          sfx.burst(); voices.play('master'); shake(0.24);
+          showBanner('MASTER SPARK ✦✦', '+' + e.bonus + ' · ' + n + ' in one!');
+        } else if (n >= 4) {
+          voices.play('popper'); shake(0.14);
+          showBanner('SPARK ✦', '+' + e.bonus + ' · ' + n + ' in one!');
+        } else {
+          shake(0.1 + 0.02 * n);
+        }
+        if (n >= 4) gnomeCelebrate(n);
+        fairyPop(e.cx, e.cy, n);   // she pops every match
+        break;
+      }
+      case 'punch': {
+        const bucket = e.fell >= 20 ? 20 : e.fell >= 15 ? 15 : e.fell >= 10 ? 10 : 5;
+        sfx.punch();
+        voices.play('fall' + bucket);
+        showBanner('DOUBLE PUNCH ✦✦', e.fell + ' fell!');
+        shake(0.16);
+        break;
+      }
+      case 'push': sfx.bounce(); break;
+      case 'clear': {
+        track('level_complete', { level: e.level });
+        sfx.clear();
+        voices.play('garden');
+        shake(0.5);
+        for (let i = 0; i < 7; i++) spawnBurst({ x: (Math.random() - 0.5) * 7, y: 3 + Math.random() * 8 }, i % 6, 10, 5, true);
+        showBanner('GRID CLEARED ✦', '+' + e.bonus + ' · next level');
+        setDanger(false);
+        break;
+      }
+      case 'level':
+        if (e.level > 1) hideBanner();
+        aim = Math.PI / 2; power = 0; charging = false;
+        break;
     }
   }
-  return seen;
 }
-function popBubble(r, c, silent) {
-  const cell = grid[r] && grid[r][c];
-  if (!cell) return 0;
-  const pos = { x: worldX(r, c), y: worldY(r) };
-  spawnBurst(pos, cell.color, 8, 3.2, true);
-  scene.remove(cell.mesh);
-  grid[r][c] = null;
-  score += 10;
-  return 1;
-}
-function fallBubble(r, c) {
-  const cell = grid[r] && grid[r][c];
-  if (!cell) return 0;
-  const b = { mesh: cell.mesh, x: worldX(r, c), y: worldY(r), vy: -2 - Math.random() * 2, vx: (Math.random() - 0.5) * 2, spin: (Math.random() - 0.5) * 6 };
-  fallingBubbles.push(b);
-  grid[r][c] = null;
-  score += 2;
-  sfx.fall();
-  return 1;
-}
-// anything no longer chained to the top row falls off
-function dropOrphans() {
-  const keep = ceilingConnected();
-  let n = 0;
-  for (let r = 0; r < grid.length; r++) for (let c = 0; c < C; c++) {
-    if (grid[r][c] && !keep.has(r + ',' + c)) n += fallBubble(r, c);
+// mirror the sim into the renderer's view of the field
+function syncFromSim() {
+  const s = simState;
+  if (!s) return;
+  drainSimEvents();
+  rowShift = s.rowShift;
+  grid = [];
+  const live = new Set();
+  for (let r = 0; r < s.grid.length; r++) {
+    const row = [];
+    for (let c = 0; c < C; c++) {
+      const cell = s.grid[r][c];
+      if (!cell) { row.push(null); continue; }
+      const m = meshFor(cell.id, cell.color);
+      m.visible = true;
+      m.position.set(worldX(r, c), worldY(r), 0);
+      live.add(cell.id);
+      row.push({ color: cell.color, mesh: m, row: r, col: c, id: cell.id });
+    }
+    grid.push(row);
   }
-  return n;
+  activeBubbles = [];
+  for (const b of s.shots) {
+    const m = meshFor(b.id, b.color);
+    m.position.set(b.x, b.y, 0);
+    live.add(b.id);
+    activeBubbles.push({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, mesh: m, color: b.color, power: b.power });
+  }
+  for (const [id, m] of meshById) if (!live.has(id)) { scene.remove(m); meshById.delete(id); }
+  bubbleList = s.list;
+  score = s.score;
+  level = s.level;
+  shotsThisPush = s.shotsThisPush;
+  pendingPush = s.pendingPush;
+  const colorChanged = currentColor !== s.currentColor;
+  currentColor = s.currentColor;
+  nextColor = s.nextColor;
+  if (s.phase === 'clearing' && phase === 'play') phase = 'clearing';
+  else if (s.phase === 'play' && phase === 'clearing') phase = 'play';
+  if (colorChanged) updateWandTip();
+  updateHud();
 }
-function resolveMatch(r, c) {
-  const cell = grid[r] && grid[r][c];
-  if (!cell) return { matched: 0, fell: 0 };
-  const comp = floodFill(r, c, cell.color);
-  if (comp.length < 3) return { matched: 0, fell: 0 };
-  // centroid for the fairy's pop
-  let cx = 0, cy = 0;
-  for (const [cr, cc] of comp) { cx += worldX(cr, cc); cy += worldY(cr); }
-  cx /= comp.length; cy /= comp.length;
-  let matched = 0;
-  for (const [cr, cc] of comp) matched += popBubble(cr, cc);
-  sfx.pop(matched);
-  const fell = dropOrphans();
-  return { matched, fell, cx, cy };
+// step the sim at a fixed 60 Hz (6-step backlog cap); paused while the tab is hidden
+function stepSim(dt) {
+  if (!simState || document.hidden) return;
+  simAcc += dt;
+  let steps = 0;
+  while (simAcc >= Sim.DT && steps < 6) {
+    const bits = pendingFireBits;
+    pendingFireBits = 0;              // consumed by the FIRST step
+    Sim.step(simState, bits);
+    simAcc -= Sim.DT;
+    steps++;
+    if (simState.phase === 'over') break;
+  }
+  if (steps === 6) simAcc = 0;
+  syncFromSim();
+  if (simState.phase === 'over' && phase !== 'over') gameOver();
 }
 
 // ---------------- shooting ----------------
-// nearest EMPTY cell to where the shot ended up, as long as it touches the cluster
-// (or is on the top row). Checks every row plus one row below the bottom, so a shot
-// that hits the underside of the cluster sticks underneath instead of jumping up.
-function findStickCell(x, y) {
-  let best = null, bestD = Infinity;
-  for (let r = 0; r <= grid.length; r++) {
-    for (let c = 0; c < C; c++) {
-      if (cellAt(r, c)) continue;
-      let anchored = (r === 0);
-      if (!anchored) for (const [nr, nc] of neighbors(r, c)) if (cellAt(nr, nc)) { anchored = true; break; }
-      if (!anchored) continue;
-      const dx = worldX(r, c) - x, dy = worldY(r) - y;
-      const d = dx * dx + dy * dy;
-      if (d < bestD) { bestD = d; best = { r, c }; }
-    }
-  }
-  return best || { r: 0, c: (C >> 1) };
-}
+// Release = one packed shot for the sim: aim snapped to the 4096-step grid
+// (the wand snaps with it, so what you see is what fired) + charge.
 function fire() {
-  if (phase !== 'play') return;
-  gnomeFire();
-  const p = Math.max(MIN_FIRE, power);
-  const tip = wandTipWorld();
-  const speed = SHOT_BASE + p * (SHOT_MAX - SHOT_BASE);
-  const mesh = makeBubble(currentColor);
-  mesh.position.set(tip.x, tip.y, 0);
-  scene.add(mesh);
-  activeBubbles.push({ x: tip.x, y: tip.y, vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed, mesh, color: currentColor, power: p });
-  sfx.shot(p);
-  shotsThisPush++;
-  if (shotsThisPush >= SHOTS_PER_PUSH) { shotsThisPush = 0; pendingPush = true; }
-  // load next color
-  currentColor = nextColor;
-  nextColor = (Math.random() * levelColors(level)) | 0;
+  if (phase !== 'play' || !simState || pendingFireBits) return;
+  const aq = Sim.aimToQ(aim);
+  aim = Sim.qToAim(aq);
+  shotParity ^= 1;
+  pendingFireBits = Sim.packFire(aq, Sim.powToQ(power), shotParity);
   charging = false; power = 0;
   updateWandTip();
-  updateHud();
 }
-function stickBubble(b) {
-  const cell = findStickCell(b.x, b.y);
-  ensureRow(cell.r);
-  grid[cell.r][cell.c] = { color: b.color, mesh: b.mesh, row: cell.r, col: cell.c };
-  b.mesh.position.set(worldX(cell.r, cell.c), worldY(cell.r), 0);
-  lastStuckPos = { x: worldX(cell.r, cell.c), y: worldY(cell.r), r: cell.r, c: cell.c };
-  sfx.stick();
-  shake(0.05 + 0.05 * b.power);
-  const res = resolveMatch(cell.r, cell.c);
-  // combo celebration: 4 = POPPER, 5+ = MASTER POPPER, 10+ = PHENOMENAL POPPER
-  if (res.matched >= 5) try{window.DSDA&&window.DSDA.badge&&window.DSDA.badge('elves-master')}catch(e){}; // badge: Master Spark
-  if (res.matched >= 10) try{window.DSDA&&window.DSDA.badge&&window.DSDA.badge('elves-phenom')}catch(e){}; // badge: Phenomenal
-  if (res.matched >= 10) {
-    score += 500;
-    sfx.phenom();
-    voices.play('phenomenal');
-    shake(0.42);
-    showBanner('PHENOMENAL SPARK ✦✦✦', '+' + 500 + ' · ' + res.matched + ' in one!');
-  } else if (res.matched >= 5) {
-    score += 150;
-    sfx.burst();
-    voices.play('master');
-    shake(0.24);
-    showBanner('MASTER SPARK ✦✦', '+' + 150 + ' · ' + res.matched + ' in one!');
-  } else if (res.matched >= 4) {
-    score += 50;
-    sfx.pop(res.matched);
-    voices.play('popper');
-    shake(0.14);
-    showBanner('SPARK ✦', '+' + 50 + ' · ' + res.matched + ' in one!');
-  } else if (res.matched >= 3) {
-    shake(0.1 + 0.02 * res.matched);
-  }
-  if (res.matched >= 4) gnomeCelebrate(res.matched);
-  if (res.matched >= 3) fairyPop(res.cx, res.cy, res.matched);  // she pops every match
-  // DOUBLE PUNCH: the pop triggered a cascade of 5+ balls falling off — a second
-  // reward. Delayed ~1.5s so it lands after the pop banner is readable. The vocal
-  // remarks the fall count (5/10/15/20 ball); bonus scales with how many fell.
-  if (res.fell >= 5) {
-    const dpBucket = res.fell >= 20 ? 20 : res.fell >= 15 ? 15 : res.fell >= 10 ? 10 : 5;
-    const dpFell = res.fell;
-    setTimeout(() => {
-      if (phase !== 'play') return;
-      score += dpFell * 15;
-      sfx.punch();
-      voices.play('fall' + dpBucket);
-      showBanner('DOUBLE PUNCH ✦✦', dpFell + ' fell!');
-      shake(0.16);
-      updateHud();
-    }, 1500);
-  }
-  if (pendingPush) { pendingPush = false; pushDown(); dropOrphans(); }
-  rebuildList();
-  if (bubbleCount() === 0) { levelClear(); return; }
-  if (anyBelowDanger()) { gameOver(); return; }
-  updateHud();
+function cryptoSeed() {
+  try { if (window.crypto && crypto.getRandomValues) return crypto.getRandomValues(new Uint32Array(1))[0]; } catch (e) {}
+  return ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
 }
-function updateActiveBubbles(dt) {
-  for (let i = activeBubbles.length - 1; i >= 0; i--) {
-    const b = activeBubbles[i];
-    const SUB = 16, step = dt / SUB;
-    let stuck = false, lost = false;
-    for (let sub = 0; sub < SUB && !stuck && !lost; sub++) {
-      b.x += b.vx * step; b.y += b.vy * step;
-      if (b.x < -WALL_X || b.x > WALL_X) {
-        if (difficulty === 'master') { lost = true; break; }  // no bank shots: the ball is lost at the wall
-        if (b.x < -WALL_X) { b.x = -WALL_X; b.vx = Math.abs(b.vx); sfx.bounce(); }
-        else { b.x = WALL_X; b.vx = -Math.abs(b.vx); sfx.bounce(); }
-      }
-      if (b.y > CEILING_Y) { stuck = true; break; }
-      for (const g of bubbleList) {
-        const dx = b.x - g.x, dy = b.y - g.y;
-        if (dx * dx + dy * dy < (2 * BUBBLE_R) * (2 * BUBBLE_R)) { stuck = true; break; }
-      }
-    }
-    b.mesh.position.set(b.x, b.y, 0);
-    if (lost) {
-      activeBubbles.splice(i, 1);
-      b.mesh.visible = false;   // ball lost at the wall (Master: no bank shots)
-      continue;
-    }
-    if (stuck) {
-      activeBubbles.splice(i, 1);
-      stickBubble(b);
-    }
-  }
-}
-function pushDown() {
-  // add a new row at the top; every existing row shifts down one index
-  const colors = levelColors(level);
-  const row = [];
-  for (let c = 0; c < C; c++) {
-    if (Math.random() < 0.9) {
-      const color = (Math.random() * colors) | 0;
-      const mesh = makeBubble(color);
-      scene.add(mesh);
-      row.push({ color, mesh, row: 0, col: c });
-    } else row.push(null);
-  }
-  rowShift ^= 1;            // keep existing rows' stagger intact
-  grid.unshift(row);
-  // reindex + reposition (new row at top y, others one row lower)
-  for (let r = 0; r < grid.length; r++) for (let c = 0; c < C; c++) {
-    if (grid[r] && grid[r][c]) {
-      grid[r][c].row = r;
-      grid[r][c].mesh.position.set(worldX(r, c), worldY(r), 0);
-    }
-  }
-  sfx.bounce();
-}
-function anyBelowDanger() {
-  for (const b of bubbleList) if (b.y < DANGER_Y) return true;
-  return false;
-}
-
-// ---------------- level flow ----------------
-function levelBonus(n) { return 300 + 150 * n; }
-function startLevel(n) {
-  level = n;
-  newBoard(levelRows(n), levelColors(n));
-  currentColor = (Math.random() * levelColors(n)) | 0;
-  nextColor = (Math.random() * levelColors(n)) | 0;
-  shotsThisPush = 0; pendingPush = false;
-  aim = Math.PI / 2; power = 0; charging = false;
-  phase = 'play';
-  updateWandTip();
-  updateHud();
-}
-function levelClear() {
-  track('level_complete', { level });
-  const bonus = levelBonus(level);
-  score += bonus;
-  sfx.clear();
-  voices.play('garden');
-  shake(0.5);
-  // confetti fountain across the field
-  for (let i = 0; i < 7; i++) {
-    spawnBurst({ x: (Math.random() - 0.5) * 7, y: 3 + Math.random() * 8 }, i % 6, 10, 5, true);
-  }
-  showBanner('GRID CLEARED ✦', '+' + bonus + ' · next level');
-  phase = 'clearing';
-  clearTimer = 2.0;
-  setDanger(false);
-  updateHud();
-}
-let clearTimer = 0;
 function gameOver() {
   track('game_over', { final_score: score, level_reached: level });
   phase = 'over';
@@ -2623,21 +2511,70 @@ function gameOver() {
   const mine = top.findIndex(e => e.n === dsdaInits());
   if (mine >= 0 && elTopList.children[mine]) elTopList.children[mine].classList.add('me');
   elOverlay.classList.remove('hidden');
+  const lbl = document.querySelector('label[for="initials"]');
+  // --- challenge run: the score already went to run/finish (arcade-challenge.js
+  // hooks game_over) — no board save, no initials; show the attempt + a way back.
+  const cr = window.__dsdaChallengeActive && window.DSDA && window.DSDA.challengeRun;
+  let btCh = $('dsda-back-ch');
+  if (cr) {
+    const maxAtt = (cr.data && cr.data.attempts) || 1;
+    const me = cr.data && cr.data.players && cr.data.players.find(p => p.handle === memberHandle());
+    const used = (me && me.attempts_used && me.attempts_used.popper) || 0;
+    // run/start already burned this attempt; cr.current is still this run here
+    // (game_over fired finishRun a moment ago and it clears async)
+    const attNo = (cr.current && cr.current.attempt_no) || used || 1;
+    elNewHigh.classList.remove('hidden');
+    elNewHigh.textContent = '🎯 CHALLENGE RUN IN · ATTEMPT ' + attNo + ' OF ' + maxAtt;
+    elInitials.style.display = elSave.style.display = 'none';
+    if (lbl) lbl.style.display = 'none';
+    elPlayAgain.style.display = (attNo >= maxAtt) ? 'none' : '';
+    if (!btCh) {
+      btCh = document.createElement('a');
+      btCh.id = 'dsda-back-ch';
+      btCh.textContent = '← BACK TO CHALLENGE';
+      btCh.style.cssText = 'display:block;text-align:center;margin:10px 0 4px;padding:10px;border-radius:10px;text-decoration:none;font-weight:700;letter-spacing:.06em;color:#6cffb2;border:1px solid rgba(108,255,178,.5);background:rgba(108,255,178,.08);';
+      elPlayAgain.parentNode.insertBefore(btCh, elPlayAgain);
+    }
+    btCh.href = '/challenge/?c=' + cr.id;
+    btCh.style.display = '';
+    return;
+  }
+  if (btCh) btCh.style.display = 'none';
+  elNewHigh.textContent = '★ NEW HIGH SCORE ★';
+  elPlayAgain.style.display = '';
   // Logged-in members: no initials prompt — auto-save through the normal board
   // post; arcade-account.js attaches the session so the Worker files it under
   // the account handle.
   const member = memberHandle();
-  const lbl = document.querySelector('label[for="initials"]');
   elInitials.style.display = elSave.style.display = member ? 'none' : '';
   if (lbl) lbl.style.display = member ? 'none' : '';
   if (member) { if (score > 0) { elSave.disabled = false; saveScore(); } }
   else elInitials.focus();
 }
 function memberHandle() { try { return (window.DSDA && DSDA.member && DSDA.member()) || ''; } catch (e) { return ''; } }
-function resetGame() {
-  score = 0;
-  startLevel(1);
+async function resetGame() {
   hideBanner();
+  // Seed source: challenge runs await the provider (burns an attempt on the
+  // Worker, returns the per-attempt seed — every player gets the same boards
+  // and colours). Normal play seeds from crypto per run, as random as before.
+  let seed, blocked = false;
+  if (typeof window.__dsdaGetChallengeSeed === 'function') {
+    const cs = await window.__dsdaGetChallengeSeed('popper');
+    if (cs && cs.blocked) blocked = true;
+    else if (cs != null) seed = cs >>> 0;
+    else seed = cryptoSeed();
+  } else seed = cryptoSeed();
+  if (blocked) { backToMenu(); return; } // run/start failed — modal is showing
+  // challenges are always played on INITIATE rules (line on, bank shots on)
+  if (window.__dsdaChallengeActive) difficulty = 'initiate';
+  clearFieldObjects();
+  lastSeed = seed;
+  simState = Sim.init(seed, { difficulty });
+  simAcc = 0; pendingFireBits = 0;
+  lastStuckPos = null;
+  phase = 'play';
+  syncFromSim();
+  updateWandTip();
 }
 
 // ---------------- menu & high scores ----------------
@@ -2693,6 +2630,7 @@ function backToMenu() {
   $('pause').classList.add('hidden');
   document.body.classList.add('menu-mode');
   clearFieldObjects();
+  simState = null; pendingFireBits = 0;
   phase = 'menu';
   hideBanner();
   setDanger(false);
@@ -2986,6 +2924,8 @@ function renderTopList(el, top) {
   });
 }
 function submitGlobal(name, s, diff) {
+  // Challenge runs never post to the public board — the score went to run/finish.
+  if (window.__dsdaChallengeActive) return Promise.resolve('challenge');
   const gid = GAME_ID + '_' + (diff || difficulty);
   // Worker only: arcade-account.js attaches the session token when logged in (and
   // retries once as casual on a 401). Honest result for the save line: 'ok',
@@ -3218,16 +3158,10 @@ function update(dt) {
     b.mesh.rotation.z += b.spin * dt;
     if (b.y < -1.5) { scene.remove(b.mesh); fallingBubbles.splice(i, 1); }
   }
-  if (phase === 'play') {
-    updateActiveBubbles(dt);
-  }
-  if (phase === 'clearing') {
-    clearTimer -= dt;
-    if (clearTimer <= 0) {
-      hideBanner();
-      startLevel(level + 1);
-    }
-  }
+  // the sim runs on real time (0.1 s cap + 6-step backlog) so slow devices don't
+  // play in slow motion; harness frame(dt) calls fall back to the visual dt
+  if (phase === 'play' || phase === 'clearing') stepSim(simFrameDt != null ? simFrameDt : dt);
+  simFrameDt = null;
   updateGuide();
 }
 // ── Loading screen: stays up a minimum of 3s while the gauge fills 0→100%,
@@ -3271,9 +3205,12 @@ __loaderStart = performance.now();
 requestAnimationFrame(loaderTick);
 setTimeout(hideLoader, 8000); // global safety: hide even if animate never runs
 
+let simFrameDt = null;   // raw frame time for the 60 Hz sim (visuals keep the 0.05 clamp)
 function animate() {
   rafId = requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const raw = clock.getDelta();
+  const dt = Math.min(raw, 0.05);
+  simFrameDt = Math.min(raw, 0.1);
   if (phase !== 'paused') update(dt);
   if (renderer) {
     // decaying camera shake (visual only)
@@ -3608,39 +3545,25 @@ window.__tl = {
   getActivePos() { return activeBubbles.length ? { x: activeBubbles[0].x, y: activeBubbles[0].y } : null; },
   getActiveVel() { return activeBubbles.length ? { vx: activeBubbles[0].vx, vy: activeBubbles[0].vy } : null; },
   setPower(p) { power = Math.max(0, Math.min(1, p)); updateWandTip(); return 'ok'; },
-  setColor(c) { currentColor = c; nextColor = c; updateWandTip(); return 'ok'; },
+  // fire(angle, power): queues the packed shot; the next sim step consumes it
   fire(angle, p) {
     if (angle !== undefined) { aim = Math.max(AIM_MIN, Math.min(AIM_MAX, angle)); updateWandTip(); }
     if (p !== undefined) power = Math.max(0, Math.min(1, p));
     fire();
     return 'fired';
   },
-  seedBoard(rows, colors) { startLevel(1); level = 1; lastStuckPos = null; newBoard(rows || START_ROWS, colors || 5); currentColor = 0; nextColor = 1; updateWandTip(); updateHud(); return 'seeded ' + bubbleCount(); },
-  setCell(r, c, color) {
-    while (grid.length <= r) grid.push(new Array(C).fill(null));
-    const row = grid[r];
-    while (row.length < C) row.push(null);
-    if (row[c]) { scene.remove(row[c].mesh); row[c] = null; }
-    const mesh = makeBubble(color);
-    mesh.position.set(worldX(r, c), worldY(r), 0);
-    scene.add(mesh);
-    row[c] = { color, mesh, row: r, col: c };
-    rebuildList();
-    return 'ok';
-  },
-  clearAll() { clearFieldObjects(); rebuildList(); return 'cleared'; },
-  matchAt(r, c) { const res = resolveMatch(r, c); rebuildList(); if (bubbleCount() === 0) levelClear(); else if (anyBelowDanger()) gameOver(); return 'matched ' + res.matched + ' fell ' + res.fell; },
-  checkDanger() { return anyBelowDanger(); },
-  popAt(r, c) { let n = 0; if (grid[r] && grid[r][c]) { n = popBubble(r, c); rebuildList(); } return 'popped ' + n; },
-  pushDown() { pushDown(); rebuildList(); return 'pushed'; },
+  // (the old grid-poking hooks — setCell/matchAt/popAt/pushDown/seedBoard/setLevel/
+  // setScore/setColor/debugMatch — are gone: gameplay state lives in sim.js now and
+  // poking it from outside would break replay. Drive the sim headless instead.)
+  checkDanger() { return bubbleList.some(b => b.y < DANGER_Y); },
   listDump() { return bubbleList.map(g => ({ x: +g.x.toFixed(2), y: +g.y.toFixed(2), row: g.row, col: g.col })); },
   activeDump() { return activeBubbles.map(b => ({ x: +b.x.toFixed(2), y: +b.y.toFixed(2) })); },
-  gridDump() {
-    return grid.map(row => row.map(cell => cell ? cell.color : -1));
+  gridDump() { return grid.map(row => row.map(cell => cell ? cell.color : -1)); },
+  gameOver() {
+    if (simState && simState.phase !== 'over') { simState.phase = 'over'; simState.reason = 'over'; }
+    if (phase !== 'over') gameOver();
+    return 'ok';
   },
-  setLevel(n) { startLevel(n); return 'level ' + n; },
-  setScore(n) { score = n; updateHud(); return 'ok'; },
-  gameOver() { phase = 'over'; gameOver(); return 'ok'; },
   state() {
     return {
       phase, score, level,
@@ -3650,6 +3573,53 @@ window.__tl = {
       shotsThisPush, currentColor, nextColor,
       fps: 0,
     };
+  },
+  // live sim state (Phase 0)
+  sim: () => simState ? { phase: simState.phase, score: simState.score, level: simState.level, tick: simState.tick, shots: simState.shots.length, bubbles: simState.list.length, seed: simState.seed } : null,
+  // Phase 0 gate: input log recorder — wraps ElvesSim.step and records
+  // [tick, bits] change-events: exactly what step() consumed.
+  recordStart() {
+    const L = { events: [], bits: 0, steps: 0, t0: null, tEnd: null };
+    const orig = Sim.step;
+    Sim.step = (st, b) => {
+      const now = performance.now();
+      if (L.t0 === null) L.t0 = now;
+      L.tEnd = now;
+      L.steps++;
+      if (b !== L.bits) { L.events.push([st.tick, b]); L.bits = b; }
+      return orig(st, b);
+    };
+    L.restore = () => { Sim.step = orig; };
+    window.__rec = L;
+    return 'recording';
+  },
+  recordStop() {
+    const L = window.__rec;
+    if (L && L.restore) L.restore();
+    window.__rec = null;
+    const st = simState;
+    const wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
+    return {
+      seed: st ? st.seed : lastSeed,
+      events: L ? L.events : [],
+      score: st ? st.score : 0,
+      ticks: st ? st.tick : 0,
+      reason: st ? st.reason : null,
+      level: st ? st.level : 0,
+      wallSec: +wallSec.toFixed(3),
+      rate: (L && wallSec > 0) ? +(L.steps / wallSec).toFixed(4) : null,
+    };
+  },
+  // Phase 0: run a full sim headless in-page from a change-event log
+  headless(seed, events, diff) {
+    const st = window.ElvesSim.init((seed >>> 0) || 1, { difficulty: diff || 'initiate' });
+    let bits = 0, ei = 0;
+    for (let tick = 0; tick < 432000 && st.phase !== 'over'; tick++) {
+      while (ei < (events || []).length && events[ei][0] === tick) { bits = events[ei][1]; ei++; }
+      window.ElvesSim.step(st, bits);
+      st.events.length = 0;
+    }
+    return { score: st.score, ticks: st.tick, reason: st.reason, level: st.level };
   },
   async shareCard(s) {
     try { return (await makeScoreCard(String(s === undefined ? score : s), 'Think you can beat me?')).toDataURL('image/png'); }
@@ -3661,15 +3631,6 @@ window.__tl = {
   shake: (a) => shake(a),
   danger: () => dangerOn,
   gridProbe: () => grid.map(row => row ? row.map(c => c ? c.color : -1) : null),
-  debugMatch: (r, c) => {
-    if (!grid[r] || !grid[r][c]) return { ok: false };
-    const before = score;
-    const res = resolveMatch(r, c);
-    if (pendingPush) { pendingPush = false; pushDown(); dropOrphans(); }
-    rebuildList();
-    updateHud();
-    return { ok: true, matched: res.matched, fell: res.fell, scoreDelta: score - before };
-  },
   debugSprites: () => {
     const f = [];
     scene.traverse(o => { if (o.isSprite) f.push({ x: +o.position.x.toFixed(2), y: +o.position.y.toFixed(2), z: +o.position.z.toFixed(2), s: +o.scale.x.toFixed(2), o: o.material.opacity, vis: o.visible }); });
@@ -3722,6 +3683,12 @@ window.__tl = {
   },
 };
 
+// DSDA challenges: expose the Phase-0 recorder to arcade-challenge.js. The
+// [tick, bits] change-events are EXACTLY what ElvesSim.step() consumed —
+// replay is exact by construction, no DOM event approximation.
+window.__dsdaStartRunLog = () => window.__tl.recordStart();
+window.__dsdaGetRunLog = () => window.__tl.recordStop();
+
 try {
   boot();
 } catch (err) {
@@ -3732,6 +3699,7 @@ try {
 }
 </script>
 <script src="../arcade-social.js?v=21"></script>
+<script src="../arcade-challenge.js?v=7"></script>
 <script src="../../radio/radio.js?v=11"></script>
 <script>
   // DSDA Radio network — streams Polkahole (+ future stations) as in-game radio.
