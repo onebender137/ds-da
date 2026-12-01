@@ -1,6 +1,6 @@
 # DSDA Challenges — expansion to Machine Elves, Pipebomb, Slipstream
 
-**Date:** 2026-12-01 · **Branch:** `challenge-expansion` · **Status:** Machine Elves front-end DONE, Pipebomb + Slipstream in progress
+**Date:** 2026-12-01 · **Branch:** `challenge-expansion` · **Status:** front-end DONE for all three — waiting on worker + replayd + the 50-run gate
 **Asked for by:** players (Bender) — more challenge games: Machine Elves, Slipstream, Pipebombz.
 
 Same recipe TappyCat and DropBlock went through on Nov 23: a pure `sim.js` the cabinet runs on,
@@ -77,6 +77,106 @@ needs to be at least that (tappycat's 36 000 is too small). Cost per idle tick i
 3. 50-run gate on chromium / firefox / webkit / Pixel with `__tl.start()` + `__tl.fire(angle, power)`
    bot + `__tl.recordStart/recordStop`; logs → `games/popper/gate-logs/` like the others.
 4. Only then merge `challenge-expansion` → main (the create page lists MACHINE ELVES on this branch).
+
+---
+
+## 2. Pipebomb (`game_key: pipebombs`)
+
+**Files:** `games/pipebombs/sim.js` (`PipeSim`), `sim.test.js`, `index.html` (renderer bridge).
+
+**Contract:** `PipeSim.init(seed, { diff })` — challenges force `'standard'` (cabinet ignores
+the saved difficulty on `?c=`). `step / score / done` as usual; `done()` → `'over' | 'win'`
+(a full purge of all six sectors ends the run; ENDLESS and RESTART SECTOR are disabled in a
+challenge, both still work in normal play via `PipeSim.continueEndless/restartSector`, which
+are never part of a replay).
+
+**Input bits:**
+| bits | meaning |
+|---|---|
+| 0–5 | stick X, 1..63 (32 = centre; 0 also = centre) |
+| 6–11 | stick Y, same |
+| 12 | BOMB pulse (one tick) |
+| 13 | CONTINUE (held from the NEXT click until the sim leaves the clear card; ignored before 57 ticks) |
+
+Idle tick = 0. Max < 2^14.
+
+**Determinism fixes vs live** (these were real cross-engine hazards, not cosmetic):
+- `arr.sort(() => Math.random() - .5)` ×3 (spawn candidates, loot order, block shuffle) — the
+  result depends on each engine's sort algorithm. Now Fisher-Yates on the seeded stream.
+- `Math.hypot` everywhere in state → `sqrt(x*x+y*y)` (hypot isn't correctly rounded; engines differ).
+- Wraith wobble `Math.sin(t*2.1+seed)` on wall-clock `t` → polynomial sin on tick time.
+- The gas-mask trooper's 180° turn pause used to apply only if the mocap GLB had loaded on that
+  device. Now always on for drips (it was the normal live behaviour).
+- The title-screen demo is an attract-mode sim instance (no player).
+
+**Verified:** 210 bot runs × replay identical (casual/standard/over); rigged full campaign 6 clears
+→ CONTINUE → win; time-spike releases 3 wraiths once; headless Chrome: 3 bot games replayed exact,
+clicked through all six clear cards to the win screen; mocked-API e2e (below) PASS.
+
+**Replay cap:** 6 sectors × ≤240 s + clear cards ≈ 25 min worst case → 432000 ticks is plenty.
+
+---
+
+## 3. Slipstream (`game_key: slipstream`)
+
+**Files:** `games/slipstream/sim.js` (`SlipSim`), `sim.test.js`, `index.html` (renderer bridge).
+
+**Contract:** `SlipSim.init(seed, { mode })` — challenges force `'normal'`. The sim starts at the
+green light: the countdown / starter chat stays in the renderer (its length depends on whether
+her mocap loaded, and Enter skips it — not something to replay). `done()` → `'finish'`.
+`score()` = board points `round(600000 - finishMs)` for timed modes (higher = faster, same as the
+board), metres for endless. finishMs = ticks × 1000 / 60.
+
+**Input bits:**
+| bits | meaning |
+|---|---|
+| 0 | LEFT held |
+| 1 | RIGHT held |
+| 2 | TOUCH held |
+| 3–14 | this tick's drag, signed 12-bit, 1/512 world unit (renderer carries the remainder) |
+
+The touch steer target lives IN the sim (starts at carX on touch-down, snaps to carX on a
+side-swipe) — it depends on sim state, so it can't be an input.
+
+**Determinism fixes vs live:**
+- Every `Math.exp` in the race code had a constant argument at a fixed dt → six hardcoded
+  literals (`sim.test.js` checks them against Math.exp).
+- Pedestrian behaviour (walking pace, step-out timing, near-miss corkscrew) used to depend on
+  whether `ped.glb` loaded (low-tier phones got different peds = a different race). Now the
+  mocap crew's rules on every device; low-tier phones just draw the low-poly ped.
+- Wall-clock `elapsed += dt` → tick count.
+
+**Verified:** 120 bot races (normal/sunday/endless, keyboard + touch-drag bots) replay identical;
+headless Chrome: keyboard race + a real pointer-drag race replayed exact; endless ran through a
+checkpoint to TIME UP; mocked-API e2e PASS.
+
+**Behaviour note:** the board stays as is. Peds on low-GFX devices now dodge/walk like everyone
+else's — tiny, and it makes the board fairer.
+
+---
+
+## 4. Mocked end-to-end (all three) — PASS
+
+Playwright with `/api/challenge/**` mocked: open the cabinet on `?c=`, arcade-challenge.js loads
+the challenge, `run/start` hands seed 2026120101, a bot plays, and the test captures the
+`run/finish` body and replays its `log` in Node with the sim. Score + ticks + seed match for all
+three; exactly one `run/start`; zero posts to `/api/board/score`; saved difficulty `master` /
+`over` was correctly overridden; no page errors. Game-over cards show "CHALLENGE RUN IN · ATTEMPT
+n OF m" + BACK TO CHALLENGE, and hide retry once attempts are spent.
+
+---
+
+## 5. Danny checklist (all three)
+
+1. Worker: allowlist `popper`, `pipebombs`, `slipstream`; pin each `sim_sha`; bits range per key
+   (popper ≤ 0xFFFFFF, pipebombs ≤ 0x3FFF, slipstream ≤ 0x7FFF).
+2. replayd drivers: generic loop, per-key init opts (`{difficulty:'initiate'}`, `{diff:'standard'}`,
+   `{mode:'normal'}`), cap 432000 ticks, compare `score()` + `tick` + `done()`.
+3. 50-run gate per cabinet on chromium / firefox / webkit / Pixel. Bots via `__tl`:
+   Elves `start()` + `fire(angle, power)`; Pipebomb `start()` + `hold(dx,dy)` + `bomb()`
+   (wait for `ready()`); Slipstream `start()` + `steer(-1|0|1)` (and real pointer drags for touch).
+   Logs → `games/<cab>/gate-logs/`.
+4. Merge `challenge-expansion` → main only after 1–3 (the create page lists all three on this branch).
 
 **Site changes riding along**
 - `challenge/challenge.js` (v=4): one `CABS` map for labels + play URLs (Machine Elves plays at
