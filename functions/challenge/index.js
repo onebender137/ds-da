@@ -74,6 +74,9 @@ export async function onRequest(context) {
   const { request } = context;
   const url = new URL(request.url);
 
+  // DEBUG: add a header to verify the Function is being triggered
+  const debugHeaders = new Headers({ 'x-og-function': 'triggered' });
+
   // Fetch the origin page (static asset). Any failure = pass through.
   let origin;
   try {
@@ -86,7 +89,10 @@ export async function onRequest(context) {
   const id = url.searchParams.get('c');
   const isPage =
     url.pathname === '/challenge/' || url.pathname === '/challenge/index.html';
-  if (!isPage || !id || !/^[0-9A-Za-z-]{8,64}$/.test(id)) return origin;
+  if (!isPage || !id || !/^[0-9A-Za-z-]{8,64}$/.test(id)) {
+    const h = new Headers(origin.headers); h.set('x-og-function', 'triggered-pass');
+    return new Response(origin.body, { status: origin.status, headers: h });
+  }
   if (!(origin.headers.get('content-type') || '').includes('text/html'))
     return origin;
 
@@ -114,5 +120,6 @@ export async function onRequest(context) {
     .transform(origin);
   const h = new Headers(out.headers);
   h.set('Cache-Control', 'public, max-age=0, s-maxage=60');
+  h.set('x-og-function', 'triggered-rewrite');
   return new Response(out.body, { status: out.status, headers: h });
 }
