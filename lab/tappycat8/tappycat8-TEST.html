@@ -14,7 +14,7 @@
     padding:calc(var(--w)*.035);box-shadow:0 0 0 3px #1a0d2b,0 0 70px var(--glow,rgba(255,163,0,.3)),0 30px 60px rgba(0,0,0,.6);transition:box-shadow .8s}
   .cab::before,.cab::after{content:'';position:absolute;top:18%;bottom:6%;width:calc(var(--w)*.018);background:repeating-linear-gradient(#ff77a8 0 8px,#29adff 8px 16px,#ffd23f 16px 24px);opacity:.75}
   .cab::before{left:calc(var(--w)*.006)} .cab::after{right:calc(var(--w)*.006)}
-  .marq{display:block;width:100%;aspect-ratio:6/1;border-radius:calc(var(--w)*.02);background:#120a1f;
+  .marq{display:block;width:100%;aspect-ratio:176/22;cursor:pointer;border-radius:calc(var(--w)*.02);background:#120a1f;
     box-shadow:inset 0 0 0 2px #ffd23f,0 0 18px rgba(255,210,63,.45);image-rendering:pixelated;image-rendering:crisp-edges}
   .bezel{margin-top:calc(var(--w)*.03);padding:calc(var(--w)*.04);border-radius:calc(var(--w)*.03);
     background:linear-gradient(#17101f,#0c0812);box-shadow:inset 0 0 0 2px #2b1d40,inset 0 6px 14px rgba(0,0,0,.7)}
@@ -77,7 +77,7 @@
 </style>
 </head><body>
 <div class="cab">
-  <canvas class="marq" id="mq" width="120" height="20"></canvas>
+  <canvas class="marq" id="mq" width="176" height="22"></canvas>
   <div class="bezel"><div class="crt"><canvas id="c" width="240" height="160"></canvas><div class="pwr"></div></div></div>
   <div class="panel">
     <div class="side l"><div class="stick"><s></s><i></i><b></b></div></div>
@@ -421,7 +421,7 @@ var FONT = {
   '4':'101101111001001','5':'111100110001110','6':'011100111101111','7':'111001010010010','8':'111101111101111','9':'111101111001110',
   '.':'000000000000010',':':'000010000010000','!':'010010010000010','+':'000010111010000','-':'000000111000000','x':'000101010101000',
   '/':'001001010100100','?':'110001010000010',"'":'010010000000000','#':'101111101111101','@':'010101111100011',' ':'000000000000000',
-  '<':'001010100010001','>':'100010001010100','(':'010100100100010',')':'010001001001010','=':'000111000111000','&':'010101010101011',',':'000000000010100'
+  '<':'001010100010001','^':'010101000000000','>':'100010001010100','(':'010100100100010',')':'010001001001010','=':'000111000111000','&':'010101010101011',',':'000000000010100'
 };
 function textW(s, sc) { return s.length * 4 * (sc || 1) - (sc || 1); }
 function text(s, x, y, col, sc, shadow) {
@@ -844,6 +844,7 @@ function render(t) {
     if (inTreechat() && !TC.viewer) button('connect', 'SHOW MY NAME', 8, 148, 58, 9, '#29adff');
     text('BY DSDA', W - textW('BY DSDA') - 4, 136, '#fff1e8', 1, '#1a1020');
     if (BUILD) text(BUILD + ' BUILD', 4, 136, P.r, 1, '#1a1020');
+    if (booted && bootT > 0.9) { var hint = 'TAP THE SIGN ^ TO CHANGE SCREENS', hw = textW(hint); g.fillStyle = 'rgba(11,11,20,.78)'; g.fillRect((W - hw) / 2 - 3, 60, hw + 6, 9); ctext(hint, 62, '#c9a8ff', 1); }
   } else {
     s.cuks.forEach(cuke);
     if (s.swoop) draw(Math.floor(t * 10) % 2 ? 'bird' : 'bird2', sx(s.swoop.x) - 6, sy(s.swoop.y) - 3, true);
@@ -918,11 +919,18 @@ var MQF = 0;   // >0: marquee flashing
 var mq = document.getElementById('mq'), mg = mq.getContext('2d');
 function marquee(t) {
   var g0 = g; g = mg;                                    // reuse the pixel-font painter on the marquee canvas
+  var MW = 176, MH = 22;
   var flash = MQF > 0 && Math.floor(t * 14) % 2 === 0;
-  mg.fillStyle = flash ? '#ffd23f' : '#120a1f'; mg.fillRect(0, 0, 120, 20);
-  for (var i = 0; i < 12; i++) { mg.fillStyle = Math.floor(t * 6 + i) % 3 === 0 ? '#ffd23f' : '#5a2d86'; mg.fillRect(4 + i * 10, 1, 2, 1); mg.fillRect(4 + i * 10, 18, 2, 1); }
+  mg.fillStyle = flash ? '#ffd23f' : '#120a1f'; mg.fillRect(0, 0, MW, MH);
+  for (var i = 0; i < 17; i++) { mg.fillStyle = Math.floor(t * 6 + i) % 3 === 0 ? '#ffd23f' : '#5a2d86'; mg.fillRect(4 + i * 10, 1, 2, 1); mg.fillRect(4 + i * 10, MH - 2, 2, 1); }
   var hue = flash ? '#1a1020' : ['#ffa300', '#ff77a8', '#29adff', '#00e436'][Math.floor(t / 1.5) % 4];
-  var wds = BUILD ? 'TC8 ' + BUILD : 'TAPPYCAT 8-BIT', w = textW(wds, 2); text(wds, (120 - w) / 2, 5, hue, 2, '#1a1020');
+  var wds = BUILD ? 'TC8 ' + BUILD : 'TAPPYCAT 8-BIT', w = textW(wds, 2); text(wds, (MW - w) / 2, 6, hue, 2, '#1a1020');
+  // the cat hops in toward the title from the left...
+  var hop = Math.abs(Math.sin(t * 3.4)), up = hop > 0.12;
+  mg.drawImage(sprite(up ? 'catJump' : 'cat'), Math.round(3 + hop * 4), Math.round(MH - 13 - hop * 7));
+  // ...and the superdog swoops in from the right, facing it
+  var dx = Math.round(MW - 23 - (Math.sin(t * 1.6) + 1) * 2.5), dy = Math.round(5 + Math.sin(t * 2.6) * 2.5);
+  mg.save(); mg.scale(-1, 1); mg.drawImage(sprite('dog'), -dx - 20, dy); mg.restore();
   g = g0;
 }
 // ---- cabinet buttons ----
