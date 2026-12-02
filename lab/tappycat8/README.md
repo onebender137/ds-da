@@ -39,6 +39,13 @@ Only then mint the final.
 Set `var BUILD = 'TEST';` at the top. The marquee reads **TC8 TEST**, the title shows **TEST BUILD**, and score cards are tagged
 `type=score-test` (the test board reads only those), so the final board starts clean. The final build has `BUILD = ''`.
 
+## Card destination (Dec 1)
+Treechat (metamitya) is adding `viewer().ordinalAddress`. The game mints each card to `ordinalAddress` when present, else to
+`paymentAddress`, so the immutable final does the right thing before AND after Treechat ships it. The board merges a player's
+cards across both addresses into one row (by their Treechat name), and the post button only appears for a score above your best
+anywhere (this device or the board). Open question for Treechat: `users()` must resolve ordinal addresses too, or names on
+new cards fall back to the name written on the card (shown with a `?`).
+
 ## Files + build
 - `index.html`: the **source** (library marker in place, `BUILD = ''`). Edit this one.
 - `build.py <source> <lib-or-previous-build> <outdir>` writes the two mint files (`tappycat8.html`, `tappycat8-TEST.html`)

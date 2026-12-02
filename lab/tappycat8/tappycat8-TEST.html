@@ -662,13 +662,16 @@ function loadBoard() {
     // our own just-minted card, until a block confirms it (then the indexer has it and we drop the local copy)
     BOARD.local = BOARD.local.filter(function (e) { if (bestBy[e.a] && bestBy[e.a].sc >= e.sc) { sset('pending', 'null'); return false; } return true; });
     BOARD.local.forEach(function (e) { if (!bestBy[e.a] || e.sc > bestBy[e.a].sc) bestBy[e.a] = { a: e.a, sc: e.sc, n: e.n, pend: true }; });
-    var list = Object.keys(bestBy).map(function (k) { return bestBy[k]; }).sort(function (x, y) { return y.sc - x.sc; }).slice(0, 8);
-    BOARD.top = list;
+    var list = Object.keys(bestBy).map(function (k) { return bestBy[k]; }).sort(function (x, y) { return y.sc - x.sc; }).slice(0, 16);
+    BOARD.top = list.slice(0, 8); BOARD.all = list;
     // names from Treechat (who owns that address), not from the card itself
     if (inTreechat() && TCAPI.users && list.length) {
       TCAPI.users(list.map(function (e) { return e.a; })).then(function (u) {
         list.forEach(function (e) { var x = u && u[e.a]; e.n = x && x.username ? String(x.username).slice(0, 14) : (e.n ? e.n + '?' : 'ANON'); e.v = !!(x && x.username); });
-        BOARD.top = list.slice();
+        // a player can own cards at two addresses (payment, then ordinals): keep their best row only, by verified name
+        var seen = {}, merged = [];
+        list.forEach(function (e) { var k = e.v ? 'u:' + e.n.toLowerCase() : 'a:' + e.a; if (!seen[k]) { seen[k] = 1; merged.push(e); } });
+        BOARD.top = merged.slice(0, 8);
       }).catch(function () {});
     } else list.forEach(function (e) { if (!e.n) e.n = e.a.slice(0, 6); });
   }).catch(function () {});
@@ -744,14 +747,23 @@ function scoreCard(score, name) {
   });
 }
 
+// Where a player's score card goes: their Treechat ORDINALS address when Treechat provides it (viewer().ordinalAddress,
+// promised by Treechat Dec 1 2026), else their payment address. Cards at the ordinals address show in the player's
+// ordinals and aren't at risk of being spent as change.
+function cardAddress(v) { return (v && (v.ordinalAddress || v.paymentAddress)) || ''; }
+function myBoardBest() { var m = 0; (BOARD.all || BOARD.top || []).forEach(function (e) { if (isMe(e.a) && e.sc > m) m = e.sc; }); return m; }
+function postFloor() { return Math.max(BOARD.myBest, myBoardBest()); }   // only post a score that beats your best anywhere
+function isMe(a) { var v = TC.viewer; return !!(v && a && (a === v.ordinalAddress || a === v.paymentAddress)); }
+
 // ---- mint the score card (player confirms in Treechat; 1 sat to their own address + a tiny fee) ----
 function mintScore(run) {
-  if (!inTreechat() || !TC.viewer || BOARD.busy || Date.now() < BOARD.wait || run.score <= BOARD.myBest || run.score <= 0) return;
+  if (!inTreechat() || !TC.viewer || BOARD.busy || Date.now() < BOARD.wait || run.score <= postFloor() || run.score <= 0) return;
   var v = TC.viewer, ms = Math.round(run.t * 1000);
   if (!plausible(run.score, ms)) return;
   BOARD.busy = true; BOARD.msg = 'MAKING YOUR SCORE CARD...';
   var lock;
-  p2pkhChecked(v.paymentAddress).then(function (pk) {
+  var dest = cardAddress(v);
+  p2pkhChecked(dest).then(function (pk) {
     if (!pk) throw new Error('no address');
     lock = pk; return scoreCard(run.score, v.username);
   }).then(function (png) {
@@ -763,10 +775,10 @@ function mintScore(run) {
     });
   }).then(function (r) {
     BOARD.busy = false; BOARD.myBest = run.score; sset('posted', run.score);
-    BOARD.local = [{ a: v.paymentAddress, sc: run.score, n: String(v.username || '').slice(0, 14), v: true, at: Date.now() }];
+    BOARD.local = [{ a: dest, sc: run.score, n: String(v.username || '').slice(0, 14), v: true, at: Date.now() }];
     sset('pending', JSON.stringify(BOARD.local[0]));
-    var all = (BOARD.top || []).filter(function (e) { return e.a !== v.paymentAddress; }).concat(BOARD.local).sort(function (x, y) { return y.sc - x.sc; });
-    BOARD.top = all.slice(0, 8); BOARD.rank = all.findIndex(function (e) { return e.a === v.paymentAddress; }) + 1;
+    var all = (BOARD.top || []).filter(function (e) { return !isMe(e.a); }).concat(BOARD.local).sort(function (x, y) { return y.sc - x.sc; });
+    BOARD.top = all.slice(0, 8); BOARD.rank = all.findIndex(function (e) { return e.a === dest; }) + 1;
     BOARD.msg = 'ON CHAIN! #' + BOARD.rank + ' - CONFIRMS NEXT BLOCK'; SFX.stage(); puff(W / 2, 116, P.y, 14);
     setTimeout(loadBoard, 15 * 60e3);
   }).catch(function () { BOARD.busy = false; BOARD.wait = Date.now() + 5200; BOARD.msg = 'NOT POSTED - TRY AGAIN ANY TIME'; });
@@ -776,7 +788,7 @@ function boardTable(y0) {
   ctext('HIGH SCORES', y0, P.y, 2, '#1a1020');
   var cols = ['#ffd23f', '#c2c3c7', '#ffa300'];
   t.slice(0, 7).forEach(function (e, i) {
-    var y = y0 + 18 + i * 9, me = TC.viewer && e.a === TC.viewer.paymentAddress;
+    var y = y0 + 18 + i * 9, me = isMe(e.a);
     var col = me ? P.c : (cols[i] || '#fff1e8');
     text((i + 1) + '.', 52, y, col, 1, '#1a1020');
     text(String(e.n).toUpperCase() + (e.pend ? ' *' : ''), 64, y, col, 1, '#1a1020');
@@ -872,10 +884,10 @@ function overScreen(t) {
   button('again', 'PLAY AGAIN', W / 2 - 34, 96, 68, 13, '#00e436');
   if (inTreechat()) {
     if (BOARD.msg) ctext(BOARD.msg, 118, BOARD.rank ? P.c : P.y, 1, '#1a1020');
-    else if (s.score > BOARD.myBest && plausible(s.score, Math.round(s.t * 1000))) {
+    else if (s.score > postFloor() && plausible(s.score, Math.round(s.t * 1000))) {
       button('board', 'POST SCORE ON CHAIN', W / 2 - 44, 114, 88, 11, '#29adff');
       ctext('A 1-SAT SCORE CARD YOU KEEP', 128, '#83769c', 1);
-    } else if (BOARD.myBest) ctext('YOUR ON-CHAIN BEST ' + BOARD.myBest, 118, '#c2c3c7', 1, '#1a1020');
+    } else if (postFloor()) ctext('YOUR ON-CHAIN BEST ' + postFloor(), 118, '#c2c3c7', 1, '#1a1020');
   }
   ctext('MORE GAMES AT DS-DA.CA', 150, '#c2c3c7', 1, '#1a1020');
 }
@@ -978,7 +990,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // test hooks: only with ?dev (never in the minted build's normal load)
-if (/[?&]dev\b/.test(location.search)) window.__tappy8 = { state: function () { return { mode: MODE, score: s && s.score, best: best, y: s && s.catY, v: s && s.catV, g: s && s.grounded, cuks: s && s.cuks.map(function (c) { return [c.x, c.y, c.len]; }), dogs: s && s.dogs.map(function (d) { return [d.x, d.y]; }) }; }, flap: function () { flapQ = true; }, start: function () { audio(); newGame(); }, setScore: function (n) { if (s) { s.score = n; } }, god: function (on) { if (s) s.grace = on ? 1e9 : 0; }, card: function (n, name) { return scoreCard(n, name).then(function (u8) { var b = ''; for (var i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]); return 'data:image/png;base64,' + btoa(b); }); }, pal: function () { nextPalette(); } };
+if (/[?&]dev\b/.test(location.search)) window.__tappy8 = { state: function () { return { mode: MODE, score: s && s.score, best: best, y: s && s.catY, v: s && s.catV, g: s && s.grounded, cuks: s && s.cuks.map(function (c) { return [c.x, c.y, c.len]; }), dogs: s && s.dogs.map(function (d) { return [d.x, d.y]; }) }; }, flap: function () { flapQ = true; }, start: function () { audio(); newGame(); }, setScore: function (n) { if (s) { s.score = n; } }, god: function (on) { if (s) s.grace = on ? 1e9 : 0; }, card: function (n, name) { return scoreCard(n, name).then(function (u8) { var b = ''; for (var i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]); return 'data:image/png;base64,' + btoa(b); }); }, pal: function () { nextPalette(); }, board: function () { return (BOARD.top || []).map(function (e) { return [e.n, e.sc]; }); }, floor: function () { return postFloor(); } };
 })();
 </script>
 </body></html>
