@@ -175,6 +175,9 @@
       '.dtp-sat .n{font-size:10.5px;color:#7f8ea3;margin-top:1px}' +
       '.dtp-wins{margin-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px}' +
       '.dtp-wins a{color:#9fd8ff;text-decoration:none}.dtp-wins a:hover{text-decoration:underline}' +
+      '.dtp-unit{font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;color:#ffd54a;background:rgba(255,213,74,.08);border:1px solid rgba(255,213,74,.45);border-radius:999px;padding:5px 10px;cursor:pointer}' +
+      '.dtp-rate{margin-top:6px;font-size:10.5px;color:#7f8ea3;text-align:right}' +
+      'html[data-theme="light"] .dtp-unit{color:#8a6500;border-color:rgba(176,125,0,.45);background:rgba(176,125,0,.06)}' +
       'html[data-theme="light"] .dtp-sat{background:#f6f7fa;border-color:rgba(0,0,0,.08)}html[data-theme="light"] .dtp-sat .v{color:#b07d00}' +
       '.dtp-pend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:rgba(108,255,178,.07);border:1px solid rgba(108,255,178,.35);margin-top:8px}' +
       '.dtp-pend .t{flex:1;min-width:150px;font-weight:700}.dtp-pend .t b{color:#6cffb2}' +
@@ -415,6 +418,65 @@
   }
 
   /* ---------------- public: sats won / tips (any card) ---------------- */
+  /* ---------------- units: SATS / BSV / local fiat ----------------
+     Toggle on the SATS ON-CHAIN header, remembered per browser. Fiat currency
+     follows the browser's region (CAD in Canada, EUR in the euro area, …,
+     USD otherwise). Price: CoinGecko, cached 10 min; with no price the toggle
+     simply skips the fiat step. Display only — every amount stays in sats. */
+  var UNIT_KEY = 'dsda-sats-unit', PRICE_KEY = 'dsda-bsv-price';
+  var EUR = 'AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MT NL PT SI SK';
+  function fiatCode() {
+    var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en-US']);
+    for (var i = 0; i < langs.length; i++) {
+      var m = /[-_]([A-Za-z]{2})$/.exec(langs[i] || ''); if (!m) continue;
+      var c = m[1].toUpperCase();
+      if (c === 'CA') return 'CAD'; if (c === 'GB') return 'GBP'; if (c === 'AU') return 'AUD'; if (c === 'NZ') return 'NZD';
+      if (c === 'JP') return 'JPY'; if (c === 'CH') return 'CHF'; if (c === 'IN') return 'INR'; if (c === 'BR') return 'BRL';
+      if (c === 'MX') return 'MXN'; if (c === 'ZA') return 'ZAR'; if (EUR.indexOf(c) >= 0) return 'EUR';
+      if (c === 'US') return 'USD';
+    }
+    return 'USD';
+  }
+  var priceP = null;
+  function bsvPrice(code) {
+    var lc = code.toLowerCase();
+    try {
+      var c = JSON.parse(localStorage.getItem(PRICE_KEY) || 'null');
+      if (c && c.code === code && c.v > 0 && Date.now() - c.at < 600000) return Promise.resolve(c.v);
+    } catch (e) {}
+    if (priceP) return priceP;
+    priceP = fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin-cash-sv&vs_currencies=' + lc)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var v = j && j['bitcoin-cash-sv'] && +j['bitcoin-cash-sv'][lc];
+        priceP = null;
+        if (!(v > 0)) return null;
+        try { localStorage.setItem(PRICE_KEY, JSON.stringify({ code: code, v: v, at: Date.now() })); } catch (e) {}
+        return v;
+      }, function () { priceP = null; return null; });
+    return priceP;
+  }
+  function getUnit() { try { var u = localStorage.getItem(UNIT_KEY); return u === 'bsv' || u === 'fiat' ? u : 'sats'; } catch (e) { return 'sats'; } }
+  function setUnit(u) { try { localStorage.setItem(UNIT_KEY, u); } catch (e) {} }
+  // [value, unit label] for an amount in sats
+  function money(sats, unit, price, code) {
+    sats = +sats || 0;
+    if (unit === 'bsv') {
+      var b = sats / 1e8;
+      return [b === 0 ? '0' : b.toFixed(8).replace(/0+$/, '').replace(/\.$/, ''), 'BSV'];
+    }
+    if (unit === 'fiat' && price > 0) {
+      var f = sats / 1e8 * price, txt;
+      try {
+        var nf = new Intl.NumberFormat(undefined, { style: 'currency', currency: code,
+          minimumFractionDigits: f > 0 && f < 1 ? 2 : 0, maximumFractionDigits: f >= 100 ? 0 : (f > 0 && f < 0.01 ? 4 : 2) });
+        txt = (f > 0 && f < 0.0001) ? '<' + nf.format(0.0001) : nf.format(f);
+      } catch (e) { txt = f.toFixed(2); }
+      return [txt, code];
+    }
+    return [fmt(sats), 'SATS'];
+  }
+
   function renderSats(el, playerId) {
     if (!el || !playerId) return Promise.resolve(null);
     css();
@@ -424,23 +486,40 @@
       var any = (+won.sats || 0) + (+tips.received_sats || 0) + (+tips.sent_sats || 0);
       if (!any) { el.style.display = 'none'; return j; }
       el.style.display = '';
-      function cell(icon, k, v, n) {
-        return '<div class="dtp-sat"><div class="v">' + fmt(v) + '<small>SATS</small></div><div class="k">' + icon + ' ' + k + '</div><div class="n">' + n + '</div></div>';
+      var code = fiatCode(), unit = getUnit(), price = null;
+      function draw() {
+        var u = (unit === 'fiat' && !(price > 0)) ? 'sats' : unit;
+        function cell(icon, k, v, n) {
+          var m = money(v, u, price, code);
+          return '<div class="dtp-sat"><div class="v">' + esc(m[0]) + '<small>' + esc(m[1]) + '</small></div><div class="k">' + icon + ' ' + k + '</div><div class="n">' + n + '</div></div>';
+        }
+        var wc = +won.count || 0, rc = +tips.received_count || 0, sc = +tips.sent_count || 0;
+        var label = u === 'bsv' ? 'BSV' : u === 'fiat' ? code : 'SATS';
+        var html = '<div class="k"><span>SATS ON-CHAIN</span><button type="button" class="dtp-unit" title="Show in sats, BSV or ' + code + '">' + label + ' ⇄</button></div><div class="dtp-sats">' +
+          cell('🏆', 'SATS WON', won.sats, wc + (wc === 1 ? ' bounty' : ' bounties')) +
+          cell('💸', 'TIPS RECEIVED', tips.received_sats, rc + (rc === 1 ? ' tip' : ' tips')) +
+          cell('🤝', 'TIPPED OTHERS', tips.sent_sats, sc + (sc === 1 ? ' tip' : ' tips')) + '</div>';
+        var items = (won.items || []).filter(function (w) { return w && /^[0-9a-f]{64}$/i.test(w.payout_txid || ''); });
+        if (items.length) {
+          html += '<div class="dtp-wins">' + items.slice(0, 6).map(function (w) {
+            var d = w.paid_at ? new Date(+w.paid_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+            var m = money(w.sats, u, price, code);
+            return '<div>🏆 ' + esc(w.game || 'Bounty') + ' · ' + esc(m[0]) + ' ' + esc(m[1] === 'SATS' ? 'sats' : m[1]) + (d ? ' · ' + esc(d) : '') +
+              ' · <a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">payout tx ↗</a></div>';
+          }).join('') + '</div>';
+        }
+        if (u === 'fiat') html += '<div class="dtp-rate">1 BSV ≈ ' + esc(money(1e8, 'fiat', price, code)[0]) + ' · CoinGecko</div>';
+        el.innerHTML = html;
+        el.querySelector('.dtp-unit').onclick = function () {
+          var next = unit === 'sats' ? 'bsv' : unit === 'bsv' ? 'fiat' : 'sats';
+          unit = next; setUnit(next);
+          if (next === 'fiat' && !(price > 0)) {
+            this.textContent = '… ⇄';
+            bsvPrice(code).then(function (v) { price = v; if (!(v > 0)) { unit = 'sats'; setUnit('sats'); } draw(); });
+          } else draw();
+        };
       }
-      var wc = +won.count || 0, rc = +tips.received_count || 0, sc = +tips.sent_count || 0;
-      var html = '<div class="k"><span>SATS ON-CHAIN</span><span>bragging rights</span></div><div class="dtp-sats">' +
-        cell('🏆', 'SATS WON', won.sats, wc + (wc === 1 ? ' bounty' : ' bounties')) +
-        cell('💸', 'TIPS RECEIVED', tips.received_sats, rc + (rc === 1 ? ' tip' : ' tips')) +
-        cell('🤝', 'TIPPED OTHERS', tips.sent_sats, sc + (sc === 1 ? ' tip' : ' tips')) + '</div>';
-      var items = (won.items || []).filter(function (w) { return w && /^[0-9a-f]{64}$/i.test(w.payout_txid || ''); });
-      if (items.length) {
-        html += '<div class="dtp-wins">' + items.slice(0, 6).map(function (w) {
-          var d = w.paid_at ? new Date(+w.paid_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
-          return '<div>🏆 ' + esc(w.game || 'Bounty') + ' · ' + fmt(w.sats) + ' sats' + (d ? ' · ' + esc(d) : '') +
-            ' · <a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">payout tx ↗</a></div>';
-        }).join('') + '</div>';
-      }
-      el.innerHTML = html;
+      if (unit === 'fiat') bsvPrice(code).then(function (v) { price = v; draw(); }); else draw();
       return j;
     });
   }
