@@ -1006,7 +1006,7 @@ function render(t) {
     draw(Math.floor(t * 10) % 2 ? 'fairy' : 'fairy2', 200 + Math.sin(t * 1.7) * 12, 96 + Math.cos(t * 2.3) * 8);
     if (TC.viewer) { var nm = 'HI ' + String(TC.viewer.username || '').toUpperCase().slice(0, 16); ctext(nm, 58, P.g, 1, '#1a1020'); if (TC.avatar) AV = [W / 2 - textW(nm) / 2 - 12, 56]; }
     if (booted && bootT > 0.9) { var hint = 'TAP THE SIGN ^ TO CHANGE SCREENS', hw = textW(hint); g.fillStyle = 'rgba(8,6,22,.8)'; g.fillRect((W - hw) / 2 - 3, 68, hw + 6, 9); ctext(hint, 70, '#b9c8ff', 1); }
-    if (booted && bootT > 0.9) { g.fillStyle = 'rgba(8,6,22,.7)'; g.fillRect(52, 82, 136, 18); ctext('AIM, RELEASE TO FIRE', 84, '#fff1e8', 1); ctext('MATCH 3 BLOSSOMS TO POP', 92, '#c2c3c7', 1); }
+    if (booted && bootT > 0.9) { g.fillStyle = 'rgba(8,6,22,.7)'; g.fillRect(52, 82, 136, 18); ctext('DRAG TO AIM, LET GO TO FIRE', 84, '#fff1e8', 1); ctext('MATCH 3 BLOSSOMS TO POP', 92, '#c2c3c7', 1); }
     if (!booted) { if (Math.floor(t * 2) % 2) ctext('PRESS START', 110, '#fff1e8', 2, '#1a1020'); }
     else if (bootT < 0.9) ctext('READY!', 110, P.y, 2, '#1a1020');
     else if (Math.floor(t * 2) % 2) ctext('TAP TO PLAY', 110, '#fff1e8', 2, '#1a1020');
@@ -1075,6 +1075,9 @@ function overScreen(t) {
 
 // ---- input: aim with the pointer (or arrows / the stick), release to fire ----
 var aiming = false, swallowUp = false;
+// touch aims RELATIVELY: the wand turns with your drag, slowly (it doesn't jump to the finger), so a thumb can fine-tune.
+// TOUCH_GAIN = degrees per screen pixel of sideways drag. Mouse still points straight at the cursor.
+var TOUCH_GAIN = 0.22, drag = null;
 function setAim(px, py) {
   var dx = px - SX, dy = SY - py; if (dy < 3) dy = 3;
   aim = clamp(Math.atan2(dy, dx), AIM_MIN, AIM_MAX);
@@ -1085,26 +1088,31 @@ function startOrBoot() {
   if (MODE === 'over' && overT > 0.9) { newGame(); return true; }
   return false;
 }
-function press(px, py) {
+function press(px, py, e) {
   audio();
   var b = hit(px, py);
   if (b === 'mute') { muted = !muted; sset('mute', muted ? 1 : 0); return; }
   if (b === 'connect') { connect(); return; }
   if (b === 'board') { var run = s; connect(function () { mintScore(run); }); return; }
   if (b === 'again') { newGame(); swallowUp = true; return; }
-  if (MODE === 'play') { aiming = true; setAim(px, py); return; }
+  if (MODE === 'play') {
+    aiming = true;
+    if (e && e.pointerType !== 'mouse') drag = { x: e.clientX, a: aim }; else { drag = null; setAim(px, py); }
+    return;
+  }
   if (MODE === 'over' && overT <= 0.9) return;
   if (startOrBoot()) swallowUp = true;
 }
 function toCanvas(e) { var r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
-cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = toCanvas(e); press(p[0], p[1]); });
+cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = toCanvas(e); press(p[0], p[1], e); });
 addEventListener('pointermove', function (e) {
   if (MODE !== 'play' || !(aiming || e.pointerType === 'mouse')) return;
   var r = cv.getBoundingClientRect(); if (!aiming && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
+  if (aiming && drag && e.pointerType !== 'mouse') { aim = clamp(drag.a - (e.clientX - drag.x) * TOUCH_GAIN * Math.PI / 180, AIM_MIN, AIM_MAX); return; }
   var p = toCanvas(e); setAim(p[0], p[1]);
 });
 addEventListener('pointerup', function () {
-  var was = aiming; aiming = false;
+  var was = aiming; aiming = false; drag = null;
   if (swallowUp) { swallowUp = false; return; }
   if (was && MODE === 'play') fire();
 });
