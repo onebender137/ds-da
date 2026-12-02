@@ -411,7 +411,15 @@ function initAnchorView() {
             err.textContent = 'Paste your payment txid first (step 3).'; err.style.display = 'block';
             anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return;
         }
-        apiPost('/api/verify-payment', { payment_txid: payTxid, expected_sat: state.expected_sat || 1 })
+        // A payment txid is verified ONCE. The server consumes it and mints a token;
+        // re-verifying the same txid always fails with "payment already used".
+        // So if we already hold a token for this txid (auto-anchor + a manual
+        // click, a retry after a failed file, a second batch), reuse it — the
+        // server tracks the token's remaining balance.
+        const verified = (state.payment_token && state.payment_txid === payTxid)
+            ? Promise.resolve({ j: { paid: true, payment_token: state.payment_token } })
+            : apiPost('/api/verify-payment', { payment_txid: payTxid, expected_sat: state.expected_sat || 1 });
+        verified
             .then(({ j: pay }) => {
                 if (!pay.paid) {
                     err.textContent = 'Payment not verified: ' + (pay.reason || 'unknown');
@@ -422,6 +430,7 @@ function initAnchorView() {
                 // + amount paid. Each anchor call spends from its balance
                 // (server-side pricing) — pass it along.
                 state.payment_token = pay.payment_token;
+                state.payment_txid = payTxid;
                 // Step 2: anchor all files (in sequence)
                 const filesToAnchor = state.files.length > 0
                     ? state.files.map(f => ({
