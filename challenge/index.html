@@ -292,6 +292,30 @@
     // Local dev override (prod uses same-origin /api/challenge on ds-da.ca).
     if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
   </script>
+  <script>
+    /* If anything throws while the arena is still loading, show the error on the
+       page instead of "LOADING THE ARENA" forever. In-app browsers (Fundy) have no
+       console, so this is the only way a player can tell us what broke. */
+    (function () {
+      function show(msg, where) {
+        try {
+          var st = document.getElementById('stage');
+          if (!st || !/LOADING THE ARENA/.test(st.textContent || '')) return;
+          var d = document.createElement('div');
+          d.style.cssText = 'margin:16px auto;max-width:520px;padding:12px 14px;border:1px solid #ff6b6b;border-radius:12px;background:rgba(255,80,80,.08);color:#ffb3b3;font:600 13px/1.5 ui-monospace,monospace;word-break:break-word';
+          d.textContent = '⚠ The arena hit an error: ' + msg + (where ? ' (' + where + ')' : '') + '. Screenshot this and send it to Bender.';
+          st.appendChild(d);
+        } catch (e) {}
+      }
+      window.addEventListener('error', function (e) {
+        show(e.message || 'script error', (e.filename || '').split('/').pop() + ':' + (e.lineno || '?') + ':' + (e.colno || '?'));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason; show((r && (r.message || String(r))) || 'unhandled rejection', r && r.stack ? String(r.stack).split('\n')[1] : '');
+      });
+      setTimeout(function () { show('still loading after 15 s', 'no data or no render'); }, 15000);
+    })();
+  </script>
   <script src="/challenge/challenge.js?v=7"></script>
   <script src="/games/arcade-notify.js?v=4" defer></script>
   <script src="/games/arcade-tips.js?v=8"></script>
