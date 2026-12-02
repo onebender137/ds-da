@@ -132,12 +132,24 @@
   <script>
     if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
   </script>
-  <script src="/challenge/challenge.js?v=7"></script>
+  <script src="/challenge/challenge.js?v=8"></script>
   <script>
-  (function () {
+  (function main() {
     'use strict';
     // innerHTML is safe: game/window labels come from the trusted GAMES/WINDOWS
     // constants; the challenge id in the link is a server-generated ulid.
+    if (!(window.DSDA && window.DSDA.challenge)) {
+      // challenge.js didn't run (failed download or a broken cached copy, seen in
+      // Fundy's in-app browser). Fetch a fresh copy once, then start; else say so.
+      if (main.tried) throw new Error('challenge.js did not load (twice). Check the connection and reload');
+      main.tried = true;
+      var s = document.createElement('script');
+      s.src = '/challenge/challenge.js?v=8&r=' + Date.now();
+      s.onload = function () { main(); };
+      s.onerror = function () { throw new Error('challenge.js failed to download. Check the connection and reload'); };
+      document.head.appendChild(s);
+      return;
+    }
     var CH = window.DSDA.challenge;
     var stage = document.getElementById('stage');
     var GAMES = [
