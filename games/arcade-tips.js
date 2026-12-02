@@ -501,7 +501,7 @@
       if (!r.ok) { el.style.display = 'none'; return null; }
       var j = r.j || {}, won = j.won || {}, tips = j.tips || {};
       var any = (+won.sats || 0) + (+tips.received_sats || 0) + (+tips.sent_sats || 0);
-      if (!any) { el.style.display = 'none'; return j; }
+      // Always shown: zeros are a nudge (tip them, win a bounty), not something to hide.
       el.style.display = '';
       var code = fiatCode(), unit = getUnit(), price = null;
       function draw() {
@@ -525,6 +525,7 @@
               ' · <a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">payout tx ↗</a></div>';
           }).join('') + '</div>';
         }
+        if (!any) html += '<div class="dtp-rate" style="text-align:center">No sats yet. Win a bounty or send the first tip 💸</div>';
         if (u === 'fiat') html += '<div class="dtp-rate">1 BSV ≈ ' + esc(money(1e8, 'fiat', price, code)[0]) + ' · CoinGecko</div>';
         el.innerHTML = html;
         el.querySelector('.dtp-unit').onclick = function () {
