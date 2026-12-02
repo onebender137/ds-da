@@ -560,7 +560,7 @@
       <div class="card-body">
         <div class="id-row">
           <div class="id-left">
-            <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span><a class="rename-link" id="c-rename" href="#" style="display:none">✎ CHANGE NAME</a><a class="rename-link" id="c-challenge" href="#" style="display:none">⚔ CHALLENGE ME</a></div>
+            <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span><a class="rename-link" id="c-rename" href="#" style="display:none">✎ CHANGE NAME</a><a class="rename-link" id="c-challenge" href="#" style="display:none">⚔ CHALLENGE ME</a><a class="rename-link" id="c-tip" href="#" style="display:none">💸 TIP</a></div>
             <div class="addr" id="c-addr">—</div>
           </div>
           <div class="avatar-wrap">
@@ -622,6 +622,7 @@
             <div class="k"><span>GLOBAL LEADERBOARD</span><span class="note">TOP 10 · SEASON</span></div>
             <ol class="gb-list" id="c-gb-list"><li class="gb-empty">Loading…</li></ol>
           </div>
+          <div class="full-w challenges" id="c-sats" style="display:none"></div>
           <div class="full-w onchain" id="c-onchain">
             <span class="ic">🔗</span>
             <div class="t"><b id="c-onchain-b">Connect a wallet to go on-chain</b><span id="c-onchain-s">anchor your scores on BSV</span></div>
@@ -632,6 +633,7 @@
             <div class="t"><b id="c-bounty-b">Bounty prize ready</b><span id="c-bounty-s">checking…</span></div>
             <div id="c-bounty-check" style="font-size:0.85em;margin-top:4px"></div>
           </div>
+          <div class="full-w challenges" id="c-tips-pending" style="display:none"></div>
           <div class="full-w challenges" id="c-challenges" style="display:none">
             <div class="k"><span>CHALLENGES</span><a href="/challenge/new.html" id="c-new-chal">＋ NEW</a></div>
             <div class="ch-list" id="c-chal-list"></div>
@@ -695,12 +697,13 @@
   // Local dev override (set before arcade-account.js). Prod uses https://api.ds-da.ca.
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
 </script>
-<script src="/games/arcade-account.js?v=15"></script>
+<script src="/games/arcade-account.js?v=16"></script>
+<script src="/games/arcade-tips.js?v=1"></script>
 <script src="/games/arcade-notify.js?v=4" defer></script>
 <!-- Cabinet names, emoji and badges come from the arcade's own list (data-only:
      no champ polling, toasts or game hooks on this page). -->
 <script>window.DSDA_SOCIAL_DATA_ONLY = true;</script>
-<script src="/games/arcade-social.js?v=21"></script>
+<script src="/games/arcade-social.js?v=22"></script>
 <script>
 (function () {
   'use strict';
@@ -891,6 +894,19 @@
       chLink.href = '/challenge/new.html?invite=' + encodeURIComponent(account.handle);
       chLink.style.display = 'inline';
     } else { chLink.style.display = 'none'; chLink.removeAttribute('href'); }
+    // 💸 TIP: other players' cards that have a wallet on file. The tip module
+    // owns the rest (login / wallet / own-wallet checks, its own confirm sheet).
+    var tipLink = $('c-tip');
+    if (!isOwner && profile && profile.id && account.address && window.DSDA && window.DSDA.tips) {
+      tipLink.style.display = 'inline';
+      tipLink.onclick = function (e) {
+        e.preventDefault();
+        if (!(window.DSDA.account && window.DSDA.account.getToken && window.DSDA.account.getToken())) {
+          location.href = '/account/?next=' + encodeURIComponent(location.pathname + location.search); return;
+        }
+        window.DSDA.tips.open({ to_player_id: profile.id, to_handle: account.handle });
+      };
+    } else { tipLink.style.display = 'none'; tipLink.onclick = null; }
     var tier = TIER_LABEL[profile.tier] || 'ROOKIE';
     $('c-tier').textContent = tier;
     // address
@@ -1128,7 +1144,30 @@
     // Bounty Collect pre-check (owner + wallet-linked only).
     loadBountyCollect(account, isOwner);
     loadAdminPayout(account, isOwner);
+    loadTips(profile.id, isOwner);
   }
+
+  // SATS WON / TIPS RECEIVED / TIPPED OTHERS on every card (public, collected/paid
+  // only), plus the owner's "tips to collect" list.
+  // Wallet-switch guard (arcade-account.js v16) signed us out: say why, and
+  // show the login screen instead of a dead card.
+  var WALLET_SWITCHED = false;
+  window.addEventListener('DSDA:wallet-switched', function () {
+    WALLET_SWITCHED = true;
+    show('login'); msg('That account belongs to a different wallet. Sign in with this one.', 'err');
+  });
+  function loadTips(playerId, isOwner) {
+    var T = window.DSDA && window.DSDA.tips;
+    if (!T) return;
+    T.renderSats($('c-sats'), playerId).catch(function () {});
+    var pend = $('c-tips-pending');
+    if (isOwner) T.renderPending(pend).catch(function () {});
+    else { pend.style.display = 'none'; pend.innerHTML = ''; }
+  }
+  window.addEventListener('DSDA:tip-collected', function () {
+    var acc = window.DSDA.account && window.DSDA.account.getAccount && window.DSDA.account.getAccount();
+    if (acc && acc.id && window.DSDA.tips) setTimeout(function () { window.DSDA.tips.renderSats($('c-sats'), acc.id).catch(function () {}); }, 1500);
+  });
 
   // Bounty Collect: fetch claimed bounties, run CWI pre-check on the derived address.
   function loadBountyCollect(account, isOwner) {
@@ -1641,7 +1680,7 @@
     window.DSDA.account.pull().then(function (sync) {
       var acc = window.DSDA.account.getAccount();
       // pull() logs out on a 401, so no token/account here = session expired.
-      if (!window.DSDA.account.getToken() || !acc || !acc.id) { show('login'); msg('Your session expired — log in again.', 'err'); return; }
+      if (!window.DSDA.account.getToken() || !acc || !acc.id) { show('login'); msg(WALLET_SWITCHED ? 'That account belongs to a different wallet. Sign in with this one.' : 'Your session expired — log in again.', 'err'); return; }
       // Send the Bearer token so the server recognizes this as the OWNER's own
       // view and returns full-precision recentGames/scoreHistory timestamps
       // (a public / tokenless fetch gets day-rounded times).

@@ -32,6 +32,7 @@
  *   loginBrc100(), loginEmail(email, pw), register(email, handle, pw),
  *   logout(), pull(), push(), getToken(), getAccount(),
  *   setHandle(handle), needsName(account), refreshAccount()  // v11
+ *   walletGuard(force), walletState()  // v16: wallet-switch guard
  */
 (function () {
   'use strict';
@@ -292,11 +293,76 @@
   function refreshAccount() {
     if (!tok()) return Promise.resolve(null);
     return api('/me').then(function (r) {
-      if (r.ok && r.j.account) { setAcc(r.j.account); return r.j.account; }
+      if (r.ok && r.j.account) {
+        // v16: login_pubkey may sit on the account or next to it
+        if (r.j.login_pubkey && !r.j.account.login_pubkey) r.j.account.login_pubkey = r.j.login_pubkey;
+        setAcc(r.j.account); return r.j.account;
+      }
       return getAcc();
     });
   }
-  if (tok()) refreshAccount();
+  // v16: wallet-switch guard (ds-da side of Fundy 1.8.8 #4). A session belongs
+  // to one wallet. If the wallet open in this browser isn't that wallet (the
+  // player switched wallets in Fundy without logging out), sign out so no
+  // score, challenge or tip goes out under the previous wallet's account.
+  // Compares the login key (/me login_pubkey) with the wallet's own login key.
+  // Inconclusive = no action: no CWI (desktop / QR-login session), wallet
+  // locked, a declined or slow prompt, or an account with no login_pubkey
+  // (email-only accounts, or a Worker that doesn't send it yet).
+  var guardAt = 0, guardBusy = false, walletState = 'unknown';
+  function walletGuard(force) {
+    if (guardBusy || !tok()) return Promise.resolve(walletState);
+    var acc = getAcc();
+    var want = acc && (acc.login_pubkey || acc.loginPubkey);
+    if (!want || !/^0[23][0-9a-fA-F]{64}$/.test(want)) return Promise.resolve(walletState = 'unknown');
+    var cwi = window.CWI;
+    if (!cwi || typeof cwi.getPublicKey !== 'function') return Promise.resolve(walletState = 'none');
+    if (!force && Date.now() - guardAt < 10000) return Promise.resolve(walletState);
+    guardAt = Date.now(); guardBusy = true;
+    var timeout = new Promise(function (res) { setTimeout(function () { res(null); }, 8000); });
+    var ask = Promise.resolve(cwi.getPublicKey({ protocolID: [0, 'dsda ca login'], keyID: 'login', counterparty: 'anyone', forSelf: true }))
+      .catch(function () { return null; });
+    return Promise.race([ask, timeout]).then(function (r) {
+      var have = r && r.publicKey;
+      if (!have) return walletState;                          // inconclusive: never sign out
+      if (have.toLowerCase() === want.toLowerCase()) return (walletState = 'ok');
+      var was = acc.handle || '';
+      logout();
+      walletState = 'switched';
+      window.dispatchEvent(new CustomEvent('DSDA:wallet-switched', { detail: { handle: was } }));
+      switchNotice(was);
+      return walletState;
+    }).then(function (st) { guardBusy = false; return st; }, function () { guardBusy = false; return walletState; });
+  }
+  function switchNotice(was) {
+    try {
+      if (document.getElementById('dsda-wswitch')) return;
+      var n = document.createElement('div'); n.id = 'dsda-wswitch';
+      n.setAttribute('role', 'alert');
+      n.style.cssText = 'position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);z-index:2147482000;width:min(94vw,440px);' +
+        'box-sizing:border-box;padding:12px 40px 12px 14px;border-radius:12px;background:#1d1405;border:1px solid #ffd54a;color:#fff3c4;' +
+        'font:600 13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+      var b = document.createElement('b'); b.textContent = '🔐 You switched wallets'; b.style.cssText = 'display:block;color:#ffd54a;margin-bottom:2px';
+      var t = document.createElement('span');
+      t.textContent = 'Signed out' + (was ? ' of ' + was : '') + ', because that account belongs to a different wallet. ';
+      var a = document.createElement('a'); a.href = '/account/'; a.textContent = 'Sign in as this wallet →'; a.style.cssText = 'color:#ffd54a;font-weight:800';
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Dismiss');
+      x.style.cssText = 'position:absolute;right:8px;top:8px;background:none;border:0;color:#fff3c4;font-size:16px;cursor:pointer';
+      x.onclick = function () { n.remove(); };
+      n.appendChild(b); n.appendChild(t); n.appendChild(a); n.appendChild(x);
+      (document.body || document.documentElement).appendChild(n);
+    } catch (e) {}
+  }
+  if (tok()) {
+    refreshAccount().then(function () {
+      walletGuard(true);
+      // Fundy injects the CWI a moment after load: try again shortly.
+      setTimeout(function () { walletGuard(true); }, 1500);
+      setTimeout(function () { walletGuard(true); }, 4500);
+    });
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') walletGuard(false); });
+  window.addEventListener('focus', function () { walletGuard(false); });
 
   // Submit a score to the account. Wallet-signed (CWI) when the account has a
   // linked wallet, else session (token). The server keeps the max; every score
@@ -466,6 +532,7 @@
     logout: logout, signOutEverywhere: signOutEverywhere, pull: pull, push: push, submitScore: submitScore, linkWallet: linkWallet,
     getToken: tok, getAccount: getAcc, loginWithToken: loginWithToken,
     setHandle: setHandle, needsName: needsName, refreshAccount: refreshAccount, // v11: handle rename
+    walletGuard: walletGuard, walletState: function () { return walletState; }, // v16: wallet-switch guard
     boardBest: boardBest, pending: loadPend // v9: board gate reads passport.boards (live-board bests), not passport.scores (test hooks)
   };
 })();

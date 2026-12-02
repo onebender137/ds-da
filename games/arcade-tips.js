@@ -1,0 +1,418 @@
+/* DSDA Arcade — player-to-player tips (BRC-29, wallet to wallet).
+ *
+ *   <script src="/games/arcade-tips.js?v=1"></script>
+ *
+ * DSDA never holds the sats. The flow is the proven dev/tip-test pipe:
+ *   1. POST /api/tips/intent {to_player_id, sats, challenge_id?}
+ *        → {tip_id, recipient_identity_pubkey, derivation_prefix, derivation_suffix}
+ *   2. Tipper's wallet: getPublicKey(BRC-29 [2,'3241645161d8'], keyID "prefix suffix",
+ *      counterparty = recipient identity) → P2PKH → createAction (output 0, not randomized).
+ *   3. POST /api/tips/:id/sent {txid, beef (AtomicBEEF hex, as createAction returned it),
+ *      output_index, sender_identity_key}. If that fails AFTER the wallet paid, the record
+ *      is queued in localStorage (dsda-tips-unsent) and retried on every page load until
+ *      the Worker has it, so a paid tip is never lost to a flaky request.
+ *   4. Recipient: GET /api/tips/pending → COLLECT → internalizeAction ('wallet payment' with
+ *      the remittance) → POST /api/tips/:id/collected.
+ *
+ * Safety rails on this side:
+ *   - Our own confirm sheet before any wallet call ("Tip 1,000 sats to angel137?"), because a
+ *     wallet may auto-approve small spends without a prompt.
+ *   - The wallet open in this browser must BE the logged-in account's wallet (identity key =
+ *     account.identity_pubkey, and login key = account.login_pubkey when known). Otherwise
+ *     nothing is paid: a switched wallet never tips under someone else's name.
+ *   - 1..100,000 sats (the Worker enforces the same cap; it is the authority).
+ *
+ * Exposes window.DSDA.tips: open(opts), renderPending(el), renderSats(el, playerId),
+ *   renderPublic(el, {challenge_id}), flushUnsent().
+ */
+(function () {
+  'use strict';
+  window.DSDA = window.DSDA || {};
+  if (window.DSDA.tips && window.DSDA.tips.__tips) return;
+
+  var API = (window.DSDA_API_BASE || '');
+  var PROTO = [2, '3241645161d8'];
+  var LOGIN = { protocolID: [0, 'dsda ca login'], keyID: 'login', counterparty: 'anyone', forSelf: true };
+  var CAP = 100000;
+  var PRESETS = [100, 1000, 5000];
+  var UNSENT_KEY = 'dsda-tips-unsent';
+
+  /* ---------------- small helpers ---------------- */
+  function tok() { try { return localStorage.getItem('dsda-token') || ''; } catch (e) { return ''; } }
+  function acc() { try { return JSON.parse(localStorage.getItem('dsda-account') || 'null'); } catch (e) { return null; } }
+  function esc(s) { return String(s == null ? '' : s).replace(/[<>&"']/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmt(n) { try { return Math.round(+n || 0).toLocaleString('en-US'); } catch (e) { return String(n); } }
+  function isKey(k) { return typeof k === 'string' && /^0[23][0-9a-fA-F]{64}$/.test(k); }
+  function toHex(arr) { return Array.prototype.map.call(arr, function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+  function fromHex(h) { var a = []; for (var i = 0; i < h.length; i += 2) a.push(parseInt(h.substr(i, 2), 16)); return a; }
+  function errText(e) { return (e && e.message) || String(e || 'something went wrong'); }
+
+  function api(path, method, body, auth) {
+    var h = { 'Content-Type': 'application/json' };
+    if (auth !== false && tok()) h.Authorization = 'Bearer ' + tok();
+    return fetch(API + path, { method: method || 'GET', headers: h, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j || {} }; });
+      }, function (e) { return { ok: false, status: 0, j: { error: 'network: ' + errText(e) } }; });
+  }
+
+  // Fundy injects window.CWI a moment after the page loads: wait up to ~5 s.
+  function waitWallet() {
+    return new Promise(function (res) {
+      var n = 0;
+      (function poll() {
+        if (window.CWI && typeof window.CWI.getPublicKey === 'function') return res(window.CWI);
+        if (++n > 20) return res(null);
+        setTimeout(poll, 250);
+      })();
+    });
+  }
+
+  // bsv 1.5.6 (already on the site for /proof): address + P2PKH script from a pubkey.
+  var bsvP = null;
+  function loadBsv() {
+    if (window.bsv && window.bsv.PublicKey) return Promise.resolve(window.bsv);
+    if (bsvP) return bsvP;
+    bsvP = new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = '/proof/vendor/bsv.min.js'; s.async = true;
+      s.onload = function () { window.bsv && window.bsv.PublicKey ? res(window.bsv) : rej(new Error('wallet library failed to load')); };
+      s.onerror = function () { bsvP = null; rej(new Error('wallet library failed to load')); };
+      document.head.appendChild(s);
+    });
+    return bsvP;
+  }
+  function p2pkhHex(bsv, pubHex) {
+    var addr = bsv.PublicKey.fromString(pubHex).toAddress();
+    return bsv.Script.buildPublicKeyHashOut(addr).toHex();
+  }
+
+  // The wallet in this browser must be the logged-in account's wallet.
+  function checkOwnWallet(cwi, a) {
+    if (!isKey(a && a.identity_pubkey)) return Promise.reject(new Error('Link your wallet on your player card first. Tips go wallet to wallet.'));
+    return Promise.resolve(cwi.getPublicKey({ identityKey: true })).then(function (r) {
+      var me = r && r.publicKey;
+      if (!isKey(me)) throw new Error('The wallet did not share its identity key.');
+      if (me.toLowerCase() !== a.identity_pubkey.toLowerCase())
+        throw new Error('The wallet open here isn\'t ' + (a.handle || 'your account') + '\'s wallet. Switch wallets or sign in again.');
+      if (!isKey(a.login_pubkey)) return me;
+      return Promise.resolve(cwi.getPublicKey(LOGIN)).then(function (l) {
+        if (!l || !l.publicKey || l.publicKey.toLowerCase() !== a.login_pubkey.toLowerCase())
+          throw new Error('The wallet open here doesn\'t match this login. Sign in again.');
+        return me;
+      });
+    });
+  }
+
+  /* ---------------- CSS ---------------- */
+  function css() {
+    if (document.getElementById('dsda-tips-css')) return;
+    var c = '' +
+      '.dtp-ov{position:fixed;inset:0;z-index:2147482500;background:rgba(3,6,12,.72);display:flex;align-items:flex-end;justify-content:center;padding:12px;box-sizing:border-box}' +
+      '@media(min-width:600px){.dtp-ov{align-items:center}}' +
+      '.dtp{width:min(100%,400px);box-sizing:border-box;background:#0b111c;border:1px solid rgba(255,213,74,.45);border-radius:18px;padding:18px 16px 14px;color:#eaf2ff;' +
+      'font:500 14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.6)}' +
+      '.dtp h3{margin:0 0 2px;font-size:18px;font-weight:800;color:#ffd54a;letter-spacing:.02em}' +
+      '.dtp .sub{margin:0 0 14px;color:#9fb0c6;font-size:12.5px}' +
+      '.dtp .amts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}' +
+      '.dtp .amt{padding:11px 4px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#eaf2ff;font:800 15px/1 system-ui,sans-serif;cursor:pointer}' +
+      '.dtp .amt small{display:block;font-size:9.5px;font-weight:700;letter-spacing:.08em;color:#9fb0c6;margin-top:4px}' +
+      '.dtp .amt.on{border-color:#ffd54a;background:rgba(255,213,74,.14);color:#ffd54a}' +
+      '.dtp .cust{display:flex;align-items:center;gap:8px;margin:6px 0 4px}' +
+      '.dtp .cust input{flex:1;min-width:0;padding:10px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:#060a12;color:#fff;font:700 15px system-ui,sans-serif}' +
+      '.dtp .cust span{color:#9fb0c6;font-size:12px;font-weight:700}' +
+      '.dtp .q{margin:12px 0 4px;padding:11px 12px;border-radius:12px;background:rgba(255,213,74,.08);border:1px dashed rgba(255,213,74,.4);text-align:center;font-weight:800;color:#fff}' +
+      '.dtp .q b{color:#ffd54a}' +
+      '.dtp .fine{margin:6px 0 0;color:#7f8ea3;font-size:11.5px;text-align:center}' +
+      '.dtp .row{display:flex;gap:8px;margin-top:12px}' +
+      '.dtp .btn{flex:1;padding:12px;border-radius:12px;border:0;font:800 14px system-ui,sans-serif;letter-spacing:.04em;cursor:pointer}' +
+      '.dtp .go{background:linear-gradient(135deg,#ffd54a,#ff9f2e);color:#1a1100}.dtp .go:disabled{opacity:.45;cursor:default}' +
+      '.dtp .no{background:rgba(255,255,255,.07);color:#cfd8e6}' +
+      '.dtp .st{margin-top:10px;font-size:13px;text-align:center;min-height:1.2em;word-break:break-word}' +
+      '.dtp .st.bad{color:#ff8a8a}.dtp .st.ok{color:#6cffb2}' +
+      'html[data-theme="light"] .dtp{background:#fff;color:#14202e;border-color:#e0b100}' +
+      'html[data-theme="light"] .dtp .amt{background:#f6f7fa;color:#14202e;border-color:rgba(0,0,0,.12)}' +
+      'html[data-theme="light"] .dtp .cust input{background:#f6f7fa;color:#14202e;border-color:rgba(0,0,0,.15)}' +
+      'html[data-theme="light"] .dtp .q{color:#14202e}html[data-theme="light"] .dtp .no{background:#eef0f4;color:#14202e}' +
+      /* card sections */
+      '.dtp-sats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}' +
+      '.dtp-sat{padding:10px 8px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);text-align:center;min-width:0}' +
+      '.dtp-sat .v{font-weight:800;font-size:clamp(14px,4.2vw,17px);color:#ffd54a;white-space:nowrap}' +
+      '.dtp-sat .v small{display:block;font-size:9.5px;color:#9fb0c6;font-weight:700;letter-spacing:.08em;margin-top:1px}' +
+      '.dtp-sat .k{font-size:9.5px;font-weight:800;letter-spacing:.1em;color:#9fb0c6;margin-top:3px}' +
+      '.dtp-sat .n{font-size:10.5px;color:#7f8ea3;margin-top:1px}' +
+      '.dtp-wins{margin-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px}' +
+      '.dtp-wins a{color:#9fd8ff;text-decoration:none}.dtp-wins a:hover{text-decoration:underline}' +
+      'html[data-theme="light"] .dtp-sat{background:#f6f7fa;border-color:rgba(0,0,0,.08)}html[data-theme="light"] .dtp-sat .v{color:#b07d00}' +
+      '.dtp-pend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:rgba(108,255,178,.07);border:1px solid rgba(108,255,178,.35);margin-top:8px}' +
+      '.dtp-pend .t{flex:1;min-width:150px;font-weight:700}.dtp-pend .t b{color:#6cffb2}' +
+      '.dtp-pend button{padding:8px 12px;border-radius:10px;border:0;background:#6cffb2;color:#05210f;font:800 12.5px system-ui,sans-serif;cursor:pointer}' +
+      '.dtp-pend button:disabled{opacity:.5;cursor:default}.dtp-pend .m{width:100%;font-size:12px}.dtp-pend .m.bad{color:#ff8a8a}.dtp-pend .m.ok{color:#6cffb2}' +
+      '.dtp-pub{display:flex;flex-direction:column;gap:5px;font-size:13px}.dtp-pub div b{color:#ffd54a}.dtp-pub small{color:#7f8ea3}';
+    var st = document.createElement('style'); st.id = 'dsda-tips-css'; st.textContent = c;
+    (document.head || document.documentElement).appendChild(st);
+  }
+
+  /* ---------------- unsent queue (paid on-chain, not yet recorded) ---------------- */
+  function loadUnsent() { try { return JSON.parse(localStorage.getItem(UNSENT_KEY) || '[]') || []; } catch (e) { return []; } }
+  function saveUnsent(a) { try { a.length ? localStorage.setItem(UNSENT_KEY, JSON.stringify(a)) : localStorage.removeItem(UNSENT_KEY); } catch (e) {} }
+  function queueUnsent(rec) { var a = loadUnsent().filter(function (x) { return x.tip_id !== rec.tip_id; }); a.push(rec); saveUnsent(a); }
+  function postSent(rec) {
+    return api('/api/tips/' + encodeURIComponent(rec.tip_id) + '/sent', 'POST',
+      { txid: rec.txid, beef: rec.beef, output_index: rec.output_index, sender_identity_key: rec.sender_identity_key });
+  }
+  // Retry with backoff; a 4xx other than 408/409/429 is final (the Worker refused it).
+  function sendWithRetry(rec, tries) {
+    tries = tries || [0, 2000, 6000];
+    var i = 0;
+    return new Promise(function (res) {
+      (function attempt() {
+        postSent(rec).then(function (r) {
+          if (r.ok) return res(r);
+          var final = r.status >= 400 && r.status < 500 && [408, 409, 429].indexOf(r.status) < 0;
+          if (final || ++i >= tries.length) return res(r);
+          setTimeout(attempt, tries[i]);
+        });
+      })();
+    });
+  }
+  function flushUnsent() {
+    var a = loadUnsent(); if (!a.length || !tok()) return Promise.resolve(0);
+    return Promise.all(a.map(function (rec) {
+      return postSent(rec).then(function (r) {
+        // These tips are already PAID on-chain: drop the record only once the
+        // Worker has it (its /sent is idempotent), or after 7 days. A refusal is
+        // kept and retried on the next page load (one request each), never dropped.
+        var gone = r.ok || (Date.now() - (rec.at || 0) > 7 * 864e5);
+        return gone ? null : rec;
+      });
+    })).then(function (left) { left = left.filter(Boolean); saveUnsent(left); return a.length - left.length; });
+  }
+
+  /* ---------------- the tip sheet ---------------- */
+  // opts: {to_player_id, to_handle, challenge_id?, label?}
+  function open(opts) {
+    opts = opts || {};
+    css();
+    var a = acc();
+    var ov = document.createElement('div'); ov.className = 'dtp-ov';
+    var who = esc(opts.to_handle || 'this player');
+    ov.innerHTML =
+      '<div class="dtp" role="dialog" aria-modal="true" aria-label="Tip ' + who + '">' +
+        '<h3>' + (opts.label || '💸 TIP') + ' ' + who + '</h3>' +
+        '<p class="sub">Sats go straight from your wallet to theirs. DSDA never holds them.</p>' +
+        '<div class="amts">' + PRESETS.map(function (n, i) {
+          return '<button type="button" class="amt' + (i === 1 ? ' on' : '') + '" data-n="' + n + '">' + fmt(n) + '<small>SATS</small></button>';
+        }).join('') + '</div>' +
+        '<div class="cust"><input type="number" inputmode="numeric" min="1" max="' + CAP + '" step="1" placeholder="Custom amount"><span>max ' + fmt(CAP) + '</span></div>' +
+        '<div class="q"></div>' +
+        '<p class="fine">Paid from the wallet open in this browser. Tips can\'t be undone.</p>' +
+        '<div class="row"><button type="button" class="btn no">CANCEL</button><button type="button" class="btn go">SEND TIP</button></div>' +
+        '<div class="st" aria-live="polite"></div>' +
+      '</div>';
+    document.body.appendChild(ov);
+    var $ = function (s) { return ov.querySelector(s); };
+    var sats = PRESETS[1], busy = false, done = false;
+    function setStatus(t, cls) { var s = $('.st'); s.textContent = t || ''; s.className = 'st' + (cls ? ' ' + cls : ''); }
+    function refresh() {
+      var ok = sats >= 1 && sats <= CAP && Math.floor(sats) === sats;
+      $('.q').innerHTML = ok ? 'Tip <b>' + fmt(sats) + ' sats</b> to ' + who + '?' : 'Pick an amount (1 – ' + fmt(CAP) + ' sats)';
+      $('.go').disabled = !ok || busy || done;
+    }
+    function close() { if (busy) return; ov.remove(); }
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    $('.no').onclick = close;
+    Array.prototype.forEach.call(ov.querySelectorAll('.amt'), function (b) {
+      b.onclick = function () {
+        if (busy || done) return;
+        Array.prototype.forEach.call(ov.querySelectorAll('.amt'), function (x) { x.classList.toggle('on', x === b); });
+        $('.cust input').value = ''; sats = +b.getAttribute('data-n'); refresh();
+      };
+    });
+    $('.cust input').oninput = function () {
+      if (busy || done) return;
+      Array.prototype.forEach.call(ov.querySelectorAll('.amt'), function (x) { x.classList.remove('on'); });
+      sats = Math.floor(Number(this.value)); refresh();
+    };
+    refresh();
+
+    if (!tok() || !a) { setStatus('Log in to send tips.', 'bad'); $('.go').disabled = true; return; }
+    if (opts.to_player_id && a.id && String(opts.to_player_id) === String(a.id)) { setStatus('You can\'t tip yourself.', 'bad'); $('.go').disabled = true; return; }
+
+    $('.go').onclick = function () {
+      if (busy || done) return;
+      busy = true; refresh(); $('.no').disabled = true;
+      var amount = sats, cwi, me, intent, rec;
+      setStatus('Looking for your wallet…');
+      waitWallet().then(function (w) {
+        if (!w) throw new Error('No wallet found. Open this page in Fundy (or any BRC-100 wallet) and unlock it first.');
+        cwi = w;
+        if (typeof cwi.createAction !== 'function') throw new Error('This wallet can\'t send payments (no createAction).');
+        return checkOwnWallet(cwi, a);
+      }).then(function (k) {
+        me = k;
+        setStatus('Setting up the tip…');
+        return api('/api/tips/intent', 'POST', { to_player_id: opts.to_player_id, sats: amount, challenge_id: opts.challenge_id || undefined });
+      }).then(function (r) {
+        if (!r.ok) throw new Error(r.j.error || ('The tip couldn\'t be set up (HTTP ' + r.status + ').'));
+        intent = r.j;
+        if (!intent.tip_id || !isKey(intent.recipient_identity_pubkey) || !intent.derivation_prefix || !intent.derivation_suffix)
+          throw new Error('The server sent an incomplete tip. Nothing was paid.');
+        if (intent.recipient_identity_pubkey.toLowerCase() === me.toLowerCase()) throw new Error('That\'s your own wallet. Nothing was paid.');
+        return Promise.all([loadBsv(), cwi.getPublicKey({ protocolID: PROTO, keyID: intent.derivation_prefix + ' ' + intent.derivation_suffix,
+                                                           counterparty: intent.recipient_identity_pubkey })]);
+      }).then(function (x) {
+        var pub = x[1] && x[1].publicKey;
+        if (!isKey(pub)) throw new Error('The wallet couldn\'t derive the tip address. Nothing was paid.');
+        setStatus('Approve the payment in your wallet…');
+        return cwi.createAction({
+          description: 'DSDA tip to ' + String(opts.to_handle || '').slice(0, 24),
+          outputs: [{ lockingScript: p2pkhHex(x[0], pub), satoshis: amount, outputDescription: 'DSDA tip',
+                      customInstructions: JSON.stringify({ derivationPrefix: intent.derivation_prefix, derivationSuffix: intent.derivation_suffix,
+                                                           payee: intent.recipient_identity_pubkey }) }],
+          labels: ['dsda-tip'],
+          options: { randomizeOutputs: false }
+        });
+      }).then(function (res) {
+        if (!res || !res.txid) throw new Error('The wallet didn\'t send the payment.');
+        // From here the sats have LEFT the wallet: never report "nothing was paid".
+        if (!res.tx) {
+          done = true;
+          setStatus('Paid (tx ' + res.txid.slice(0, 10) + '…), but the wallet didn\'t hand back the transaction, so ' + (opts.to_handle || 'they') + ' can\'t collect it yet. Screenshot this and tell Bender.', 'bad');
+          return;
+        }
+        rec = { tip_id: intent.tip_id, txid: res.txid, beef: toHex(res.tx), output_index: 0, sender_identity_key: me,
+                sats: amount, to_handle: opts.to_handle || '', at: Date.now() };
+        queueUnsent(rec);                                  // safe until the Worker confirms
+        setStatus('Paid. Recording the tip…');
+        return sendWithRetry(rec).then(function (r) {
+          done = true;
+          if (r.ok) {
+            saveUnsent(loadUnsent().filter(function (z) { return z.tip_id !== rec.tip_id; }));
+            setStatus('✓ Tipped ' + fmt(amount) + ' sats to ' + (opts.to_handle || 'them') + '. They collect it from their player card.', 'ok');
+            window.dispatchEvent(new CustomEvent('DSDA:tip-sent', { detail: { tip_id: rec.tip_id, sats: amount, to: opts.to_handle } }));
+          } else {
+            setStatus('Paid on-chain (tx ' + rec.txid.slice(0, 10) + '…). The record didn\'t save yet (' + (r.j.error || 'HTTP ' + r.status) +
+                      '). It retries automatically next time you open the arcade.', 'bad');
+          }
+        });
+      }).catch(function (e) {
+        setStatus(errText(e), 'bad');
+      }).then(function () {
+        busy = false; $('.no').disabled = false; $('.no').textContent = done ? 'CLOSE' : 'CANCEL'; refresh();
+      });
+    };
+  }
+
+  /* ---------------- recipient: tips to collect ---------------- */
+  // el: container on the OWNER's card. Renders one row per sent-but-uncollected tip.
+  function renderPending(el) {
+    if (!el || !tok()) return Promise.resolve(0);
+    css();
+    return api('/api/tips/pending').then(function (r) {
+      el.innerHTML = '';
+      var list = (r.ok && (r.j.tips || r.j.pending)) || [];
+      if (!list.length) { el.style.display = 'none'; return 0; }
+      el.style.display = '';
+      var total = list.reduce(function (s, t) { return s + (+t.sats || 0); }, 0);
+      var h = document.createElement('div'); h.className = 'k';
+      h.innerHTML = '<span>💸 TIPS TO COLLECT</span><span>' + fmt(total) + ' sats · ' + list.length + '</span>';
+      el.appendChild(h);
+      list.forEach(function (t) { el.appendChild(pendingRow(t)); });
+      return list.length;
+    });
+  }
+  function pendingRow(t) {
+    var row = document.createElement('div'); row.className = 'dtp-pend';
+    row.innerHTML = '<div class="t">💸 <b>' + esc(t.from_handle || 'someone') + '</b> tipped you ' + fmt(t.sats) + ' sats</div>' +
+      '<button type="button">COLLECT</button><div class="m"></div>';
+    var btn = row.querySelector('button'), m = row.querySelector('.m');
+    function say(s, cls) { m.textContent = s || ''; m.className = 'm' + (cls ? ' ' + cls : ''); }
+    btn.onclick = function () {
+      var a = acc(), cwi;
+      btn.disabled = true; btn.textContent = 'Checking wallet…'; say('');
+      waitWallet().then(function (w) {
+        if (!w) throw new Error('No wallet found. Open this page in Fundy and unlock it first.');
+        cwi = w;
+        if (typeof cwi.internalizeAction !== 'function') throw new Error('This wallet can\'t collect payments (no internalizeAction).');
+        return checkOwnWallet(cwi, a);
+      }).then(function () {
+        if (!t.beef || typeof t.output_index !== 'number' || !isKey(t.sender_identity_key))
+          throw new Error('This tip is missing payment data. Ask Bender to check tip ' + String(t.tip_id || '').slice(0, 8) + '.');
+        btn.textContent = 'Approve in wallet…';
+        return cwi.internalizeAction({
+          tx: fromHex(String(t.beef).trim()),
+          outputs: [{ outputIndex: t.output_index, protocol: 'wallet payment',
+                      paymentRemittance: { derivationPrefix: t.derivation_prefix, derivationSuffix: t.derivation_suffix, senderIdentityKey: t.sender_identity_key } }],
+          description: 'DSDA tip from ' + String(t.from_handle || '').slice(0, 24),
+          labels: ['dsda-tip']
+        });
+      }).then(function (res) {
+        if (!res || res.accepted === false) throw new Error('The wallet didn\'t accept the payment.');
+        btn.textContent = '✓ COLLECTED'; say('In your wallet now. Saving…', 'ok');
+        return api('/api/tips/' + encodeURIComponent(t.tip_id) + '/collected', 'POST', { txid: t.txid || undefined }).then(function (r) {
+          say(r.ok ? '✓ ' + fmt(t.sats) + ' sats collected.' : '✓ In your wallet. (The arcade will catch up: ' + (r.j.error || 'HTTP ' + r.status) + ')', 'ok');
+          window.dispatchEvent(new CustomEvent('DSDA:tip-collected', { detail: { tip_id: t.tip_id, sats: t.sats } }));
+        });
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = 'COLLECT';
+        say('Collect failed: ' + errText(e) + ' (' + new Date().toLocaleTimeString() + ')', 'bad');
+      });
+    };
+    return row;
+  }
+
+  /* ---------------- public: sats won / tips (any card) ---------------- */
+  function renderSats(el, playerId) {
+    if (!el || !playerId) return Promise.resolve(null);
+    css();
+    return api('/api/player/' + encodeURIComponent(playerId) + '/sats', 'GET', null, false).then(function (r) {
+      if (!r.ok) { el.style.display = 'none'; return null; }
+      var j = r.j || {}, won = j.won || {}, tips = j.tips || {};
+      var any = (+won.sats || 0) + (+tips.received_sats || 0) + (+tips.sent_sats || 0);
+      if (!any) { el.style.display = 'none'; return j; }
+      el.style.display = '';
+      function cell(icon, k, v, n) {
+        return '<div class="dtp-sat"><div class="v">' + fmt(v) + '<small>SATS</small></div><div class="k">' + icon + ' ' + k + '</div><div class="n">' + n + '</div></div>';
+      }
+      var wc = +won.count || 0, rc = +tips.received_count || 0, sc = +tips.sent_count || 0;
+      var html = '<div class="k"><span>SATS ON-CHAIN</span><span>bragging rights</span></div><div class="dtp-sats">' +
+        cell('🏆', 'SATS WON', won.sats, wc + (wc === 1 ? ' bounty' : ' bounties')) +
+        cell('💸', 'TIPS RECEIVED', tips.received_sats, rc + (rc === 1 ? ' tip' : ' tips')) +
+        cell('🤝', 'TIPPED OTHERS', tips.sent_sats, sc + (sc === 1 ? ' tip' : ' tips')) + '</div>';
+      var items = (won.items || []).filter(function (w) { return w && /^[0-9a-f]{64}$/i.test(w.payout_txid || ''); });
+      if (items.length) {
+        html += '<div class="dtp-wins">' + items.slice(0, 6).map(function (w) {
+          var d = w.paid_at ? new Date(+w.paid_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+          return '<div>🏆 ' + esc(w.game || 'Bounty') + ' · ' + fmt(w.sats) + ' sats' + (d ? ' · ' + esc(d) : '') +
+            ' · <a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">payout tx ↗</a></div>';
+        }).join('') + '</div>';
+      }
+      el.innerHTML = html;
+      return j;
+    });
+  }
+
+  // Public collected tips (e.g. GG tips on a settled challenge).
+  function renderPublic(el, q) {
+    if (!el) return Promise.resolve([]);
+    css();
+    q = q || {};
+    var qs = q.challenge_id ? '?challenge_id=' + encodeURIComponent(q.challenge_id) : '';
+    return api('/api/tips/public' + qs, 'GET', null, false).then(function (r) {
+      var list = ((r.ok && r.j.tips) || []).filter(function (t) { return !q.challenge_id || t.challenge_id === q.challenge_id; });
+      if (!list.length) { el.style.display = 'none'; return list; }
+      el.style.display = '';
+      el.innerHTML = '<div class="dtp-pub">' + list.slice(0, 12).map(function (t) {
+        return '<div>💸 <b>' + esc(t.from_handle) + '</b> tipped <b>' + esc(t.to_handle) + '</b> ' + fmt(t.sats) + ' sats' +
+          (q.challenge_id ? ' · GG' : '') + '</div>';
+      }).join('') + '</div>';
+      return list;
+    });
+  }
+
+  window.DSDA.tips = { __tips: true, open: open, renderPending: renderPending, renderSats: renderSats,
+                       renderPublic: renderPublic, flushUnsent: flushUnsent, CAP: CAP };
+
+  // A tip that was paid but not recorded last time: deliver it now.
+  if (tok() && loadUnsent().length) setTimeout(flushUnsent, 1200);
+})();

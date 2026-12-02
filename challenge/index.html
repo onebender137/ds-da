@@ -194,6 +194,12 @@
     .actions{ display:flex; gap:10px; flex-wrap:wrap; margin-top:18px; }
     .actions:empty{ display:none; }
     .note{ width:100%; text-align:center; color:var(--dim); font-size:13px; }
+    .gg-tips{ width:100%; margin-top:4px; padding:12px; border-radius:13px; border:1px dashed rgba(232,198,90,.45); background:rgba(232,198,90,.05); box-sizing:border-box; }
+    .gg-tips .k{ font-family:ui-monospace,monospace; font-size:10px; letter-spacing:.16em; color:var(--gold); margin-bottom:8px; text-align:center; }
+    .gg-row{ display:flex; gap:8px; flex-wrap:wrap; }
+    .btn.gg{ min-width:120px; padding:11px 12px; font-size:13px; border-color:var(--gold); color:var(--gold); background:linear-gradient(180deg,rgba(232,198,90,.16),rgba(232,198,90,.04)); }
+    .gg-public{ width:100%; margin-top:8px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); box-sizing:border-box; }
+    html[data-theme="light"] .btn.gg{ color:#7a5c14; border-color:#c9a227; }
     .btn{ flex:1; min-width:150px; text-align:center; padding:14px 16px; border-radius:11px; font-family:ui-monospace,monospace; font-weight:700; font-size:14px; letter-spacing:.08em; cursor:pointer; text-decoration:none; border:1px solid var(--green); background:linear-gradient(180deg,rgba(108,255,178,.16),rgba(108,255,178,.05)); color:var(--green); }
     .btn.gold{ border-color:var(--gold); color:#1d1200; background:linear-gradient(180deg,#ffe28a,var(--gold)); box-shadow:0 6px 24px rgba(232,198,90,.3); }
     .btn.big{ font-size:16px; padding:17px; }
@@ -288,6 +294,7 @@
   </script>
   <script src="/challenge/challenge.js?v=7"></script>
   <script src="/games/arcade-notify.js?v=4" defer></script>
+  <script src="/games/arcade-tips.js?v=1"></script>
   <script>
   (function () {
     'use strict';
@@ -593,6 +600,16 @@
       html += '<div class="actions" id="actions">';
       if (over) {
         html += '<div class="note">This challenge is ' + esc(CH.status(st).toLowerCase()) + '.</div>';
+        // 💸 GG: on a settled challenge, members can tip the other players.
+        if (settled && isMember && window.DSDA && window.DSDA.tips) {
+          var others = ps.filter(function (p) { return p.handle !== myHandle && p.pid && p.status === 'accepted'; });
+          if (others.length) {
+            html += '<div class="gg-tips"><div class="k">SAY GG WITH SATS</div><div class="gg-row">' + others.map(function (p) {
+              return '<button type="button" class="btn gg" data-pid="' + esc(p.pid) + '" data-h="' + esc(p.handle) + '">💸 GG ' + esc(p.handle) + '</button>';
+            }).join('') + '</div></div>';
+          }
+        }
+        if (settled) html += '<div class="gg-public" id="gg-public" style="display:none"></div>';
         html += '<a class="btn gold" href="/challenge/new.html' + (ps.length === 2 && isMember ? '?invite=' + encodeURIComponent((ps[0].handle === myHandle ? ps[1] : ps[0]).handle) : '') + '">⚔ ' + (ps.length === 2 && isMember ? 'REMATCH' : 'NEW CHALLENGE') + '</a>';
       } else if (!isMember) {
         if (myHandle) html += '<button class="btn gold big" id="b-join">⚔ JOIN THE FIGHT</button>';
@@ -655,6 +672,14 @@
       };
       var sh = document.getElementById('b-share');
       if (sh) sh.onclick = function () { navigator.share({ title: d.title || 'DSDA challenge', text: 'Think you can beat me? ⚔', url: inp.value }).catch(function () {}); };
+      // 💸 GG tips (settled challenges, members only) + the public GG lines
+      Array.prototype.forEach.call(stage.querySelectorAll('.btn.gg'), function (b) {
+        b.onclick = function () {
+          window.DSDA.tips.open({ to_player_id: b.getAttribute('data-pid'), to_handle: b.getAttribute('data-h'), challenge_id: d.id, label: '💸 GG' });
+        };
+      });
+      var ggp = document.getElementById('gg-public');
+      if (ggp && window.DSDA && window.DSDA.tips) window.DSDA.tips.renderPublic(ggp, { challenge_id: d.id }).catch(function () {});
     }
     // the bounty pot: live → shimmering prize; settled → who won it, and the payout tx once it's on chain.
     // Worker fields used if present: bounty.status, prize_sats, payout_txid (alias paid_txid/txid), paid_at, collected_at, winner_handle.
