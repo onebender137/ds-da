@@ -29,12 +29,12 @@
   // ---- seen store (per account, per device) ----
   function key(a) { return 'dsda-notify:' + (a.id || a.handle || 'me'); }
   function load(a) {
-    try { var s = JSON.parse(localStorage.getItem(key(a)) || 'null'); if (s && s.v === 1) return s; } catch (e) {}
-    return { v: 1, inv: {}, res: {}, init: 0 };
+    try { var s = JSON.parse(localStorage.getItem(key(a)) || 'null'); if (s && s.v === 1) { s.open = s.open || {}; return s; } } catch (e) {}
+    return { v: 1, inv: {}, res: {}, open: {}, init: 0 };
   }
   function save(a, s) {
     var cut = Date.now() - KEEP_DAYS * 864e5;
-    ['inv', 'res'].forEach(function (k) { for (var id in s[k]) if (s[k][id] < cut) delete s[k][id]; });
+    ['inv', 'res', 'open'].forEach(function (k) { for (var id in (s[k] || {})) if (s[k][id] < cut) delete s[k][id]; });
     try { localStorage.setItem(key(a), JSON.stringify(s)); } catch (e) {}
   }
 
@@ -78,6 +78,7 @@
       'background:linear-gradient(120deg,rgba(53,230,255,.14),rgba(10,15,24,.96) 45%,rgba(255,61,154,.12));border:1px solid rgba(232,198,90,.45);' +
       'box-shadow:0 12px 34px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.4);animation:dnIn .45s cubic-bezier(.2,.9,.2,1) both;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}' +
     '.dn.res{border-color:rgba(108,255,178,.45)}' +
+    '.dn.open .ic{border-color:#35e6ff;box-shadow:0 0 12px rgba(53,230,255,.5)}.dn.open{border-color:rgba(53,230,255,.45)}' +
     '.dn.out{animation:dnOut .3s ease-in both}' +
     '@keyframes dnIn{from{opacity:0;transform:translateY(-14px) scale(.97)}}@keyframes dnOut{to{opacity:0;transform:translateX(30px)}}' +
     '.dn .ic{flex:none;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;border:2px solid #ff3d9a;box-shadow:0 0 12px rgba(255,61,154,.45);background:rgba(0,0,0,.35)}' +
@@ -118,7 +119,7 @@
     if (shown[n.id]) return; shown[n.id] = 1;
     var w = ui();
     var a = document.createElement('a');
-    a.className = 'dn' + (n.kind === 'res' ? ' res' : '');
+    a.className = 'dn' + (n.kind === 'res' ? ' res' : n.kind === 'open' ? ' open' : '');
     a.href = '/challenge/?c=' + encodeURIComponent(n.cid);
     a.innerHTML = '<span class="ic">' + n.icon + '</span><span class="tx"><span class="k">' + n.k + '</span>' +
       '<div class="m">' + n.m + '</div><div class="s">' + n.s + '</div></span><span class="go">' + n.go + '</span>' +
@@ -160,6 +161,14 @@
         m: '<b>' + esc(c.creator || 'Someone') + '</b> challenged you',
         s: esc([gtxt, tries, left(c)].filter(Boolean).join(' · ')) };
     }
+    if (kind === 'open') {
+      var bits = [gtxt];
+      if (c.attempts) bits.push(c.attempts + (c.attempts > 1 ? ' tries' : ' try'));
+      if (c.players_n) bits.push(c.players_n + ' in');
+      if (left(c)) bits.push(left(c));
+      return { kind: 'open', icon: c.bounty ? '🏆' : '🔓', k: c.bounty ? 'OPEN BOUNTY' : 'OPEN CHALLENGE', go: 'JOIN',
+        m: '<b>' + esc(c.creator || 'Someone') + '</b> opened a challenge', s: esc(bits.join(' · ')) };
+    }
     var won = c.rank === 1, other = same(c.creator, me) ? (c.opponent || '') : (c.creator || '');
     return { kind: 'res', icon: won ? '🏆' : '⚔️', k: 'RESULTS ARE IN', go: 'SEE',
       m: won ? (other ? 'You beat <b>' + esc(other) + '</b>' : '<b>You won!</b>')
@@ -177,11 +186,16 @@
     whoAmI(t).then(function (w) {
       if (!w) throw new Error('no identity');                 // can't confirm who we are: stay quiet
       a = w;
-      return fetch(API + '/api/challenge/mine', { headers: { 'dsda-token': t }, cache: 'no-store' });
+      return Promise.all([
+        fetch(API + '/api/challenge/mine', { headers: { 'dsda-token': t }, cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }),
+        // public list of live open-link challenges; absent (404) until the Worker serves it
+        fetch(API + '/api/challenge/open', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      ]);
     })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
+      .then(function (rs) {
         busy = false;
+        var j = rs[0], openList = (rs[1] && rs[1].challenges) || [];
+        if (!j) return;
         var list = (j && j.challenges) || [];
         var me = a.handle, s = load(a), now = Date.now();
         var firstRun = !s.init;
@@ -196,12 +210,22 @@
             if (firstRun) s.res[c.id] = now; else news.push({ c: c, kind: 'res' });
           }
         });
+        // open challenges I'm not in and didn't make: once each. First run on a device: only the last 12h.
+        var inIt = {}; list.forEach(function (c) { if (c && c.id) inIt[c.id] = 1; });
+        openList.forEach(function (c) {
+          if (!c || !c.id || inIt[c.id] || same(c.creator, me) || s.open[c.id]) return;
+          if (c.closes_at && c.closes_at <= now) return;
+          if (c.status && c.status !== 'open' && c.status !== 'live') return;
+          if (MODE === 'account' || c.id === here) { s.open[c.id] = now; return; }
+          if (firstRun && Number(c.created_at || 0) < now - 12 * 36e5) { s.open[c.id] = now; return; }
+          news.push({ c: c, kind: 'open' });
+        });
         if (firstRun) s.init = now;
         save(a, s);
         if (MODE === 'account') { dot(0); return; }
         dot(news.length);
         if (MODE !== 'hall' && MODE !== 'challenge') return;
-        news.sort(function (x, y) { return (x.kind === 'inv' ? 0 : 1) - (y.kind === 'inv' ? 0 : 1) || (Number(y.c.created_at || 0) - Number(x.c.created_at || 0)); });
+        news.sort(function (x, y) { var r = { inv: 0, open: 1, res: 2 }; return (r[x.kind] - r[y.kind]) || (Number(y.c.created_at || 0) - Number(x.c.created_at || 0)); });
         var max = (window.matchMedia && matchMedia('(max-width: 640px)').matches) ? 1 : 3;   // one toast on a phone, the rest behind +N
         news.slice(0, max).forEach(function (n) {
           var d = describe(n.c, me, n.kind); d.id = n.kind + ':' + n.c.id; d.cid = n.c.id;
