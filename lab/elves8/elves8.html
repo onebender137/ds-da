@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>MACHINE ELVES 8 · DSDA</title>
+<style>
+  html,body{margin:0;height:100%;background:#05060f;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  body{display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(120% 70% at 50% 110%,#16304a 0%,#05060f 60%)}
+  /* the cabinet: marquee, bezel + CRT, control panel. Width follows the viewport, height stays in view. */
+  .cab{--w:min(96vw,560px,calc((100vh - 16px) / 1.22));width:var(--w);position:relative;
+    background:linear-gradient(90deg,#1b2457,#2e3f86 12%,#25336f 50%,#2e3f86 88%,#1b2457);
+    border-radius:calc(var(--w)*.04) calc(var(--w)*.04) calc(var(--w)*.02) calc(var(--w)*.02);
+    padding:calc(var(--w)*.035);box-shadow:0 0 0 3px #0d1230,0 0 70px var(--glow,rgba(180,140,255,.34)),0 30px 60px rgba(0,0,0,.6);transition:box-shadow .8s}
+  .cab::before,.cab::after{content:'';position:absolute;top:18%;bottom:6%;width:calc(var(--w)*.018);background:repeating-linear-gradient(#ff77a8 0 8px,#6cffb2 8px 16px,#b48cff 16px 24px,#29adff 24px 32px);opacity:.75}
+  .cab::before{left:calc(var(--w)*.006)} .cab::after{right:calc(var(--w)*.006)}
+  .marq{display:block;width:100%;aspect-ratio:176/22;cursor:pointer;border-radius:calc(var(--w)*.02);background:#0a0b1f;
+    box-shadow:inset 0 0 0 2px #6cffb2,0 0 18px rgba(108,255,178,.45);image-rendering:pixelated;image-rendering:crisp-edges}
+  .bezel{margin-top:calc(var(--w)*.03);padding:calc(var(--w)*.04);border-radius:calc(var(--w)*.03);
+    background:linear-gradient(#10132a,#080a18);box-shadow:inset 0 0 0 2px #232a55,inset 0 6px 14px rgba(0,0,0,.7)}
+  .crt{position:relative;border-radius:calc(var(--w)*.035)/calc(var(--w)*.045);overflow:hidden;background:#000;
+    box-shadow:0 0 0 3px #000,0 0 26px var(--glow,rgba(108,255,178,.25));transition:box-shadow .8s}
+  .crt canvas{display:block;width:100%;height:auto;aspect-ratio:3/2;image-rendering:pixelated;image-rendering:crisp-edges;cursor:crosshair}
+  .crt::after{content:'';position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px),
+               radial-gradient(130% 120% at 50% 50%,rgba(0,0,0,0) 62%,rgba(0,0,0,.55) 100%);
+    mix-blend-mode:multiply}
+  .crt::before{content:'';position:absolute;inset:0;pointer-events:none;z-index:2;
+    background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,0) 35%);animation:flick 4s steps(1) infinite}
+  @keyframes flick{0%,96%{opacity:1}97%{opacity:.6}98%{opacity:1}}
+  .panel{margin-top:calc(var(--w)*.03);height:calc(var(--w)*.2);border-radius:calc(var(--w)*.02);position:relative;
+    background:linear-gradient(#1f2a5a,#121838);box-shadow:inset 0 2px 0 rgba(255,255,255,.08),0 6px 0 #0a0d22;
+    display:flex;align-items:center;justify-content:space-around;padding:0 6%}
+  .stick{position:relative;width:calc(var(--w)*.13);height:calc(var(--w)*.13);cursor:pointer;touch-action:none}
+  .stick i{position:absolute;left:50%;bottom:20%;width:14%;height:55%;transform:translateX(-50%);background:linear-gradient(90deg,#999,#eee,#888);border-radius:3px}
+  .stick b{position:absolute;left:50%;top:0;width:52%;height:52%;transform:translateX(-50%);border-radius:50%;background:radial-gradient(circle at 35% 30%,#d8c4ff,#8a5cff 55%,#3b1d7a);box-shadow:0 3px 6px rgba(0,0,0,.5)}
+  .stick s{position:absolute;left:10%;right:10%;bottom:6%;height:26%;border-radius:50%;background:#070914;box-shadow:inset 0 2px 4px #000}
+  .btns{display:flex;gap:calc(var(--w)*.04);align-items:center}
+  .btn{appearance:none;border:0;cursor:pointer;border-radius:50%;width:calc(var(--w)*.12);height:calc(var(--w)*.12);position:relative;
+    box-shadow:0 5px 0 rgba(0,0,0,.55),inset 0 -4px 0 rgba(0,0,0,.25),inset 0 3px 0 rgba(255,255,255,.35)}
+  .btn:active,.btn.on{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.55),inset 0 -2px 0 rgba(0,0,0,.25)}
+  .btn.a{background:#ff77a8}.btn.b{background:#6cffb2;width:calc(var(--w)*.085);height:calc(var(--w)*.085)}
+  .lbl{position:absolute;left:50%;top:108%;transform:translateX(-50%);font:700 calc(var(--w)*.022)/1 monospace;color:#b9c8ff;letter-spacing:.12em;white-space:nowrap}
+  .coin{position:absolute;left:50%;bottom:8%;transform:translateX(-50%);width:calc(var(--w)*.05);height:calc(var(--w)*.02);background:#070914;border-radius:2px;box-shadow:0 0 0 2px #6cffb255,0 0 8px #6cffb2}
+  /* ---- cabinet effects ---- */
+  .cab.shudder{animation:shudder .38s linear}
+  @keyframes shudder{10%{transform:translate(-4px,1px) rotate(-.6deg)}30%{transform:translate(4px,-1px) rotate(.6deg)}50%{transform:translate(-3px,0)}70%{transform:translate(2px,1px)}100%{transform:none}}
+  .crt.glitch canvas{animation:glitch .32s steps(4)}
+  @keyframes glitch{25%{transform:translate(-3px,1px) skewX(3deg);filter:hue-rotate(60deg) saturate(2.5)}50%{transform:translate(3px,-1px);filter:hue-rotate(-40deg) contrast(1.6)}75%{transform:translate(-1px,0) skewX(-2deg)}100%{transform:none;filter:none}}
+  .pwr{position:absolute;inset:0;z-index:3;pointer-events:none;background:#000;animation:pwrBg 1.1s forwards}
+  .pwr::after{content:'';position:absolute;left:0;top:0;width:100%;height:100%;background:#e8fff4;box-shadow:0 0 30px #e8fff4;transform:scale(0,.006);animation:pwrLine 1.1s forwards}
+  @keyframes pwrBg{0%,45%{background:#000}100%{background:rgba(0,0,0,0)}}
+  @keyframes pwrLine{0%{transform:scale(0,.006);opacity:1}28%{transform:scale(1,.006);opacity:1}55%{transform:scale(1,1);opacity:.85}100%{transform:scale(1,1);opacity:0}}
+  .stick{transform-origin:50% 86%;transition:transform .08s}
+  @media (prefers-reduced-motion:reduce){.crt::before,.pwr,.pwr::after,.cab.shudder,.crt.glitch canvas{animation:none}.pwr{display:none}}
+  /* side wrappers are invisible in the tall layout */
+  .side{display:contents}
+  /* WIDE frames (Treechat posts, desktops, phones on their side): a low cocktail-style cabinet.
+     Thin marquee on top, the CRT fills the height, joystick left, buttons right. --h = cabinet height. */
+  @media (min-aspect-ratio:1/1){
+    .cab{--h:min(calc(100vh - 10px),calc((100vw - 10px) / 1.76));--w:calc(var(--h) * 1.05);box-sizing:border-box;width:auto;height:var(--h);
+      display:grid;grid-template-columns:calc(var(--h)*.19) auto calc(var(--h)*.19);grid-template-rows:calc(var(--h)*.12) minmax(0,1fr);
+      grid-template-areas:"mq mq mq" "l s r";column-gap:calc(var(--h)*.025);row-gap:calc(var(--h)*.025);padding:calc(var(--h)*.03)}
+    .cab::before,.cab::after{top:22%;bottom:8%}
+    .marq{grid-area:mq;justify-self:center;width:auto;height:100%}
+    .bezel{grid-area:s;margin:0;min-height:0;height:100%;padding:calc(var(--h)*.03);display:flex;align-items:center;justify-content:center}
+    .crt{height:100%}
+    .crt canvas{width:auto;height:100%}
+    .panel{display:contents}
+    .coin{display:none}
+    .side{display:flex;align-items:center;justify-content:center;border-radius:calc(var(--h)*.03);
+      background:linear-gradient(#1f2a5a,#121838);box-shadow:inset 0 2px 0 rgba(255,255,255,.08),0 6px 0 #0a0d22}
+    .side.l{grid-area:l}.side.r{grid-area:r}
+    .btns{flex-direction:column;gap:calc(var(--h)*.1)}
+    .lbl{top:104%}
+  }
+</style>
+</head><body>
+<div class="cab">
+  <canvas class="marq" id="mq" width="176" height="22"></canvas>
+  <div class="bezel"><div class="crt"><canvas id="c" width="240" height="160"></canvas><div class="pwr"></div></div></div>
+  <div class="panel">
+    <div class="side l"><div class="stick" id="stick"><s></s><i></i><b></b></div></div>
+    <span class="coin" title="insert coin"></span>
+    <div class="side r"><div class="btns">
+      <button class="btn b" id="bMute" aria-label="Sound on/off"><span class="lbl">SOUND</span></button>
+      <button class="btn a" id="bFire" aria-label="Fire"><span class="lbl">FIRE</span></button>
+    </div></div>
+  </div>
+</div>
+
+<!-- ===== Treechat bridge: paste the full treechat-ordinal.js (https://treechat.com/treechat-ordinal.js) HERE before minting.
+     Until then the game runs standalone (no Treechat names). ===== -->
+<script>// treechat-ordinal.js 1.0.0: what an HTML ordinal uses to talk to the Treechat page it runs in.
+// Docs: https://treechat.com/treechat-ordinal
+//
+// Paste this whole file into your ordinal's HTML inside any <script> tag (plain or
+// type="module"), before your own code. It declares treechat, createTreechat and
+// TreechatError; then, in a module script or an async function:
+//
+//     const context = await treechat.context() // null outside Treechat
+//
+// Generated from bsv/ordinalClient/treechat-ordinal.js by build.cjs --paste; edit that file.
+
+const { treechat, createTreechat, TreechatError } = (() => {
+const VERSION = '1.0.0'
+
+// How long each kind of call may wait. getViewer waits on the viewer's Connect, and a
+// payment may wait on the viewer and then on the network.
+const CONTEXT_TIMEOUT_MS = 2500
+const VIEWER_TIMEOUT_MS = 10 * 60 * 1000
+const LOOKUP_TIMEOUT_MS = 30 * 1000
+const ACTION_TIMEOUT_MS = 10 * 1000
+const WALLET_TIMEOUT_MS = 75 * 60 * 1000
+// Treechat answers at most 50 addresses per getUsers call.
+const USERS_PER_CALL = 50
+// Calls a Treechat that predates capabilities (context version 1) answers.
+const VERSION_1_CAPABILITIES = ['getContext', 'getViewer']
+const WALLET_CALLS = [
+    'getVersion',
+    'getNetwork',
+    'isAuthenticated',
+    'waitForAuthentication',
+    'getPublicKey',
+    'createAction',
+    'signAction',
+    'abortAction',
+]
+
+/** An error from the embedding page, with the BRC-100 error code when it sent one. */
+class TreechatError extends Error {
+    constructor(message, code) {
+        super(message)
+        this.name = 'TreechatError'
+        this.code = code
+    }
+}
+
+/**
+ * A client for the page embedding `self`. Ordinals use the `treechat` export; this is for
+ * tests and for pages that embed more than one level deep.
+ * @param {{ self?: Window, target?: Window | null }} options
+ */
+function createTreechat({ self = globalThis.window, target } = {}) {
+    const parent =
+        target === undefined ? (self && self.parent !== self ? self.parent : null) : target
+    const prefix = `treechat-ordinal-${Math.random().toString(36).slice(2, 10)}`
+    const pending = new Map()
+    let nextId = 0
+    let listening = false
+    // The calls this page answers, from its first context. A failed ask is not kept.
+    let supported
+
+    function onMessage(event) {
+        if (event.source !== parent) return
+        const data = event.data
+        if (!data || data.isInvocation !== false || !pending.has(data.id)) return
+        const { resolve, reject, timer } = pending.get(data.id)
+        clearTimeout(timer)
+        pending.delete(data.id)
+        if (data.status === 'success') resolve(data.result)
+        else reject(new TreechatError(data.description || 'The call failed', data.code))
+    }
+
+    function send(type, call, args, timeoutMs) {
+        if (!parent) return Promise.reject(new TreechatError('Not running inside a page'))
+        if (!listening) {
+            self.addEventListener('message', onMessage)
+            listening = true
+        }
+        return new Promise((resolve, reject) => {
+            const id = `${prefix}-${++nextId}`
+            const timer = setTimeout(() => {
+                pending.delete(id)
+                reject(new TreechatError(`No answer to ${call}`))
+            }, timeoutMs)
+            pending.set(id, { resolve, reject, timer })
+            // The embedding page's origin isn't known ahead of time (treechat.com, its app
+            // host, a staging host), so the message goes to whichever page embeds the
+            // ordinal. Nothing sent here is secret.
+            parent.postMessage({ type, isInvocation: true, id, call, args }, '*')
+        })
+    }
+
+    const treechatCall = (call, args = {}, timeoutMs = ACTION_TIMEOUT_MS) =>
+        send('TREECHAT', call, args, timeoutMs)
+
+    function capabilities() {
+        if (!supported) {
+            supported = api.context().then(found => {
+                if (!found) supported = undefined
+                else if (Array.isArray(found.capabilities)) return found.capabilities
+                else if (found.version === 1) return VERSION_1_CAPABILITIES
+                return []
+            })
+        }
+        return supported.then(list => list || [])
+    }
+
+    async function requireCapability(name) {
+        if (!(await capabilities()).includes(name)) {
+            throw new TreechatError(`This page does not support ${name}`, 2)
+        }
+    }
+
+    const api = {
+        version: VERSION,
+
+        /** Whether the ordinal is embedded in a page at all (not whether it is Treechat). */
+        get embedded() {
+            return !!parent
+        },
+
+        /**
+         * Where the ordinal runs: { version, capabilities, ordinal, creator, owner,
+         * viewerIsOwner, post, theme }, or null outside Treechat. viewerIsOwner is null until
+         * the viewer connects; ask again after viewer() to learn it.
+         */
+        context() {
+            return treechatCall('getContext', {}, CONTEXT_TIMEOUT_MS).catch(() => null)
+        },
+
+        /** Whether this Treechat answers a call, e.g. supports('getUsers'). */
+        async supports(name) {
+            return (await capabilities()).includes(name)
+        },
+
+        /**
+         * The viewer: { username, avatarUrl, identityKey, paymentAddress }. Treechat asks the
+         * viewer to Connect the first time; rejects if they decline.
+         */
+        async viewer() {
+            await requireCapability('getViewer')
+            return treechatCall('getViewer', {}, VIEWER_TIMEOUT_MS)
+        },
+
+        /**
+         * Treechat names behind payment addresses: { [address]: { username, avatarUrl } |
+         * null }. Needs no Connect. Any number of addresses; they are asked 50 at a time.
+         * Treechat allows each ordinal 500 distinct addresses per visit.
+         * @param {string[]} addresses
+         */
+        async users(addresses) {
+            if (!Array.isArray(addresses))
+                throw new TreechatError('users() takes a list of addresses', 6)
+            await requireCapability('getUsers')
+            const wanted = [...new Set(addresses)]
+            const result = {}
+            for (let start = 0; start < wanted.length; start += USERS_PER_CALL) {
+                const batch = wanted.slice(start, start + USERS_PER_CALL)
+                Object.assign(
+                    result,
+                    await treechatCall('getUsers', { addresses: batch }, LOOKUP_TIMEOUT_MS),
+                )
+            }
+            return result
+        },
+
+        /** Opens a Treechat profile. Only a user this ordinal was shown (by users(), viewer(),
+         * or as the context's creator or owner) can be opened. */
+        async openProfile(username) {
+            await requireCapability('openProfile')
+            await treechatCall('openProfile', { username })
+        },
+
+        /** Opens the post the ordinal is in. */
+        async openPost() {
+            await requireCapability('openPost')
+            await treechatCall('openPost')
+        },
+
+        /**
+         * A BRC-100 wallet over the embedding page (getVersion, getNetwork, isAuthenticated,
+         * waitForAuthentication, getPublicKey, createAction, signAction, abortAction). Each
+         * method takes the BRC-100 args object and resolves to its result.
+         */
+        wallet() {
+            return Object.fromEntries(
+                WALLET_CALLS.map(call => [
+                    call,
+                    (args = {}) => send('CWI', call, args, WALLET_TIMEOUT_MS),
+                ]),
+            )
+        },
+    }
+    return api
+}
+
+const treechat = createTreechat()
+
+return { treechat, createTreechat, TreechatError }
+})()</script>
+
+<script>
+(function () {
+'use strict';
+/* ============================================================
+   MACHINE ELVES 8 — an 8-bit Machine Elves for Treechat. One file.
+   Same rules as the ds-da.ca cabinet: aim the gnome's wand, match 3+
+   blossoms to pop them, orphans fall, a new row pushes in every 3
+   shots, DOUBLE PUNCH when 5+ fall, don't let them reach the roots.
+   Made by DSDA · ds-da.ca · no tips, no prizes: just the game
+   ============================================================ */
+
+// ---- config (fill before minting) ----
+var BUILD = '';                  // 'TEST' for the test mint (shown on the title + marquee); '' for the final
+var KEY = 'dsda:elves8:';        // localStorage is shared by every ordinal on the origin: prefix everything
+// On-chain board: each posted best is a 1Sat ordinal "score card" (a little PNG) inscribed to the player's own
+// Treechat address, tagged with MAP app=elves8 type=score. The board reads them back from GorillaPool's indexer
+// (the same host Treechat serves ordinals from). No DSDA server. Unreachable indexer = board hides, game plays on.
+var ORD_SEARCH = 'https://ordinals.gorillapool.io/api/inscriptions/search';
+var ORD_TAG = { app: 'elves8', type: BUILD ? 'score-test' : 'score' };   // the TEST build reads/writes its own cards, so the final board starts clean
+function ordQuery(m) { return btoa(JSON.stringify({ map: m })); }
+
+// ---- canvas ----
+var W = 240, H = 160;
+var cv = document.getElementById('c'), out = cv.getContext('2d');
+out.imageSmoothingEnabled = false;
+// the game draws into a hidden buffer; palettes recolour it; the (cross-origin) avatar is painted on top afterwards
+var buf = document.createElement('canvas'); buf.width = 240; buf.height = 160;
+var g = buf.getContext('2d'); g.imageSmoothingEnabled = false;
+var AV = null;
+
+// ---- storage ----
+function sget(k, d) { try { var v = localStorage.getItem(KEY + k); return v == null ? d : v; } catch (e) { return d; } }
+function sset(k, v) { try { localStorage.setItem(KEY + k, String(v)); } catch (e) {} }
+var best = +sget('best', 0) || 0;
+var muted = sget('mute', '0') === '1';
+
+// ---- palette ----
+var P = {
+  k: '#1a1020', K: '#120c22', w: '#fff1e8', p: '#ffccaa', r: '#e43b44', R: '#9e1b2a', y: '#ffd23f', Y: '#ffa300',
+  t: '#29adff', T: '#1d4f9e', g: '#6cffb2', G: '#00a86b', D: '#14573c', b: '#8a5a2b', B: '#5c3a1a', s: '#c2c3c7', S: '#83769c',
+  i: '#bfefff', v: '#b48cff', V: '#5e3aa8', m: '#ff77a8', c: '#00e436', n: '#ab5236'
+};
+
+// ---- sprites (strings, '.' = clear) ----
+var SPR = {
+  gnome: [
+    '.....r......',
+    '....rr......',
+    '....rrr.....',
+    '...rrrr.....',
+    '...rrrrr....',
+    '..rrrrrrr...',
+    '.RRRRRRRRR..',
+    '..pKpppKp...',
+    '..ppppppp...',
+    '..wwwpwww...',
+    '.wwwwwwwww..',
+    '..twwwwwt...',
+    '.tttwwwttt..',
+    '.ttKKyKKtt..',
+    '..ttt.ttt...',
+    '..BB...BB...'
+  ],
+  gnome2: [
+    '.....r......',
+    '....rr......',
+    '....rrr.....',
+    '...rrrr.....',
+    '...rrrrr..p.',
+    '..rrrrrrr.t.',
+    '.RRRRRRRRRt.',
+    '..pKpppKpt..',
+    '..ppppppp...',
+    '..wwwpwww...',
+    '.wwwwwwwww..',
+    '.ttwwwwwt...',
+    'ptttwwwtt...',
+    '.ttKKyKKtt..',
+    '..ttt.ttt...',
+    '..BB...BB...'
+  ],
+  fairy: [
+    'ii.....ii',
+    'iii.y.iii',
+    '.iiiyiii.',
+    '..iypyi..',
+    '....y....',
+    '...y.y...'
+  ],
+  fairy2: [
+    '.........',
+    '.i..y..i.',
+    'iiiiyiiii',
+    'iiiypyiii',
+    '....y....',
+    '...y.y...'
+  ],
+  elf: [
+    '..g.....g..',
+    '..gg...gg..',
+    '...ggggg...',
+    '..gvvvvvg..',
+    '.vvyvvvyvv.',
+    '..vvvvvvv..',
+    '...vmmmv...',
+    '....vvv....'
+  ],
+  spk: ['...K.', '..KK.', 'KKKK.', 'KKKK.', '..KK.', '...K.'],
+  star: ['..w..', '.wyw.', 'wyyyw', '.wyw.', '..w..']
+};
+var CACHE = {};
+function sprite(name) {
+  if (CACHE[name]) return CACHE[name];
+  var rows = SPR[name], c = document.createElement('canvas');
+  c.width = rows[0].length; c.height = rows.length;
+  var x = c.getContext('2d');
+  rows.forEach(function (r, j) { for (var i = 0; i < r.length; i++) if (r[i] !== '.') { x.fillStyle = P[r[i]]; x.fillRect(i, j, 1, 1); } });
+  return (CACHE[name] = c);
+}
+function draw(name, x, y, flip) {
+  var s = sprite(name); x = Math.round(x); y = Math.round(y);
+  if (flip) { g.save(); g.scale(-1, 1); g.drawImage(s, -x - s.width, y); g.restore(); } else g.drawImage(s, x, y);
+}
+
+// ---- blossoms (bubbles): 10x10, six colours, each with its own rune so every palette stays playable ----
+var BCOL = [
+  { f: '#ff77a8', d: '#a8326e', h: '#ffd0e2' },   // pink
+  { f: '#29adff', d: '#1d4f9e', h: '#c8ecff' },   // sky
+  { f: '#2fe07a', d: '#0f7a43', h: '#c9ffdf' },   // mint
+  { f: '#ffd23f', d: '#a77d14', h: '#fff6c8' },   // gold
+  { f: '#b48cff', d: '#5e3aa8', h: '#ece0ff' },   // violet
+  { f: '#ff8c2a', d: '#9e4a12', h: '#ffdcbc' }    // ember
+];
+var RUNE = [
+  ['.xx.', 'x..x', 'x..x', '.xx.'],   // ring
+  ['x..x', '.xx.', '.xx.', 'x..x'],   // cross
+  ['.xx.', 'xxxx', 'xxxx', '.xx.'],   // dot
+  ['xxxx', 'x..x', 'x..x', 'xxxx'],   // square
+  ['.xx.', '.xx.', 'xxxx', 'xxxx'],   // tree
+  ['x.x.', '.x.x', 'x.x.', '.x.x']    // checker
+];
+var BUBC = [];
+for (var bc = 0; bc < BCOL.length; bc++) {
+  var cnv = document.createElement('canvas'); cnv.width = 10; cnv.height = 10;
+  var bx0 = cnv.getContext('2d'), col = BCOL[bc];
+  for (var yy0 = 0; yy0 < 10; yy0++) for (var xx0 = 0; xx0 < 10; xx0++) {
+    var dx0 = xx0 + 0.5 - 5, dy0 = yy0 + 0.5 - 5, d0 = Math.sqrt(dx0 * dx0 + dy0 * dy0);
+    if (d0 > 5.05) continue;
+    bx0.fillStyle = d0 > 4.1 ? col.d : col.f;
+    if (d0 <= 4.1 && dx0 + dy0 < -3.4 && d0 > 1.6) bx0.fillStyle = col.h;   // highlight, top-left
+    bx0.fillRect(xx0, yy0, 1, 1);
+  }
+  bx0.fillStyle = col.d;
+  RUNE[bc].forEach(function (r, j) { for (var i = 0; i < 4; i++) if (r[i] === 'x') bx0.fillRect(3 + i, 3 + j, 1, 1); });
+  BUBC.push(cnv);
+}
+function bub(c, x, y) { g.drawImage(BUBC[c], Math.round(x - 5), Math.round(y - 5)); }
+
+// ---- 3x5 pixel font ----
+var FONT = {
+  A:'010101111101101',B:'110101110101110',C:'011100100100011',D:'110101101101110',E:'111100110100111',F:'111100110100100',
+  G:'011100101101011',H:'101101111101101',I:'111010010010111',J:'001001001101010',K:'101101110101101',L:'100100100100111',
+  M:'101111111101101',N:'110101101101101',O:'010101101101010',P:'110101110100100',Q:'010101101110011',R:'110101110101101',
+  S:'011100010001110',T:'111010010010010',U:'101101101101111',V:'101101101101010',W:'101101111111101',X:'101101010101101',
+  Y:'101101010010010',Z:'111001010100111','0':'111101101101111','1':'010110010010111','2':'110001010100111','3':'110001010001110',
+  '4':'101101111001001','5':'111100110001110','6':'011100111101111','7':'111001010010010','8':'111101111101111','9':'111101111001110',
+  '.':'000000000000010',':':'000010000010000','!':'010010010000010','+':'000010111010000','-':'000000111000000','x':'000101010101000',
+  '/':'001001010100100','?':'110001010000010',"'":'010010000000000','#':'101111101111101','@':'010101111100011',' ':'000000000000000',
+  '<':'001010100010001','^':'010101000000000','>':'100010001010100','(':'010100100100010',')':'010001001001010','=':'000111000111000','&':'010101010101011',',':'000000000010100'
+};
+function textW(s, sc) { return s.length * 4 * (sc || 1) - (sc || 1); }
+function text(s, x, y, col, sc, shadow) {
+  sc = sc || 1; s = String(s).toUpperCase();
+  if (shadow) text(s, x + sc, y + sc, shadow, sc);
+  g.fillStyle = col;
+  for (var n = 0; n < s.length; n++) {
+    var f = FONT[s[n]] || FONT['?'];
+    for (var b = 0; b < 15; b++) if (f[b] === '1') g.fillRect(Math.round(x) + n * 4 * sc + (b % 3) * sc, Math.round(y) + ((b / 3) | 0) * sc, sc, sc);
+  }
+}
+function ctext(s, y, col, sc, shadow) { text(s, (W - textW(String(s), sc)) / 2, y, col, sc, shadow); }
+
+// ---- sound: tiny square-wave chip ----
+var AC = null;
+function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (AC && AC.state === 'suspended') AC.resume(); }
+function blip(f0, f1, dur, type, vol) {
+  if (muted || !AC) return;
+  var t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain();
+  o.type = type || 'square'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+  v.gain.setValueAtTime(vol || 0.08, t); v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function later(ms, fn) { setTimeout(fn, ms); }
+var SFX = {
+  fire: function () { blip(880, 1760, 0.07, 'square', 0.045); blip(220, 110, 0.06, 'triangle', 0.05); },
+  bounce: function () { blip(1200, 900, 0.03, 'square', 0.03); },
+  stick: function () { blip(420, 300, 0.05, 'triangle', 0.07); },
+  pop: function (n) { for (var i = 0; i < Math.min(n, 8); i++) (function (k) { later(k * 34, function () { blip(660 * Math.pow(1.12, k), 990 * Math.pow(1.12, k), 0.06, 'square', 0.045); }); })(i); },
+  fall: function () { blip(900, 260, 0.35, 'triangle', 0.06); },
+  punch: function () { blip(90, 45, 0.3, 'sawtooth', 0.12); [784, 988, 1175, 1568].forEach(function (f, i) { later(80 + i * 60, function () { blip(f, f * 1.02, 0.09, 'square', 0.06); }); }); },
+  push: function () { blip(110, 70, 0.22, 'sawtooth', 0.07); later(90, function () { blip(98, 60, 0.2, 'sawtooth', 0.06); }); },
+  clear: function () { [523, 659, 784, 1047, 1319, 1568].forEach(function (f, i) { later(i * 85, function () { blip(f, f, 0.1, 'square', 0.07); blip(f / 2, f / 2, 0.1, 'triangle', 0.05); }); }); },
+  over: function () { [392, 330, 262, 196, 147].forEach(function (f, i) { later(i * 130, function () { blip(f, f * 0.97, 0.15, 'square', 0.07); }); }); },
+  realm: function () { [587, 880, 1175, 1760].forEach(function (f, i) { later(i * 90, function () { blip(f, f, 0.12, 'triangle', 0.08); }); }); },
+  jingle: function () { [[587,0],[698,90],[880,180],[1175,270],[1047,380],[880,470],[1175,560],[1397,650]].forEach(function (n) { later(n[1], function () { blip(n[0], n[0], 0.11, 'square', 0.06); blip(n[0] / 2, n[0] / 2, 0.11, 'triangle', 0.06); }); }); later(780, function () { blip(1760, 1760, 0.4, 'square', 0.05); blip(880, 880, 0.4, 'triangle', 0.07); blip(587, 587, 0.4, 'triangle', 0.05); }); }
+};
+// a little modal bass+arp loop while playing (D dorian, rises with each realm)
+var music = { on: false, step: 0, next: 0 };
+var BASS = [147, 147, 175, 131, 147, 147, 196, 165], ARP = [587, 698, 880, 698, 784, 988, 1175, 988];
+var TRANS = [1, 1.122, 1.26, 1.335];
+function musicTick() {
+  if (!music.on || muted || !AC) return;
+  var tr = TRANS[realm.i] || 1, spd = realm.i >= 3 ? 0.13 : 0.16;
+  while (music.next < AC.currentTime + 0.12) {
+    var i = music.step % 8, t = music.next;
+    if (music.step % 2 === 0) note(BASS[i] * tr / 2, t, 0.24, 'triangle', 0.09);
+    note(ARP[(music.step * 3) % 8] * tr, t, 0.07, 'square', 0.016);
+    if (realm.i >= 2 && music.step % 4 === 2) note(ARP[(music.step + 4) % 8] * tr * 2, t, 0.05, 'triangle', 0.02);
+    music.step++; music.next += spd;
+  }
+}
+function note(f, t, d, type, vol) {
+  var o = AC.createOscillator(), v = AC.createGain(); o.type = type; o.frequency.value = f;
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + d + 0.02);
+}
+
+// ---- the field (pixel units). Same lattice as the cabinet: 11 columns, staggered rows. ----
+var C = 11, R = 5, COLW = 10, ROWH = 9;
+var FX0 = 62, FX1 = FX0 + C * COLW + R;   // 62..177
+var FY0 = 3;                              // underside of the ceiling
+var MAXROW = 14;                          // a blossom that sticks below row 14 has reached the roots (15 rows, ~the cabinet's depth)
+var DANGER_Y = FY0 + R + MAXROW * ROWH + 4;
+var SX = (FX0 + FX1) / 2, SY = 149;       // the wand's pivot
+var WAND = 11, SPEED = 300, HIT = 9;
+var AIM_MIN = Math.PI / 12, AIM_MAX = 11 * Math.PI / 12;
+var SHOTS_PER_PUSH = 3;
+function levelColors(n) { return Math.min(5 + (n >= 3 ? 1 : 0), 6); }
+function levelRows(n) { return Math.min(6 + Math.floor((n - 1) / 3), 10); }
+function levelBonus(n) { return 300 + 150 * n; }
+
+// ---- realms (by level) ----
+var REALMS = [
+  { at: 1, name: 'TWILIGHT GROVE', sky: ['#120a33', '#3a1f6b'], ink: '#6cffb2' },
+  { at: 3, name: 'MUSHROOM HOLLOW', sky: ['#0b2a33', '#1f5a46'], ink: '#ffd23f' },
+  { at: 5, name: 'CRYSTAL CAVES', sky: ['#060b26', '#18306b'], ink: '#bfefff' },
+  { at: 7, name: 'THE MACHINE', sky: ['#05030f', '#1a0838'], ink: '#ff77a8' }
+];
+var realm = { i: 0, banner: 0 };
+function realmFor(level) { var i = 0; for (var k = 0; k < REALMS.length; k++) if (level >= REALMS[k].at) i = k; return i; }
+
+// ---- game state ----
+var MODE = 'title';   // title | play | over
+var bootT = 0;
+var s = null, fx = [], shake = 0, overT = 0, booted = false;
+var aim = Math.PI / 2, aimVel = 0, stickDir = 0;
+function rnd() { return Math.random(); }
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+function isOdd(r) { return ((r + s.rowShift) & 1) === 1; }
+function cx(r, c) { return FX0 + R + c * COLW + (isOdd(r) ? R : 0); }
+function cy(r) { return FY0 + R + r * ROWH; }
+function cell(r, c) { return (r >= 0 && c >= 0 && c < C && s.grid[r] && s.grid[r][c] != null) ? s.grid[r][c] : null; }
+function ensureRow(r) { while (s.grid.length <= r) s.grid.push(new Array(C).fill(null)); }
+function trimRows() { var gd = s.grid; while (gd.length && gd[gd.length - 1].every(function (x) { return x == null; })) gd.pop(); }
+function neighbors(r, c) {
+  var d = isOdd(r) ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]] : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]];
+  var o = [];
+  for (var i = 0; i < 6; i++) { var rr = r + d[i][0], cc = c + d[i][1]; if (rr >= 0 && cc >= 0 && cc < C) o.push([rr, cc]); }
+  return o;
+}
+function each(fn) { for (var r = 0; r < s.grid.length; r++) for (var c = 0; c < C; c++) if (s.grid[r][c] != null) fn(r, c, s.grid[r][c]); }
+function count() { var n = 0; each(function () { n++; }); return n; }
+function ceilingSet() {
+  var seen = {}, st = [];
+  for (var c = 0; c < C; c++) if (cell(0, c) != null) { st.push([0, c]); seen['0,' + c] = 1; }
+  while (st.length) {
+    var cur = st.pop(), nb = neighbors(cur[0], cur[1]);
+    for (var i = 0; i < nb.length; i++) { var k = nb[i][0] + ',' + nb[i][1]; if (seen[k] || cell(nb[i][0], nb[i][1]) == null) continue; seen[k] = 1; st.push(nb[i]); }
+  }
+  return seen;
+}
+function flood(r, c, color) {
+  var seen = {}, st = [[r, c]], o = [];
+  while (st.length) {
+    var cur = st.pop(), k = cur[0] + ',' + cur[1];
+    if (seen[k]) continue; seen[k] = 1;
+    if (cell(cur[0], cur[1]) !== color) continue;
+    o.push(cur); var nb = neighbors(cur[0], cur[1]); for (var i = 0; i < nb.length; i++) st.push(nb[i]);
+  }
+  return o;
+}
+// nearest EMPTY cell that touches the cluster (or is on the top row)
+function stickCell(x, y) {
+  var bestC = null, bd = Infinity;
+  for (var r = 0; r <= s.grid.length; r++) for (var c = 0; c < C; c++) {
+    if (cell(r, c) != null) continue;
+    var ok = r === 0;
+    if (!ok) { var nb = neighbors(r, c); for (var i = 0; i < nb.length; i++) if (cell(nb[i][0], nb[i][1]) != null) { ok = true; break; } }
+    if (!ok) continue;
+    var dx = cx(r, c) - x, dy = cy(r) - y, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; bestC = { r: r, c: c }; }
+  }
+  return bestC || { r: 0, c: C >> 1 };
+}
+// next blossom: a colour still on the board (friendlier than the cabinet's pure random)
+function pickColor() {
+  var have = {}, list = [];
+  each(function (r, c, v) { if (!have[v]) { have[v] = 1; list.push(v); } });
+  if (!list.length) return (rnd() * levelColors(s.level)) | 0;
+  return list[(rnd() * list.length) | 0];
+}
+
+function newGame() {
+  s = { grid: [], rowShift: 0, score: 0, level: 1, shot: null, cur: 0, nxt: 0, shotsThisPush: 0, pendingPush: false,
+        punches: [], phase: 'play', clearT: 0, t: 0, shots: 0, reason: '', newBest: false, gnomeT: 0, pushT: 0, maxLevel: 1 };
+  fx = []; aim = Math.PI / 2; MODE = 'play';
+  startLevel(1);
+  music.on = true; music.step = 0; if (AC) music.next = AC.currentTime + 0.05;
+}
+function startLevel(n) {
+  s.level = n; s.maxLevel = Math.max(s.maxLevel, n);
+  s.grid = []; s.rowShift = 0; s.shot = null;
+  var rows = levelRows(n), cols = levelColors(n);
+  for (var r = 0; r < rows; r++) { var row = []; for (var c = 0; c < C; c++) row.push(rnd() < (r === 0 ? 1 : 0.96) ? (rnd() * cols) | 0 : null); s.grid.push(row); }
+  var keep = ceilingSet(); each(function (r, c) { if (!keep[r + ',' + c]) s.grid[r][c] = null; });
+  s.cur = pickColor(); s.nxt = pickColor();
+  s.shotsThisPush = 0; s.pendingPush = false; s.punches = []; s.phase = 'play';
+  var ri = realmFor(n);
+  if (ri !== realm.i) { realm.i = ri; SFX.realm(); neon(ri); MQF = 1.2; }
+  realm.banner = 2.2;
+}
+function pop(x, y, str, col, big) { fx.push({ x: x, y: y, s: str, c: col, t: 0, big: big }); }
+function puff(x, y, col, n) { for (var i = 0; i < n; i++) fx.push({ x: x, y: y, vx: (rnd() - 0.5) * 70, vy: -rnd() * 60, c: col, t: 0, p: 1 }); }
+function fallFx(x, y, c) { fx.push({ x: x, y: y, vx: (rnd() - 0.5) * 40, vy: -20 - rnd() * 30, b: c, t: 0 }); }
+
+function fire() {
+  if (MODE !== 'play' || !s || s.shot || s.phase !== 'play') return;
+  var ca = Math.cos(aim), sa = Math.sin(aim);
+  s.shot = { x: SX + ca * WAND, y: SY - sa * WAND, vx: ca * SPEED, vy: -sa * SPEED, c: s.cur };
+  s.shots++; s.gnomeT = 0.22; cabFire(); SFX.fire();
+  if (++s.shotsThisPush >= SHOTS_PER_PUSH) { s.shotsThisPush = 0; s.pendingPush = true; }
+  s.cur = s.nxt; s.nxt = pickColor();
+}
+function dropOrphans() {
+  var keep = ceilingSet(), n = 0;
+  each(function (r, c, v) { if (!keep[r + ',' + c]) { fallFx(cx(r, c), cy(r), v); s.grid[r][c] = null; s.score += 2; n++; } });
+  return n;
+}
+function pushDown() {
+  var cols = levelColors(s.level), row = [];
+  for (var c = 0; c < C; c++) row.push(rnd() < 0.9 ? (rnd() * cols) | 0 : null);
+  s.rowShift ^= 1; s.grid.unshift(row); s.pushT = 0.3; shake = Math.max(shake, 0.18); SFX.push();
+}
+function stick(b) {
+  var at = stickCell(b.x, b.y);
+  ensureRow(at.r); s.grid[at.r][at.c] = b.c; SFX.stick();
+  var comp = flood(at.r, at.c, b.c), fell = 0, matched = 0;
+  if (comp.length >= 3) {
+    matched = comp.length; var mx = 0, my = 0;
+    comp.forEach(function (q) { var x = cx(q[0], q[1]), y = cy(q[0]); mx += x; my += y; puff(x, y, BCOL[b.c].f, 4); s.grid[q[0]][q[1]] = null; s.score += 10; });
+    mx /= matched; my /= matched;
+    fell = dropOrphans();
+    var bonus = matched >= 10 ? 500 : matched >= 5 ? 150 : matched >= 4 ? 50 : 0;
+    s.score += bonus;
+    SFX.pop(matched); if (fell) later(120, SFX.fall);
+    var pts = matched * 10 + fell * 2 + bonus;
+    pop(mx, my - 4, '+' + pts, bonus ? P.y : P.w, bonus >= 150);
+    if (matched >= 10) { pop(W / 2, 64, 'MEGA BLOOM!', P.m, true); MQF = 0.8; }
+    if (fell >= 5) s.punches.push({ t: 1.5, fell: fell });
+  }
+  if (s.pendingPush) { s.pendingPush = false; pushDown(); dropOrphans(); }
+  trimRows();
+  if (count() === 0) { levelClear(); return; }
+  var low = false; each(function (r) { if (r > MAXROW) low = true; });
+  if (low) die('BLOSSOMS HIT THE ROOTS');
+}
+function levelClear() {
+  var bonus = levelBonus(s.level);
+  s.score += bonus; s.phase = 'clearing'; s.clearT = 2; s.shot = null;
+  pop(W / 2, 70, 'GARDEN CLEAR +' + bonus, P.g, true);
+  SFX.clear(); MQF = 1.4; puff(SX, 90, P.y, 18); puff(SX, 90, P.m, 12);
+}
+
+function step(dt) {
+  if (MODE !== 'play') return;
+  s.t += dt;
+  if (s.gnomeT > 0) s.gnomeT -= dt;
+  if (s.pushT > 0) s.pushT -= dt;
+  var av = aimVel || stickDir;
+  if (av) aim = clamp(aim - av * 1.7 * dt, AIM_MIN, AIM_MAX);
+  // DOUBLE PUNCH: the cascade pays again 1.5 s later (lost if the level ends first)
+  for (var i = s.punches.length - 1; i >= 0; i--) {
+    var p = s.punches[i]; p.t -= dt;
+    if (p.t <= 0) {
+      s.punches.splice(i, 1);
+      if (s.phase === 'play') {
+        var pts = p.fell * 15; s.score += pts;
+        pop(W / 2, 58, 'DOUBLE PUNCH!', P.m, true); pop(W / 2, 70, (Math.floor(p.fell / 5) * 5) + ' BALL +' + pts, P.y, true);
+        shake = 0.3; MQF = 0.7; SFX.punch();
+      }
+    }
+  }
+  if (s.phase === 'clearing') { s.clearT -= dt; if (s.clearT <= 0) startLevel(s.level + 1); return; }
+  var b = s.shot; if (!b) return;
+  var SUB = 4, h = dt / SUB;
+  for (var k = 0; k < SUB; k++) {
+    b.x += b.vx * h; b.y += b.vy * h;
+    if (b.x - R < FX0) { b.x = FX0 + R; b.vx = Math.abs(b.vx); SFX.bounce(); }
+    else if (b.x + R > FX1) { b.x = FX1 - R; b.vx = -Math.abs(b.vx); SFX.bounce(); }
+    var hit = b.y - R <= FY0;
+    if (!hit) for (var r = 0; r < s.grid.length && !hit; r++) {
+      var ry = cy(r); if (Math.abs(ry - b.y) > HIT) continue;
+      for (var c = 0; c < C; c++) if (s.grid[r][c] != null) { var dx = cx(r, c) - b.x, dy = ry - b.y; if (dx * dx + dy * dy < HIT * HIT) { hit = true; break; } }
+    }
+    if (hit) { s.shot = null; stick(b); return; }
+  }
+}
+function die(why) {
+  s.reason = why; MODE = 'over'; overT = 0; shake = 0.35; music.on = false; SFX.over();
+  retrigger(CAB, 'shudder'); retrigger(CRT, 'glitch');
+  each(function (r, c, v) { if (rnd() < 0.5) fallFx(cx(r, c), cy(r), v); });
+  if (s.score > best) { best = s.score; s.newBest = true; sset('best', best); MQF = 2; }
+  BOARD.msg = ''; BOARD.rank = 0;
+}
+
+// the fairy scouts the landing spot: trace the shot's path (walls bounce) to its first contact
+function predict() {
+  var ca = Math.cos(aim), sa = Math.sin(aim), x = SX + ca * WAND, y = SY - sa * WAND, vx = ca * 2, vy = -sa * 2, dots = [];
+  for (var n = 0; n < 400; n++) {
+    x += vx; y += vy;
+    if (x - R < FX0) { x = FX0 + R; vx = Math.abs(vx); } else if (x + R > FX1) { x = FX1 - R; vx = -Math.abs(vx); }
+    if (n % 5 === 4) dots.push([x, y]);
+    var hit = y - R <= FY0;
+    if (!hit) for (var r = 0; r < s.grid.length && !hit; r++) {
+      var ry = cy(r); if (Math.abs(ry - y) > HIT) continue;
+      for (var c = 0; c < C; c++) if (s.grid[r][c] != null) { var dx = cx(r, c) - x, dy = ry - y; if (dx * dx + dy * dy < HIT * HIT) { hit = true; break; } }
+    }
+    if (hit) { var at = stickCell(x, y); return { dots: dots, x: cx(at.r, at.c), y: cy(at.r) }; }
+  }
+  return { dots: dots, x: x, y: y };
+}
+
+// ---- backgrounds ----
+var STARS = []; for (var i0 = 0; i0 < 70; i0++) STARS.push({ x: Math.random() * W, y: Math.random() * H, z: 0.2 + Math.random() * 0.8, p: Math.random() * 6 });
+var FLIES = []; for (var i1 = 0; i1 < 14; i1++) FLIES.push({ x: Math.random() * W, y: 40 + Math.random() * 110, p: Math.random() * 6 });
+function bg(t) {
+  var st = REALMS[realm.i], gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, st.sky[0]); gr.addColorStop(1, st.sky[1]); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  if (realm.i === 0) {          // twilight grove: twinkling stars, ridges, little glowing shrooms
+    STARS.forEach(function (q) { if (Math.sin(t * 2 + q.p) > -0.4) { g.fillStyle = q.z > 0.7 ? '#ffffff' : '#83769c'; g.fillRect(q.x | 0, (q.y * 0.6) | 0, 1, 1); } });
+    g.fillStyle = '#26135a'; for (var x = 0; x < W; x += 4) g.fillRect(x, 112 + Math.round(Math.sin(x * 0.05) * 8), 4, 60);
+    g.fillStyle = '#170b3a'; for (var x2 = 0; x2 < W; x2 += 4) g.fillRect(x2, 128 + Math.round(Math.sin(x2 * 0.09 + 1) * 6), 4, 40);
+    [[14, 140], [36, 146], [196, 142], [222, 148]].forEach(function (m, k) { var on = Math.sin(t * 3 + k) > 0; g.fillStyle = on ? '#6cffb2' : '#2fe07a'; g.fillRect(m[0] - 3, m[1], 7, 3); g.fillStyle = '#fff1e8'; g.fillRect(m[0], m[1] + 3, 1, 4); });
+  } else if (realm.i === 1) {   // mushroom hollow: big caps, fireflies
+    [[4, 92, 34, '#ab5236'], [196, 100, 40, '#e43b44'], [30, 122, 22, '#ff77a8'], [204, 128, 26, '#ffa300']].forEach(function (m) {
+      g.fillStyle = '#e8dcc0'; g.fillRect(m[0] + m[2] / 2 - 3, m[1] + 6, 6, H - m[1]);
+      g.fillStyle = m[3]; g.fillRect(m[0], m[1], m[2], 7); g.fillRect(m[0] + 3, m[1] - 3, m[2] - 6, 3);
+      g.fillStyle = '#fff1e8'; for (var k = 4; k < m[2] - 4; k += 7) g.fillRect(m[0] + k, m[1] + 2 + (k % 2), 2, 2);
+    });
+    FLIES.forEach(function (f) { var a = Math.sin(t * 3 + f.p); if (a > 0) { g.fillStyle = a > 0.7 ? '#fff6a0' : '#ffd23f'; g.fillRect(Math.round(f.x + Math.sin(t + f.p) * 6), Math.round(f.y + Math.cos(t * 0.7 + f.p) * 4), 1, 1); } });
+  } else if (realm.i === 2) {   // crystal caves: shards that catch the light
+    var shards = [[6, 150, 12, 40], [22, 150, 8, 26], [40, 150, 10, 34], [190, 150, 12, 44], [208, 150, 9, 28], [224, 150, 12, 36], [16, 0, 9, -26], [212, 0, 10, -30]];
+    shards.forEach(function (q, k) {
+      var hue = Math.sin(t * 1.5 + k) > 0.3 ? '#bfefff' : (k % 2 ? '#b48cff' : '#29adff');
+      for (var j = 0; j < Math.abs(q[3]); j++) { var wdt = Math.max(1, Math.round(q[2] * (1 - j / Math.abs(q[3])))); g.fillStyle = j % 6 === 0 ? '#ffffff' : hue; g.fillRect(q[0] + Math.round((q[2] - wdt) / 2), q[3] > 0 ? q[1] - j : j, wdt, 1); }
+    });
+    STARS.forEach(function (q, k) { if (k % 3 === 0 && Math.sin(t * 4 + q.p) > 0.8) { g.fillStyle = '#bfefff'; g.fillRect(q.x | 0, q.y | 0, 1, 1); } });
+  } else {                      // the machine: hyperspace rings, tumbling hues, an elf peeking in
+    for (var rr = 150; rr > 0; rr -= 10) { g.fillStyle = 'hsl(' + Math.round((t * 70 + rr * 4) % 360) + ',80%,' + (rr % 20 ? 18 : 28) + '%)'; g.beginPath(); g.arc(W / 2, H / 2, rr, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(255,255,255,.15)'; for (var a = 0; a < 12; a++) { var an = a * Math.PI / 6 + t * 0.4; g.fillRect(Math.round(W / 2 + Math.cos(an) * 100), Math.round(H / 2 + Math.sin(an) * 70), 2, 2); }
+    var ex = Math.sin(t * 0.7) > 0 ? 24 : 204; draw('elf', ex, 104 + Math.sin(t * 2) * 5 | 0, ex > 100);
+  }
+}
+function field(t) {
+  // a dark glass well for the lattice, vines on the walls, a stone lintel, the roots line
+  g.fillStyle = 'rgba(8,6,22,.68)'; g.fillRect(FX0, 0, FX1 - FX0, H);
+  for (var y = 0; y < H; y += 2) {
+    var sw = Math.round(Math.sin(y * 0.25 + t * 1.5));
+    g.fillStyle = y % 6 ? '#0f7a43' : '#2fe07a'; g.fillRect(FX0 - 3 + sw, y, 2, 2); g.fillRect(FX1 + 1 - sw, y, 2, 2);
+  }
+  for (var f = 8; f < H; f += 23) { g.fillStyle = (f / 23 | 0) % 2 ? '#ff77a8' : '#ffd23f'; g.fillRect(FX0 - 4, f, 3, 3); g.fillRect(FX1 + 1, f + 11, 3, 3); }
+  g.fillStyle = '#3b2a6b'; g.fillRect(FX0 - 4, 0, FX1 - FX0 + 8, FY0); g.fillStyle = '#6a52b8'; for (var k = FX0; k < FX1; k += 6) g.fillRect(k, 1, 2, 1);
+  var on = s && s.phase === 'play' && (function () { var hi = 0; each(function (r) { if (r > hi) hi = r; }); return hi >= MAXROW - 2; })();
+  g.fillStyle = on && Math.floor(t * 6) % 2 ? '#e43b44' : '#6b2a4a';
+  for (var x = FX0; x < FX1; x += 4) g.fillRect(x, DANGER_Y, 2, 1);
+}
+
+// ---- treechat ----
+var TC = { ctx: null, viewer: null, avatar: null, tried: false };
+// treechat-ordinal.js 1.0.0 declares `const { treechat } = (() => {...})()` at the top level of a classic script:
+// a global LEXICAL binding, not window.treechat. Resolve it once (window.treechat kept as a fallback).
+var TCAPI = (typeof treechat !== 'undefined' && treechat) || (typeof window.treechat !== 'undefined' && window.treechat) || null;
+var hasTC = !!(TCAPI && typeof TCAPI.context === 'function');
+if (hasTC) {
+  Promise.resolve().then(function () { return TCAPI.context(); }).then(function (c) { TC.ctx = c || null; }).catch(function () { TC.ctx = null; });
+}
+function inTreechat() { return !!TC.ctx; }
+function connect(then) {
+  if (!inTreechat()) return;
+  if (TC.viewer) { if (then) then(); return; }
+  TCAPI.viewer().then(function (v) {
+    TC.viewer = v || null;
+    if (TC.viewer && then) then();
+    if (v && v.avatarUrl) { var im = new Image(); im.onload = function () { TC.avatar = im; }; im.src = v.avatarUrl; }
+  }).catch(function () {});
+}
+// ---- the on-chain board ----
+var BOARD = { top: null, myBest: +sget('posted', 0) || 0, msg: '', busy: false, rank: 0, wait: 0, local: [] };
+try { var pend = JSON.parse(sget('pending', 'null')); if (pend && pend.a && Date.now() - pend.at < 3 * 3600e3) BOARD.local = [pend]; } catch (e) {}
+// a run can't outscore ~300 points a second (pops, drops, bonuses, punches and level clears together), plus slack
+function plausible(sc, ms) { return sc > 0 && sc <= 10000000 && ms >= 1000 && sc <= 300 * ms / 1000 + 3000; }
+function mapOf(it) { return (it && ((it.data && it.data.map) || (it.origin && it.origin.data && it.origin.data.map) || it.map)) || null; }
+function ownerOf(it) { return (it && (it.owner || it.address || (it.origin && it.origin.owner) || (it.data && it.data.owner))) || ''; }
+function loadBoard() {
+  if (!ORD_SEARCH) return;
+  var url = ORD_SEARCH + '?q=' + encodeURIComponent(ordQuery(ORD_TAG)) + '&limit=100&offset=0&dir=DESC';
+  fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var rows = (j && (j.results || j)) || [];
+    if (!Array.isArray(rows)) return;
+    var bestBy = {};
+    rows.forEach(function (it) {
+      var m = mapOf(it), own = ownerOf(it); if (!m || !own || m.app !== ORD_TAG.app || m.type !== ORD_TAG.type) return;
+      var sc = parseInt(m.score, 10) || 0, ms = parseInt(m.ms, 10) || 0;
+      if (!plausible(sc, ms)) return;
+      if (!bestBy[own] || sc > bestBy[own].sc) bestBy[own] = { a: own, sc: sc, n: String(m.name || '').slice(0, 14) };
+    });
+    // our own just-minted card, until a block confirms it (then the indexer has it and we drop the local copy)
+    BOARD.local = BOARD.local.filter(function (e) { if (bestBy[e.a] && bestBy[e.a].sc >= e.sc) { sset('pending', 'null'); return false; } return true; });
+    BOARD.local.forEach(function (e) { if (!bestBy[e.a] || e.sc > bestBy[e.a].sc) bestBy[e.a] = { a: e.a, sc: e.sc, n: e.n, pend: true }; });
+    var list = Object.keys(bestBy).map(function (k) { return bestBy[k]; }).sort(function (x, y) { return y.sc - x.sc; }).slice(0, 16);
+    BOARD.top = list.slice(0, 8); BOARD.all = list;
+    // names from Treechat (who owns that address), not from the card itself
+    if (inTreechat() && TCAPI.users && list.length) {
+      TCAPI.users(list.map(function (e) { return e.a; })).then(function (u) {
+        list.forEach(function (e) { var x = u && u[e.a]; e.n = x && x.username ? String(x.username).slice(0, 14) : (e.n ? e.n + '?' : 'ANON'); e.v = !!(x && x.username); });
+        // a player can own cards at two addresses (payment, then ordinals): keep their best row only, by verified name
+        var seen = {}, merged = [];
+        list.forEach(function (e) { var k = e.v ? 'u:' + e.n.toLowerCase() : 'a:' + e.a; if (!seen[k]) { seen[k] = 1; merged.push(e); } });
+        BOARD.top = merged.slice(0, 8);
+      }).catch(function () {});
+    } else list.forEach(function (e) { if (!e.n) e.n = e.a.slice(0, 6); });
+  }).catch(function () {});
+}
+loadBoard();
+setInterval(function () { if (!document.hidden) loadBoard(); }, 5 * 60e3);
+
+// ---- address + script helpers (no libraries) ----
+function b58(a) {
+  var AL = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz', n = [0];
+  for (var i = 0; i < a.length; i++) {
+    var v = AL.indexOf(a[i]); if (v < 0) return null;
+    for (var j = 0; j < n.length; j++) { v += n[j] * 58; n[j] = v & 255; v >>= 8; }
+    while (v) { n.push(v & 255); v >>= 8; }
+  }
+  for (var z = 0; z < a.length && a[z] === '1'; z++) n.push(0);
+  return n.reverse();
+}
+function hex(bytes) { var o = ''; for (var i = 0; i < bytes.length; i++) o += ('0' + (bytes[i] & 255).toString(16)).slice(-2); return o; }
+// P2PKH for an address, only after its checksum verifies (never inscribe to a mistyped address)
+function p2pkhChecked(addr) {
+  var raw = b58(addr || ''), sub = window.crypto && crypto.subtle;
+  if (!raw || raw.length !== 25 || raw[0] !== 0 || !sub) return Promise.resolve(null);
+  return sub.digest('SHA-256', new Uint8Array(raw.slice(0, 21))).then(function (h) { return sub.digest('SHA-256', h); }).then(function (h2) {
+    var c = new Uint8Array(h2); for (var i = 0; i < 4; i++) if (c[i] !== raw[21 + i]) return null;
+    return '76a914' + hex(raw.slice(1, 21)) + '88ac';
+  });
+}
+function push(bytes) {
+  var n = bytes.length, op;
+  if (n === 0) return '00';
+  if (n < 76) op = ('0' + n.toString(16)).slice(-2);
+  else if (n < 256) op = '4c' + ('0' + n.toString(16)).slice(-2);
+  else if (n < 65536) op = '4d' + ('0' + (n & 255).toString(16)).slice(-2) + ('0' + (n >> 8).toString(16)).slice(-2);
+  else return null;
+  return op + hex(bytes);
+}
+var enc = new TextEncoder();
+function pushStr(str) { return push(enc.encode(String(str))); }
+// 1Sat inscription: OP_FALSE OP_IF "ord" OP_1 <type> OP_0 <data> OP_ENDIF + P2PKH + OP_RETURN MAP SET k v ...
+function ordScript(p2pkh, contentType, data, map) {
+  var sc = '0063' + pushStr('ord') + '51' + pushStr(contentType) + '00' + push(data) + '68' + p2pkh;
+  sc += '6a' + pushStr('1PuQa7K62MiKCtssSLKy1kh56WWU7MtUR5') + pushStr('SET');
+  Object.keys(map).forEach(function (k) { sc += pushStr(k) + pushStr(map[k]); });
+  return sc;
+}
+
+// ---- the score card (a tiny pixel PNG the player keeps). Tier = deepest realm reached. ----
+var TIERS = [
+  { n: 'BRONZE', f: '#cd7f32', d: '#6b3d12', in: '#1a0f08' },
+  { n: 'SILVER', f: '#d7dbe0', d: '#5f6d78', in: '#10141a' },
+  { n: 'GOLD', f: '#ffd23f', d: '#a77d14', in: '#1a1406' },
+  { n: 'COSMIC', f: '#b48cff', d: '#3b1d5e', in: '#07041a', stars: true }
+];
+function scoreCard(score, name, level) {
+  var c = document.createElement('canvas'); c.width = 96; c.height = 64;
+  var x = c.getContext('2d'), g0 = g; g = x; x.imageSmoothingEnabled = false;
+  var tr = TIERS[realmFor(level || 1)] || TIERS[0];
+  x.fillStyle = '#1a1020'; x.fillRect(0, 0, 96, 64);
+  x.fillStyle = tr.d; x.fillRect(1, 1, 94, 62); x.fillStyle = tr.f; x.fillRect(2, 2, 92, 60); x.fillStyle = tr.in; x.fillRect(4, 4, 88, 56);
+  if (tr.stars) for (var k = 0; k < 40; k++) { x.fillStyle = k % 3 ? '#83769c' : '#ffffff'; x.fillRect(5 + ((k * 37) % 86), 5 + ((k * 53) % 54), 1, 1); }
+  x.fillStyle = tr.f; for (var i = 0; i < 9; i++) { x.fillRect(8 + i * 10, 4, 3, 1); x.fillRect(8 + i * 10, 59, 3, 1); }
+  text('MACHINE ELVES 8', (96 - textW('MACHINE ELVES 8')) / 2, 8, '#6cffb2', 1);
+  x.drawImage(sprite('gnome'), 8, 20);
+  x.drawImage(BUBC[0], 10, 41); x.drawImage(BUBC[4], 15, 46);
+  var sc = String(score), w = textW(sc, 2);
+  text(sc, Math.max(26, 60 - w / 2), 20, '#ffd23f', 2, '#1a1020');
+  var tl = tr.n + ' CARD'; text(tl, 60 - textW(tl) / 2, 33, tr.f, 1);
+  var lv = 'LEVEL ' + (level || 1); text(lv, 60 - textW(lv) / 2, 41, '#b9c8ff', 1);
+  var nm = String(name || '').toUpperCase().slice(0, 18); text(nm, (96 - textW(nm)) / 2, 51, '#ff77a8', 1);
+  g = g0;
+  return new Promise(function (res) {
+    if (c.toBlob) c.toBlob(function (b) { if (!b) return res(null); b.arrayBuffer().then(function (ab) { res(new Uint8Array(ab)); }); }, 'image/png');
+    else res(null);
+  });
+}
+
+// Where a player's score card goes: their Treechat ORDINALS address when Treechat provides it (viewer().ordinalAddress),
+// else their payment address. Cards at the ordinals address show in the player's ordinals and aren't spent as change.
+function cardAddress(v) { return (v && (v.ordinalAddress || v.paymentAddress)) || ''; }
+function myBoardBest() { var m = 0; (BOARD.all || BOARD.top || []).forEach(function (e) { if (isMe(e.a) && e.sc > m) m = e.sc; }); return m; }
+function postFloor() { return Math.max(BOARD.myBest, myBoardBest()); }   // only post a score that beats your best anywhere
+function isMe(a) { var v = TC.viewer; return !!(v && a && (a === v.ordinalAddress || a === v.paymentAddress)); }
+
+// ---- mint the score card (player confirms in Treechat; 1 sat to their own address + a tiny fee) ----
+function mintScore(run) {
+  if (!inTreechat() || !TC.viewer || BOARD.busy || Date.now() < BOARD.wait || run.score <= postFloor() || run.score <= 0) return;
+  var v = TC.viewer, ms = Math.round(run.t * 1000);
+  if (!plausible(run.score, ms)) return;
+  BOARD.busy = true; BOARD.msg = 'MAKING YOUR SCORE CARD...';
+  var lock;
+  var dest = cardAddress(v);
+  p2pkhChecked(dest).then(function (pk) {
+    if (!pk) throw new Error('no address');
+    lock = pk; return scoreCard(run.score, v.username, run.maxLevel);
+  }).then(function (png) {
+    if (!png) throw new Error('no card');
+    var script = ordScript(lock, 'image/png', png, { app: ORD_TAG.app, type: ORD_TAG.type, score: String(run.score), ms: String(ms), shots: String(run.shots), level: String(run.maxLevel), tier: (TIERS[realmFor(run.maxLevel)] || TIERS[0]).n.toLowerCase(), name: String(v.username || '').slice(0, 32), v: '1' });
+    BOARD.msg = 'CONFIRM IN TREECHAT...';
+    return Promise.resolve(TCAPI.wallet()).then(function (w) {   // wallet() is synchronous in treechat-ordinal 1.0.0
+      return w.createAction({ description: 'Machine Elves 8 high score card (' + run.score + ')', outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'Machine Elves 8 score card' }] });
+    });
+  }).then(function (r) {
+    BOARD.busy = false; BOARD.myBest = run.score; sset('posted', run.score);
+    BOARD.local = [{ a: dest, sc: run.score, n: String(v.username || '').slice(0, 14), v: true, at: Date.now() }];
+    sset('pending', JSON.stringify(BOARD.local[0]));
+    var all = (BOARD.top || []).filter(function (e) { return !isMe(e.a); }).concat(BOARD.local).sort(function (x, y) { return y.sc - x.sc; });
+    BOARD.top = all.slice(0, 8); BOARD.rank = all.findIndex(function (e) { return e.a === dest; }) + 1;
+    BOARD.msg = 'ON CHAIN! #' + BOARD.rank + ' - CONFIRMS NEXT BLOCK'; SFX.realm(); puff(W / 2, 116, P.y, 14);
+    setTimeout(loadBoard, 15 * 60e3);
+  }).catch(function () { BOARD.busy = false; BOARD.wait = Date.now() + 5200; BOARD.msg = 'NOT POSTED - TRY AGAIN ANY TIME'; });
+}
+function boardTable(y0) {
+  var t = BOARD.top; if (!t || !t.length) return false;
+  ctext('HIGH SCORES', y0, P.g, 2, '#1a1020');
+  var cols = ['#ffd23f', '#c2c3c7', '#ffa300'];
+  t.slice(0, 7).forEach(function (e, i) {
+    var y = y0 + 18 + i * 9, me = isMe(e.a);
+    var col = me ? P.g : (cols[i] || '#fff1e8');
+    text((i + 1) + '.', 52, y, col, 1, '#1a1020');
+    text(String(e.n).toUpperCase() + (e.pend ? ' *' : ''), 64, y, col, 1, '#1a1020');
+    var sc = String(e.sc); text(sc, 188 - textW(sc), y, col, 1, '#1a1020');
+  });
+  ctext('SCORES LIVE ON CHAIN', y0 + 18 + Math.min(7, t.length) * 9 + 2, '#83769c', 1);
+  return true;
+}
+
+// ---- buttons (canvas hit-test) ----
+var BTN = [];
+function button(id, label, x, y, w, h, col, ink) {
+  BTN.push({ id: id, x: x, y: y, w: w, h: h });
+  g.fillStyle = '#1a1020'; g.fillRect(x + 1, y + 2, w, h);
+  g.fillStyle = col; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x, y, w, 1);
+  text(label, x + (w - textW(label)) / 2, y + (h - 5) / 2, ink || '#1a1020');
+}
+function hit(px, py) { for (var i = BTN.length - 1; i >= 0; i--) { var b = BTN[i]; if (px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h) return b.id; } return null; }
+
+// ---- render ----
+function wand(t) {
+  // stone dais, the wand (a pixel line at the aim), the loaded blossom, and the gnome on his lever
+  g.fillStyle = '#3b2a6b'; g.fillRect(SX - 14, SY + 4, 28, 4); g.fillStyle = '#6a52b8'; g.fillRect(SX - 12, SY + 4, 24, 1);
+  g.fillStyle = '#251a48'; g.fillRect(SX - 10, SY + 8, 20, 3);
+  var ca = Math.cos(aim), sa = Math.sin(aim);
+  for (var k = 4; k <= WAND + 4; k++) { g.fillStyle = k > WAND ? (Math.floor(t * 8) % 2 ? '#ffffff' : '#ffd23f') : '#c9a8ff'; g.fillRect(Math.round(SX + ca * k), Math.round(SY - sa * k), 1, 1); }
+  if (s.phase === 'play' && !s.shot) bub(s.cur, SX, SY);
+  var gx = SX - 34, gy = SY - 8;
+  draw(s.gnomeT > 0 ? 'gnome2' : 'gnome', gx, gy - (s.gnomeT > 0 ? 1 : 0));
+  g.fillStyle = '#8a5a2b'; var lv = s.gnomeT > 0 ? -1 : 1; for (var j = 0; j < 7; j++) g.fillRect(gx + 15 + Math.round(j * 0.5 * lv), gy + 14 - j, 1, 1);
+  g.fillStyle = '#e43b44'; g.fillRect(gx + 14 + Math.round(3.5 * lv), gy + 6, 3, 2);
+}
+function render(t) {
+  AV = null;
+  BTN = [];
+  g.save();
+  if (shake > 0) g.translate(Math.round((Math.random() - 0.5) * 6 * shake / 0.35), Math.round((Math.random() - 0.5) * 6 * shake / 0.35));
+  bg(t);
+  if (MODE === 'title') {
+    // blossoms drift up behind the title
+    for (var k = 0; k < 9; k++) { var yy = ((150 - t * (12 + k * 2) - k * 40) % 190 + 190) % 190 - 15; bub(k % 6, 16 + k * 26 + Math.sin(t * 1.4 + k) * 5, yy); }
+    var showBoard = booted && bootT > 0.9 && BOARD.top && BOARD.top.length && Math.floor(t / 5) % 2 === 1;
+    if (showBoard) {
+      g.fillStyle = 'rgba(8,6,22,.78)'; g.fillRect(40, 10, 160, 102);
+      boardTable(16);
+      if (Math.floor(t * 2) % 2) ctext('TAP TO PLAY', 124, '#fff1e8', 2, '#1a1020');
+      text('BY DSDA', W - textW('BY DSDA') - 4, 136, '#fff1e8', 1, '#1a1020');
+      return finishFrame(t);
+    }
+    ctext('MACHINE', 8, '#6cffb2', 3, '#1a1020');
+    ctext('ELVES', 26, '#ff77a8', 4, '#1a1020');
+    ctext('8 - B I T', 49, P.y, 1, '#1a1020');
+    draw('gnome', 22, 118 + (Math.floor(t * 3) % 2));
+    draw(Math.floor(t * 10) % 2 ? 'fairy' : 'fairy2', 200 + Math.sin(t * 1.7) * 12, 96 + Math.cos(t * 2.3) * 8);
+    if (TC.viewer) { var nm = 'HI ' + String(TC.viewer.username || '').toUpperCase().slice(0, 16); ctext(nm, 58, P.g, 1, '#1a1020'); if (TC.avatar) AV = [W / 2 - textW(nm) / 2 - 12, 56]; }
+    if (booted && bootT > 0.9) { var hint = 'TAP THE SIGN ^ TO CHANGE SCREENS', hw = textW(hint); g.fillStyle = 'rgba(8,6,22,.8)'; g.fillRect((W - hw) / 2 - 3, 68, hw + 6, 9); ctext(hint, 70, '#b9c8ff', 1); }
+    if (booted && bootT > 0.9) { g.fillStyle = 'rgba(8,6,22,.7)'; g.fillRect(52, 82, 136, 18); ctext('AIM, RELEASE TO FIRE', 84, '#fff1e8', 1); ctext('MATCH 3 BLOSSOMS TO POP', 92, '#c2c3c7', 1); }
+    if (!booted) { if (Math.floor(t * 2) % 2) ctext('PRESS START', 110, '#fff1e8', 2, '#1a1020'); }
+    else if (bootT < 0.9) ctext('READY!', 110, P.y, 2, '#1a1020');
+    else if (Math.floor(t * 2) % 2) ctext('TAP TO PLAY', 110, '#fff1e8', 2, '#1a1020');
+    ctext('BEST ' + best, 128, P.y, 1, '#1a1020');
+    if (inTreechat() && !TC.viewer) button('connect', 'SHOW MY NAME', 8, 148, 58, 9, '#29adff');
+    text('BY DSDA', W - textW('BY DSDA') - 4, 150, '#fff1e8', 1, '#1a1020');
+    if (BUILD) { g.fillStyle = 'rgba(8,6,22,.85)'; g.fillRect(2, 136, textW(BUILD + ' BUILD') + 4, 9); text(BUILD + ' BUILD', 4, 138, P.r, 1); }
+  } else {
+    field(t);
+    each(function (r, c, v) { var yo = s.pushT > 0 ? Math.round(-s.pushT / 0.3 * ROWH) : 0; bub(v, cx(r, c), cy(r) + yo); });
+    if (MODE === 'play' && s.phase === 'play' && !s.shot) {
+      var pr = predict();
+      pr.dots.forEach(function (d, i) { if ((i + Math.floor(t * 10)) % 3) { g.fillStyle = i % 2 ? '#fff1e8' : BCOL[s.cur].h; g.fillRect(Math.round(d[0]), Math.round(d[1]), 1, 1); } });
+      var fy = pr.y - 12 + Math.sin(t * 6) * 2;
+      draw(Math.floor(t * 12) % 2 ? 'fairy' : 'fairy2', pr.x - 4, fy);
+      g.fillStyle = Math.floor(t * 8) % 2 ? '#ffffff' : BCOL[s.cur].f; g.fillRect(Math.round(pr.x) - 1, Math.round(pr.y), 3, 1); g.fillRect(Math.round(pr.x), Math.round(pr.y) - 1, 1, 3);
+    }
+    if (s.shot) bub(s.shot.c, s.shot.x, s.shot.y);
+    wand(t);
+    // HUD: left panel
+    text('SCORE', 4, 5, '#b9c8ff', 1); text(String(s.score), 4, 12, '#fff1e8', 2, '#1a1020');
+    text('LEVEL', 4, 30, '#b9c8ff', 1); text(String(s.level), 4, 37, REALMS[realm.i].ink, 2, '#1a1020');
+    text('NEXT', 4, 56, '#b9c8ff', 1); bub(s.nxt, 10, 69);
+    // right panel
+    text('BEST', 182, 5, '#b9c8ff', 1); text(String(best), 182, 12, P.y, String(best).length > 6 ? 1 : 2, '#1a1020');
+    text('PUSH IN', 182, 30, '#b9c8ff', 1);
+    var left = SHOTS_PER_PUSH - s.shotsThisPush;
+    for (var q = 0; q < SHOTS_PER_PUSH; q++) { g.fillStyle = q < left ? (left === 1 && Math.floor(t * 6) % 2 ? '#e43b44' : '#6cffb2') : '#2a2350'; g.fillRect(182 + q * 9, 38, 7, 7); }
+    if (s.punches.length) { text('PUNCH', 182, 52, Math.floor(t * 8) % 2 ? P.m : P.y, 1); }
+    if (realm.banner > 0 && MODE === 'play') { var st = REALMS[realm.i]; g.fillStyle = 'rgba(8,6,22,.78)'; g.fillRect(FX0, 52, FX1 - FX0, 26); ctext('LEVEL ' + s.level, 55, P.y, 1); ctext(st.name, 63, st.ink, textW(st.name, 2) > FX1 - FX0 - 4 ? 1 : 2, '#1a1020'); }
+  }
+  finishFrame(t);
+}
+function finishFrame(t) {
+  for (var i = fx.length - 1; i >= 0; i--) {
+    var f = fx[i];
+    if (f.b != null) bub(f.b, f.x, f.y);
+    else if (f.p) { g.fillStyle = f.c; g.fillRect(Math.round(f.x), Math.round(f.y), 1, 1); }
+    else text(f.s, f.x - textW(f.s, f.big ? 1 : 1) / 2, f.y - f.t * 18, f.c, 1, '#1a1020');
+  }
+  if (muted) { draw('spk', W - 12, H - 10); g.fillStyle = '#e43b44'; g.fillRect(W - 7, H - 10, 1, 6); g.fillRect(W - 8, H - 8, 3, 1); }
+  if (MODE === 'over') overScreen(t);
+  if (PAL.msgT > 0) { g.fillStyle = 'rgba(8,6,22,.8)'; g.fillRect(0, 68, W, 22); ctext(PAL.list[PAL.i].n, 72, '#fff1e8', 2, '#1a1020'); }
+  g.restore();
+}
+function overScreen(t) {
+  var a = Math.min(1, overT * 2);
+  g.fillStyle = 'rgba(8,6,22,' + (0.74 * a) + ')'; g.fillRect(0, 0, W, H);
+  if (overT < 0.35) return;
+  ctext('GAME OVER', 12, P.r, 3, '#1a1020');
+  ctext(s.reason, 32, '#fff1e8', 1, '#1a1020');
+  ctext(String(s.score), 44, P.y, String(s.score).length > 6 ? 3 : 4, '#1a1020');
+  ctext('LEVEL ' + s.maxLevel + ' - ' + REALMS[realmFor(s.maxLevel)].name, 66, '#b9c8ff', 1, '#1a1020');
+  if (s.newBest) { if (Math.floor(t * 4) % 2) ctext('NEW BEST!', 75, P.g, 1, '#1a1020'); } else ctext('BEST ' + best, 75, '#c2c3c7', 1, '#1a1020');
+  if (TC.viewer) ctext(String(TC.viewer.username || '').toUpperCase().slice(0, 18), 84, P.t, 1, '#1a1020');
+  button('again', 'PLAY AGAIN', W / 2 - 34, 96, 68, 13, '#6cffb2');
+  if (inTreechat()) {
+    if (BOARD.msg) ctext(BOARD.msg, 118, BOARD.rank ? P.g : P.y, 1, '#1a1020');
+    else if (s.score > postFloor() && plausible(s.score, Math.round(s.t * 1000))) {
+      button('board', 'POST SCORE ON CHAIN', W / 2 - 44, 114, 88, 11, '#29adff');
+      ctext('A 1-SAT SCORE CARD YOU KEEP', 128, '#83769c', 1);
+    } else if (postFloor()) ctext('YOUR ON-CHAIN BEST ' + postFloor(), 118, '#c2c3c7', 1, '#1a1020');
+  }
+  ctext('MORE GAMES AT DS-DA.CA', 150, '#c2c3c7', 1, '#1a1020');
+}
+
+// ---- input: aim with the pointer (or arrows / the stick), release to fire ----
+var aiming = false, swallowUp = false;
+function setAim(px, py) {
+  var dx = px - SX, dy = SY - py; if (dy < 3) dy = 3;
+  aim = clamp(Math.atan2(dy, dx), AIM_MIN, AIM_MAX);
+}
+function startOrBoot() {
+  if (!booted) { booted = true; SFX.jingle(); bootT = 0; return true; }       // first tap: power-on jingle
+  if (MODE === 'title') { if (bootT >= 0.9) newGame(); return true; }
+  if (MODE === 'over' && overT > 0.9) { newGame(); return true; }
+  return false;
+}
+function press(px, py) {
+  audio();
+  var b = hit(px, py);
+  if (b === 'mute') { muted = !muted; sset('mute', muted ? 1 : 0); return; }
+  if (b === 'connect') { connect(); return; }
+  if (b === 'board') { var run = s; connect(function () { mintScore(run); }); return; }
+  if (b === 'again') { newGame(); swallowUp = true; return; }
+  if (MODE === 'play') { aiming = true; setAim(px, py); return; }
+  if (MODE === 'over' && overT <= 0.9) return;
+  if (startOrBoot()) swallowUp = true;
+}
+function toCanvas(e) { var r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = toCanvas(e); press(p[0], p[1]); });
+addEventListener('pointermove', function (e) {
+  if (MODE !== 'play' || !(aiming || e.pointerType === 'mouse')) return;
+  var r = cv.getBoundingClientRect(); if (!aiming && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
+  var p = toCanvas(e); setAim(p[0], p[1]);
+});
+addEventListener('pointerup', function () {
+  var was = aiming; aiming = false;
+  if (swallowUp) { swallowUp = false; return; }
+  if (was && MODE === 'play') fire();
+});
+addEventListener('keydown', function (e) {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') { e.preventDefault(); aimVel = -1; }
+  else if (e.code === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); aimVel = 1; }
+  else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Enter') {
+    e.preventDefault(); if (e.repeat) return; audio();
+    if (MODE === 'play') fire(); else startOrBoot();
+  } else if (e.code === 'KeyM') { muted = !muted; sset('mute', muted ? 1 : 0); }
+});
+addEventListener('keyup', function (e) {
+  if ((e.code === 'ArrowLeft' || e.code === 'KeyA') && aimVel < 0) aimVel = 0;
+  if ((e.code === 'ArrowRight' || e.code === 'KeyD') && aimVel > 0) aimVel = 0;
+});
+
+// ---- marquee ----
+var MQF = 0;   // >0: marquee flashing
+var mq = document.getElementById('mq'), mg = mq.getContext('2d');
+function marquee(t) {
+  var g0 = g; g = mg;                                    // reuse the pixel-font painter on the marquee canvas
+  var MW = 176, MH = 22;
+  var flash = MQF > 0 && Math.floor(t * 14) % 2 === 0;
+  mg.fillStyle = flash ? '#6cffb2' : '#0a0b1f'; mg.fillRect(0, 0, MW, MH);
+  for (var i = 0; i < 17; i++) { mg.fillStyle = Math.floor(t * 6 + i) % 3 === 0 ? '#6cffb2' : '#2e3f86'; mg.fillRect(4 + i * 10, 1, 2, 1); mg.fillRect(4 + i * 10, MH - 2, 2, 1); }
+  var hue = flash ? '#1a1020' : ['#6cffb2', '#ff77a8', '#b48cff', '#ffd23f'][Math.floor(t / 1.5) % 4];
+  var wds = BUILD ? 'ELVES8 ' + BUILD : 'ELVES 8-BIT', w = textW(wds, 2); text(wds, (MW - w) / 2, 6, hue, 2, '#1a1020');
+  // the gnome bobs on the left, the fairy flits on the right, blossoms float between
+  mg.drawImage(sprite(Math.floor(t * 2) % 2 ? 'gnome2' : 'gnome'), 4, 4 + (Math.floor(t * 2) % 2));
+  var fxp = Math.round(MW - 22 + Math.sin(t * 2.2) * 5), fyp = Math.round(7 + Math.sin(t * 3.1) * 3);
+  mg.drawImage(sprite(Math.floor(t * 10) % 2 ? 'fairy' : 'fairy2'), fxp, fyp);
+  mg.fillStyle = Math.floor(t * 8) % 2 ? '#ffffff' : '#ffd23f'; mg.fillRect(fxp + 9 + (Math.floor(t * 10) % 3), fyp + 5, 1, 1);
+  mg.drawImage(BUBC[Math.floor(t) % 6], 22, Math.round(6 + Math.sin(t * 2) * 2)); mg.drawImage(BUBC[(Math.floor(t) + 3) % 6], MW - 36, Math.round(6 + Math.cos(t * 2) * 2));
+  g = g0;
+}
+// ---- cabinet buttons + stick ----
+function bindBtn(el, fn, up) {
+  el.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); el.classList.add('on'); fn(e); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (k) { el.addEventListener(k, function (e) { el.classList.remove('on'); if (up) up(e); }); });
+}
+bindBtn(document.getElementById('bFire'), function () { audio(); if (MODE === 'play') fire(); else if (startOrBoot()) {} });
+bindBtn(document.getElementById('bMute'), function () { audio(); muted = !muted; sset('mute', muted ? 1 : 0); });
+// hold the left/right half of the stick to swing the wand
+var STICKEL = document.getElementById('stick');
+STICKEL.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); audio(); var r = STICKEL.getBoundingClientRect(); stickDir = e.clientX < r.left + r.width / 2 ? -1 : 1; try { STICKEL.setPointerCapture(e.pointerId); } catch (x) {} });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (k) { STICKEL.addEventListener(k, function () { stickDir = 0; }); });
+// ---- palette cartridges: tap the marquee ----
+var PAL = { i: +sget('pal', 0) || 0, msgT: 0, list: [
+  { n: 'ORIGINAL' },
+  { n: 'GAME BOY', c: [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]] },
+  { n: 'CGA', c: [[0, 0, 0], [255, 85, 255], [85, 255, 255], [255, 255, 255]] },
+  { n: 'VIRTUAL RED', c: [[0, 0, 0], [85, 0, 0], [170, 0, 0], [255, 40, 40]] }
+] };
+if (PAL.i >= PAL.list.length) PAL.i = 0;
+function present() {
+  var pal = PAL.list[PAL.i].c;
+  if (pal) {
+    var im = g.getImageData(0, 0, W, H), d = im.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var l = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+      var c = pal[l < 46 ? 0 : l < 100 ? 1 : l < 170 ? 2 : 3];
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+    }
+    g.putImageData(im, 0, 0);
+  }
+  out.drawImage(buf, 0, 0);
+  if (AV && TC.avatar) { try { out.drawImage(TC.avatar, AV[0], AV[1], 9, 9); } catch (e) {} }
+}
+function nextPalette() {
+  PAL.i = (PAL.i + 1) % PAL.list.length; PAL.msgT = 1.6; sset('pal', PAL.i);
+  audio(); blip(660, 990, 0.08, 'square', 0.06); MQF = 0.5;
+}
+mq.addEventListener('pointerdown', function (e) { e.preventDefault(); nextPalette(); });
+
+// ---- reactive cabinet ----
+var CAB = document.querySelector('.cab'), CRT = document.querySelector('.crt'), BFIRE = document.getElementById('bFire');
+var NEON = ['rgba(180,140,255,.36)', 'rgba(255,210,63,.32)', 'rgba(41,173,255,.40)', 'rgba(255,119,168,.50)'];
+function neon(i) { CAB.style.setProperty('--glow', NEON[i] || NEON[0]); }
+function retrigger(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function cabFire() { BFIRE.classList.add('on'); setTimeout(function () { BFIRE.classList.remove('on'); }, 90); }
+var pw = document.querySelector('.pwr'); if (pw) pw.addEventListener('animationend', function () { pw.style.display = 'none'; });
+neon(0);
+
+// ---- loop: fixed 60 Hz sim, render every frame ----
+var last = performance.now(), acc = 0, T = 0;
+function frame(now) {
+  var dt = clamp((now - last) / 1000, 0, 0.1); last = now; acc += dt; T += dt;
+  while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
+  if (MODE === 'over') overT += dt;
+  if (shake > 0) shake -= dt;
+  if (realm.banner > 0) realm.banner -= dt;
+  for (var i = fx.length - 1; i >= 0; i--) {
+    var f = fx[i]; f.t += dt;
+    if (f.b != null) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 260 * dt; if (f.y > H + 10) fx.splice(i, 1); }
+    else if (f.p) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 120 * dt; if (f.t > 0.6) fx.splice(i, 1); }
+    else if (f.t > (f.big ? 1.4 : 0.9)) fx.splice(i, 1);
+  }
+  if (MODE === 'title') realm.i = 0;
+  bootT += dt;
+  musicTick();
+  render(T);
+  present();
+  marquee(T);
+  if (PAL.msgT > 0) PAL.msgT -= dt;
+  if (MQF > 0) MQF -= dt;
+  STICKEL.style.transform = MODE === 'play' ? 'rotate(' + clamp((Math.PI / 2 - aim) * 180 / Math.PI * 0.25, -16, 16).toFixed(1) + 'deg)' : '';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+// test hooks: only with ?dev (never in the minted build's normal load)
+if (/[?&]dev\b/.test(location.search)) window.__elves8 = {
+  state: function () { return { shots: s && s.shots, mode: MODE, score: s && s.score, level: s && s.level, phase: s && s.phase, n: s ? count() : 0, shot: !!(s && s.shot), aim: aim, cur: s && s.cur, rows: s && s.grid.length, push: s && s.shotsThisPush, best: best, realm: realm.i }; },
+  start: function () { audio(); booted = true; newGame(); }, aim: function (deg) { aim = clamp(deg * Math.PI / 180, AIM_MIN, AIM_MAX); }, fire: function () { fire(); },
+  grid: function (rows) { s.grid = rows.map(function (r) { return r.map(function (v) { return v < 0 ? null : v; }); }); s.rowShift = 0; },
+  setCur: function (c) { s.cur = c; }, setScore: function (n) { if (s) s.score = n; }, level: function (n) { startLevel(n); },
+  card: function (n, name, lv) { return scoreCard(n, name, lv).then(function (u8) { var b = ''; for (var i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]); return 'data:image/png;base64,' + btoa(b); }); },
+  pal: function () { nextPalette(); }, board: function () { return (BOARD.top || []).map(function (e) { return [e.n, e.sc]; }); }, floor: function () { return postFloor(); },
+  predict: function () { var p = predict(); return [p.x, p.y]; },
+  dump: function () { return { g: s.grid, sh: s.rowShift }; }
+};
+})();
+</script>
+</body></html>
