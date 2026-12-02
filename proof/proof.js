@@ -411,6 +411,10 @@ function initAnchorView() {
                     err.style.display = 'block'; anchorBtn.disabled = false;
                     anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return null;
                 }
+                // The server mints a one-time payment token tied to the txid
+                // + amount paid. Each anchor call spends from its balance
+                // (server-side pricing) — pass it along.
+                state.payment_token = pay.payment_token;
                 // Step 2: anchor all files (in sequence)
                 const filesToAnchor = state.files.length > 0
                     ? state.files.map(f => ({
@@ -446,7 +450,7 @@ function initAnchorView() {
                 return;
             }
             anchorBtn.textContent = 'ANCHORING ' + (i + 1) + '/' + files.length + '…';
-            const body = files[i];
+            const body = { ...files[i], payment_token: state.payment_token };
             apiPost('/api/anchor', body).then(({ ok, j }) => {
                 if (!ok) {
                     // This file failed — log it + move on
