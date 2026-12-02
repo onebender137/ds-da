@@ -107,9 +107,13 @@
   function css() {
     if (document.getElementById('dsda-tips-css')) return;
     var c = '' +
-      '.dtp-ov{position:fixed;inset:0;z-index:2147482500;background:rgba(3,6,12,.72);display:flex;align-items:flex-end;justify-content:center;padding:12px;box-sizing:border-box}' +
-      '@media(min-width:600px){.dtp-ov{align-items:center}}' +
-      '.dtp{width:min(100%,400px);box-sizing:border-box;background:#0b111c;border:1px solid rgba(255,213,74,.45);border-radius:18px;padding:18px 16px 14px;color:#eaf2ff;' +
+      // Centred, not a bottom sheet: in-app browsers (Fundy's URL pill) sit
+      // over the bottom edge. Extra bottom padding keeps it clear of that bar,
+      // and the card scrolls inside itself on short screens.
+      '.dtp-ov{position:fixed;inset:0;z-index:2147482500;background:rgba(3,6,12,.72);display:flex;align-items:center;justify-content:center;' +
+      'padding:calc(12px + env(safe-area-inset-top)) 12px calc(84px + env(safe-area-inset-bottom));box-sizing:border-box}' +
+      '.dtp{max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;' +
+      'width:min(100%,400px);box-sizing:border-box;background:#0b111c;border:1px solid rgba(255,213,74,.45);border-radius:18px;padding:18px 16px 14px;color:#eaf2ff;' +
       'font:500 14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.6)}' +
       '.dtp h3{margin:0 0 2px;font-size:18px;font-weight:800;color:#ffd54a;letter-spacing:.02em}' +
       '.dtp .sub{margin:0 0 14px;color:#9fb0c6;font-size:12.5px}' +
