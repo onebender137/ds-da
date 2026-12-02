@@ -358,15 +358,22 @@
       var list = (r.ok && (r.j.tips || r.j.pending)) || [];
       if (!list.length) { el.style.display = 'none'; return 0; }
       el.style.display = '';
-      var total = list.reduce(function (s, t) { return s + (+t.sats || 0); }, 0);
+      var left = list.slice();
       var h = document.createElement('div'); h.className = 'k';
-      h.innerHTML = '<span>💸 TIPS TO COLLECT</span><span>' + fmt(total) + ' sats · ' + list.length + '</span>';
+      var head = function () {
+        var total = left.reduce(function (s, t) { return s + (+t.sats || 0); }, 0);
+        h.innerHTML = left.length ? '<span>💸 TIPS TO COLLECT</span><span>' + fmt(total) + ' sats · ' + left.length + '</span>'
+                                  : '<span>💸 TIPS COLLECTED</span><span>all in your wallet ✓</span>';
+      };
+      head();
       el.appendChild(h);
-      list.forEach(function (t) { el.appendChild(pendingRow(t)); });
+      list.forEach(function (t) {
+        el.appendChild(pendingRow(t, function () { left = left.filter(function (x) { return x !== t; }); head(); }));
+      });
       return list.length;
     });
   }
-  function pendingRow(t) {
+  function pendingRow(t, onCollected) {
     var row = document.createElement('div'); row.className = 'dtp-pend';
     row.innerHTML = '<div class="t">💸 <b>' + esc(t.from_handle || 'someone') + '</b> tipped you ' + fmt(t.sats) + ' sats</div>' +
       '<button type="button">COLLECT</button><div class="m"></div>';
@@ -414,6 +421,7 @@
         if (!res || res.accepted === false) throw new Error('The wallet didn\'t accept the payment.');
         sfxPlay();
         btn.textContent = '✓ COLLECTED'; say('In your wallet now. Saving…', 'ok');
+        if (onCollected) try { onCollected(); } catch (e) {}
         return api('/api/tips/' + encodeURIComponent(t.tip_id) + '/collected', 'POST', { txid: t.txid || undefined }).then(function (r) {
           say(r.ok ? '✓ ' + fmt(t.sats) + ' sats collected.' : '✓ In your wallet. (The arcade will catch up: ' + (r.j.error || 'HTTP ' + r.status) + ')', 'ok');
           window.dispatchEvent(new CustomEvent('DSDA:tip-collected', { detail: { tip_id: t.tip_id, sats: t.sats } }));
@@ -486,10 +494,10 @@
     return [fmt(sats), 'SATS'];
   }
 
-  function renderSats(el, playerId) {
+  function renderSats(el, playerId, fresh) {
     if (!el || !playerId) return Promise.resolve(null);
     css();
-    return api('/api/player/' + encodeURIComponent(playerId) + '/sats', 'GET', null, false).then(function (r) {
+    return api('/api/player/' + encodeURIComponent(playerId) + '/sats' + (fresh ? '?t=' + Date.now() : ''), 'GET', null, false).then(function (r) {
       if (!r.ok) { el.style.display = 'none'; return null; }
       var j = r.j || {}, won = j.won || {}, tips = j.tips || {};
       var any = (+won.sats || 0) + (+tips.received_sats || 0) + (+tips.sent_sats || 0);
