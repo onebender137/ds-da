@@ -306,10 +306,19 @@
                       customInstructions: JSON.stringify({ derivationPrefix: intent.derivation_prefix, derivationSuffix: intent.derivation_suffix,
                                                            payee: intent.recipient_identity_pubkey }) }],
           labels: ['dsda-tip'],
-          options: { randomizeOutputs: false }
+          // Broadcast BEFORE returning. With the default delayed broadcast the
+          // wallet hands back the signed tx and sends it in the background, so
+          // closing the app right after left a tip "paid" here but never on the
+          // network (seen on staging: WoC 404, tipper's change stuck "sending").
+          options: { randomizeOutputs: false, acceptDelayedBroadcast: false }
         });
       }).then(function (res) {
         if (!res || !res.txid) throw new Error('The wallet didn\'t send the payment.');
+        // A non-delayed send reports per-tx results; anything but success means the
+        // network didn't take it, so nothing is recorded (the wallet releases its coins).
+        var swr = (res.sendWithResults || []).filter(function (x) { return x && x.txid === res.txid; })[0];
+        if (swr && swr.status && swr.status !== 'unproven' && swr.status !== 'sending')
+          throw new Error('The network didn\'t accept the payment (' + swr.status + '). Nothing was recorded; check your wallet balance.');
         // From here the sats have LEFT the wallet: never report "nothing was paid".
         if (!res.tx) {
           done = true;
