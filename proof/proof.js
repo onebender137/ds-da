@@ -303,6 +303,13 @@ function initAnchorView() {
                     if (!ok || !txSt) throw new Error((txSt && txSt.error) || 'tx-status failed');
                     pollDelay = POLL_MS; // healthy answer — back to normal pace
 
+                    if (txSt.found === false) {
+                        // Backend couldn't find the tx anywhere yet (not broadcast, or still propagating)
+                        if (statusEl) statusEl.textContent =
+                            '🔎 Looking for your payment on the network… (if this sticks for more than a few minutes, check your wallet actually sent it)';
+                        if (gen === pollGen) pollTimer = setTimeout(tick, pollDelay);
+                        return;
+                    }
                     if (txSt.double_spend) {
                         stopWaitingAnimations();
                         stopPolling();
