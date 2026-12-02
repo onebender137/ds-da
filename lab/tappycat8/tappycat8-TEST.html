@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TAPPYCAT 8 · DSDA</title>
+<style>
+  html,body{margin:0;height:100%;background:#07060d;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  body{display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(120% 70% at 50% 110%,#2a1640 0%,#07060d 60%)}
+  /* the cabinet: marquee, bezel + CRT, control panel. Width follows the viewport, height stays in view. */
+  .cab{--w:min(96vw,560px,calc((100vh - 16px) / 1.22));width:var(--w);position:relative;
+    background:linear-gradient(90deg,#3b1d5e,#5a2d86 12%,#4a2470 50%,#5a2d86 88%,#3b1d5e);
+    border-radius:calc(var(--w)*.04) calc(var(--w)*.04) calc(var(--w)*.02) calc(var(--w)*.02);
+    padding:calc(var(--w)*.035);box-shadow:0 0 0 3px #1a0d2b,0 0 60px rgba(255,119,168,.18),0 30px 60px rgba(0,0,0,.6)}
+  .cab::before,.cab::after{content:'';position:absolute;top:18%;bottom:6%;width:calc(var(--w)*.018);background:repeating-linear-gradient(#ff77a8 0 8px,#29adff 8px 16px,#ffd23f 16px 24px);opacity:.75}
+  .cab::before{left:calc(var(--w)*.006)} .cab::after{right:calc(var(--w)*.006)}
+  .marq{display:block;width:100%;aspect-ratio:6/1;border-radius:calc(var(--w)*.02);background:#120a1f;
+    box-shadow:inset 0 0 0 2px #ffd23f,0 0 18px rgba(255,210,63,.45);image-rendering:pixelated;image-rendering:crisp-edges}
+  .bezel{margin-top:calc(var(--w)*.03);padding:calc(var(--w)*.04);border-radius:calc(var(--w)*.03);
+    background:linear-gradient(#17101f,#0c0812);box-shadow:inset 0 0 0 2px #2b1d40,inset 0 6px 14px rgba(0,0,0,.7)}
+  .crt{position:relative;border-radius:calc(var(--w)*.035)/calc(var(--w)*.045);overflow:hidden;background:#000;
+    box-shadow:0 0 0 3px #000,0 0 24px rgba(41,173,255,.25)}
+  .crt canvas{display:block;width:100%;height:auto;aspect-ratio:3/2;image-rendering:pixelated;image-rendering:crisp-edges}
+  .crt::after{content:'';position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px),
+               radial-gradient(130% 120% at 50% 50%,rgba(0,0,0,0) 62%,rgba(0,0,0,.55) 100%);
+    mix-blend-mode:multiply}
+  .crt::before{content:'';position:absolute;inset:0;pointer-events:none;z-index:2;
+    background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,0) 35%);animation:flick 4s steps(1) infinite}
+  @keyframes flick{0%,96%{opacity:1}97%{opacity:.6}98%{opacity:1}}
+  .panel{margin-top:calc(var(--w)*.03);height:calc(var(--w)*.2);border-radius:calc(var(--w)*.02);position:relative;
+    background:linear-gradient(#2a1640,#1a0d2b);box-shadow:inset 0 2px 0 rgba(255,255,255,.08),0 6px 0 #12081f;
+    display:flex;align-items:center;justify-content:space-around;padding:0 6%}
+  .stick{position:relative;width:calc(var(--w)*.13);height:calc(var(--w)*.13)}
+  .stick i{position:absolute;left:50%;bottom:20%;width:14%;height:55%;transform:translateX(-50%);background:linear-gradient(90deg,#999,#eee,#888);border-radius:3px}
+  .stick b{position:absolute;left:50%;top:0;width:52%;height:52%;transform:translateX(-50%);border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff9ab0,#e43b44 55%,#7a1020);box-shadow:0 3px 6px rgba(0,0,0,.5)}
+  .stick s{position:absolute;left:10%;right:10%;bottom:6%;height:26%;border-radius:50%;background:#0b0611;box-shadow:inset 0 2px 4px #000}
+  .btns{display:flex;gap:calc(var(--w)*.04);align-items:center}
+  .btn{appearance:none;border:0;cursor:pointer;border-radius:50%;width:calc(var(--w)*.12);height:calc(var(--w)*.12);position:relative;
+    box-shadow:0 5px 0 rgba(0,0,0,.55),inset 0 -4px 0 rgba(0,0,0,.25),inset 0 3px 0 rgba(255,255,255,.35)}
+  .btn:active,.btn.on{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.55),inset 0 -2px 0 rgba(0,0,0,.25)}
+  .btn.a{background:#00e436}.btn.b{background:#ffd23f;width:calc(var(--w)*.085);height:calc(var(--w)*.085)}
+  .lbl{position:absolute;left:50%;top:108%;transform:translateX(-50%);font:700 calc(var(--w)*.022)/1 monospace;color:#c9a8ff;letter-spacing:.12em;white-space:nowrap}
+  .coin{position:absolute;left:50%;bottom:8%;transform:translateX(-50%);width:calc(var(--w)*.05);height:calc(var(--w)*.02);background:#0b0611;border-radius:2px;box-shadow:0 0 0 2px #ff3d3d55,0 0 8px #ff3d3d}
+  @media (prefers-reduced-motion:reduce){.crt::before{animation:none}}
+</style>
+</head><body>
+<div class="cab">
+  <canvas class="marq" id="mq" width="120" height="20"></canvas>
+  <div class="bezel"><div class="crt"><canvas id="c" width="240" height="160"></canvas></div></div>
+  <div class="panel">
+    <div class="stick"><s></s><i></i><b></b></div>
+    <span class="coin" title="insert coin"></span>
+    <div class="btns">
+      <button class="btn b" id="bMute" aria-label="Sound on/off"><span class="lbl">SOUND</span></button>
+      <button class="btn a" id="bFlap" aria-label="Flap"><span class="lbl">FLAP</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Treechat bridge: paste the full treechat-ordinal.js (https://treechat.com/treechat-ordinal.js) HERE before minting.
+     Until then the game runs standalone (no Treechat names). ===== -->
+<script>// treechat-ordinal.js 1.0.0: what an HTML ordinal uses to talk to the Treechat page it runs in.
+// Docs: https://treechat.com/treechat-ordinal
+//
+// Paste this whole file into your ordinal's HTML inside any <script> tag (plain or
+// type="module"), before your own code. It declares treechat, createTreechat and
+// TreechatError; then, in a module script or an async function:
+//
+//     const context = await treechat.context() // null outside Treechat
+//
+// Generated from bsv/ordinalClient/treechat-ordinal.js by build.cjs --paste; edit that file.
+
+const { treechat, createTreechat, TreechatError } = (() => {
+const VERSION = '1.0.0'
+
+// How long each kind of call may wait. getViewer waits on the viewer's Connect, and a
+// payment may wait on the viewer and then on the network.
+const CONTEXT_TIMEOUT_MS = 2500
+const VIEWER_TIMEOUT_MS = 10 * 60 * 1000
+const LOOKUP_TIMEOUT_MS = 30 * 1000
+const ACTION_TIMEOUT_MS = 10 * 1000
+const WALLET_TIMEOUT_MS = 75 * 60 * 1000
+// Treechat answers at most 50 addresses per getUsers call.
+const USERS_PER_CALL = 50
+// Calls a Treechat that predates capabilities (context version 1) answers.
+const VERSION_1_CAPABILITIES = ['getContext', 'getViewer']
+const WALLET_CALLS = [
+    'getVersion',
+    'getNetwork',
+    'isAuthenticated',
+    'waitForAuthentication',
+    'getPublicKey',
+    'createAction',
+    'signAction',
+    'abortAction',
+]
+
+/** An error from the embedding page, with the BRC-100 error code when it sent one. */
+class TreechatError extends Error {
+    constructor(message, code) {
+        super(message)
+        this.name = 'TreechatError'
+        this.code = code
+    }
+}
+
+/**
+ * A client for the page embedding `self`. Ordinals use the `treechat` export; this is for
+ * tests and for pages that embed more than one level deep.
+ * @param {{ self?: Window, target?: Window | null }} options
+ */
+function createTreechat({ self = globalThis.window, target } = {}) {
+    const parent =
+        target === undefined ? (self && self.parent !== self ? self.parent : null) : target
+    const prefix = `treechat-ordinal-${Math.random().toString(36).slice(2, 10)}`
+    const pending = new Map()
+    let nextId = 0
+    let listening = false
+    // The calls this page answers, from its first context. A failed ask is not kept.
+    let supported
+
+    function onMessage(event) {
+        if (event.source !== parent) return
+        const data = event.data
+        if (!data || data.isInvocation !== false || !pending.has(data.id)) return
+        const { resolve, reject, timer } = pending.get(data.id)
+        clearTimeout(timer)
+        pending.delete(data.id)
+        if (data.status === 'success') resolve(data.result)
+        else reject(new TreechatError(data.description || 'The call failed', data.code))
+    }
+
+    function send(type, call, args, timeoutMs) {
+        if (!parent) return Promise.reject(new TreechatError('Not running inside a page'))
+        if (!listening) {
+            self.addEventListener('message', onMessage)
+            listening = true
+        }
+        return new Promise((resolve, reject) => {
+            const id = `${prefix}-${++nextId}`
+            const timer = setTimeout(() => {
+                pending.delete(id)
+                reject(new TreechatError(`No answer to ${call}`))
+            }, timeoutMs)
+            pending.set(id, { resolve, reject, timer })
+            // The embedding page's origin isn't known ahead of time (treechat.com, its app
+            // host, a staging host), so the message goes to whichever page embeds the
+            // ordinal. Nothing sent here is secret.
+            parent.postMessage({ type, isInvocation: true, id, call, args }, '*')
+        })
+    }
+
+    const treechatCall = (call, args = {}, timeoutMs = ACTION_TIMEOUT_MS) =>
+        send('TREECHAT', call, args, timeoutMs)
+
+    function capabilities() {
+        if (!supported) {
+            supported = api.context().then(found => {
+                if (!found) supported = undefined
+                else if (Array.isArray(found.capabilities)) return found.capabilities
+                else if (found.version === 1) return VERSION_1_CAPABILITIES
+                return []
+            })
+        }
+        return supported.then(list => list || [])
+    }
+
+    async function requireCapability(name) {
+        if (!(await capabilities()).includes(name)) {
+            throw new TreechatError(`This page does not support ${name}`, 2)
+        }
+    }
+
+    const api = {
+        version: VERSION,
+
+        /** Whether the ordinal is embedded in a page at all (not whether it is Treechat). */
+        get embedded() {
+            return !!parent
+        },
+
+        /**
+         * Where the ordinal runs: { version, capabilities, ordinal, creator, owner,
+         * viewerIsOwner, post, theme }, or null outside Treechat. viewerIsOwner is null until
+         * the viewer connects; ask again after viewer() to learn it.
+         */
+        context() {
+            return treechatCall('getContext', {}, CONTEXT_TIMEOUT_MS).catch(() => null)
+        },
+
+        /** Whether this Treechat answers a call, e.g. supports('getUsers'). */
+        async supports(name) {
+            return (await capabilities()).includes(name)
+        },
+
+        /**
+         * The viewer: { username, avatarUrl, identityKey, paymentAddress }. Treechat asks the
+         * viewer to Connect the first time; rejects if they decline.
+         */
+        async viewer() {
+            await requireCapability('getViewer')
+            return treechatCall('getViewer', {}, VIEWER_TIMEOUT_MS)
+        },
+
+        /**
+         * Treechat names behind payment addresses: { [address]: { username, avatarUrl } |
+         * null }. Needs no Connect. Any number of addresses; they are asked 50 at a time.
+         * Treechat allows each ordinal 500 distinct addresses per visit.
+         * @param {string[]} addresses
+         */
+        async users(addresses) {
+            if (!Array.isArray(addresses))
+                throw new TreechatError('users() takes a list of addresses', 6)
+            await requireCapability('getUsers')
+            const wanted = [...new Set(addresses)]
+            const result = {}
+            for (let start = 0; start < wanted.length; start += USERS_PER_CALL) {
+                const batch = wanted.slice(start, start + USERS_PER_CALL)
+                Object.assign(
+                    result,
+                    await treechatCall('getUsers', { addresses: batch }, LOOKUP_TIMEOUT_MS),
+                )
+            }
+            return result
+        },
+
+        /** Opens a Treechat profile. Only a user this ordinal was shown (by users(), viewer(),
+         * or as the context's creator or owner) can be opened. */
+        async openProfile(username) {
+            await requireCapability('openProfile')
+            await treechatCall('openProfile', { username })
+        },
+
+        /** Opens the post the ordinal is in. */
+        async openPost() {
+            await requireCapability('openPost')
+            await treechatCall('openPost')
+        },
+
+        /**
+         * A BRC-100 wallet over the embedding page (getVersion, getNetwork, isAuthenticated,
+         * waitForAuthentication, getPublicKey, createAction, signAction, abortAction). Each
+         * method takes the BRC-100 args object and resolves to its result.
+         */
+        wallet() {
+            return Object.fromEntries(
+                WALLET_CALLS.map(call => [
+                    call,
+                    (args = {}) => send('CWI', call, args, WALLET_TIMEOUT_MS),
+                ]),
+            )
+        },
+    }
+    return api
+}
+
+const treechat = createTreechat()
+
+return { treechat, createTreechat, TreechatError }
+})()</script>
+
+<script>
+(function () {
+'use strict';
+/* ============================================================
+   TAPPYCAT 8 — an 8-bit TappyCat for Treechat. One file, no network.
+   Same moves as the ds-da.ca cabinet: flap, land on cucumbers, chain
+   combos (up to x5), pounce the bird (+10), dodge the superdog.
+   Made by DSDA · ds-da.ca · no tips, no prizes: just the game
+   ============================================================ */
+
+// ---- config (fill before minting) ----
+var BUILD = 'TEST';                  // 'TEST' for the test mint (shown on the title + marquee); '' for the final
+var KEY = 'dsda:tappy8:';        // localStorage is shared by every ordinal on the origin: prefix everything
+// On-chain board: each posted best is a 1Sat ordinal "score card" (a little PNG) inscribed to the player's own
+// Treechat address, tagged with MAP app=tappycat8 type=score. The board reads them back from GorillaPool's indexer
+// (the same host Treechat serves ordinals from). No DSDA server. Unreachable indexer = board hides, game plays on.
+var ORD_SEARCH = 'https://ordinals.gorillapool.io/api/inscriptions/search';
+var ORD_TAG = { app: 'tappycat8', type: BUILD ? 'score-test' : 'score' };   // the TEST build reads/writes its own cards, so the final board starts clean
+// GorillaPool search (confirmed with Danny against the live API, Dec 1 2026): GET ?q=<base64 of {"map":{...}}>&limit&offset&dir=DESC.
+// Reply: a JSON array; MAP at item.data.map, current address at item.owner. Confirmed blocks only (no mempool).
+function ordQuery(m) { return btoa(JSON.stringify({ map: m })); }
+
+// ---- canvas ----
+var W = 240, H = 160;
+var cv = document.getElementById('c'), g = cv.getContext('2d');
+g.imageSmoothingEnabled = false;
+// canvas size comes from the cabinet's CSS (width:100%, 3:2)
+
+// ---- storage ----
+function sget(k, d) { try { var v = localStorage.getItem(KEY + k); return v == null ? d : v; } catch (e) { return d; } }
+function sset(k, v) { try { localStorage.setItem(KEY + k, String(v)); } catch (e) {} }
+var best = +sget('best', 0) || 0;
+var muted = sget('mute', '0') === '1';
+
+// ---- palette (PICO-ish) ----
+var P = {
+  k: '#1a1020', K: '#2b1d14', o: '#f08a24', d: '#b8581a', w: '#fff1e8', e: '#7fe05b', p: '#ff9fb1',
+  G: '#2f9e44', g: '#7ee081', D: '#1b5e2b', y: '#ffd23f', Y: '#ffa300', r: '#e43b44', R: '#9e1b2a',
+  b: '#8a5a2b', B: '#5c3a1a', t: '#29adff', T: '#1d5f9e', s: '#c2c3c7', S: '#83769c', c: '#00e436', m: '#ff77a8', n: '#ab5236'
+};
+
+// ---- sprites (strings, '.' = clear) ----
+var SPR = {
+  cat: [
+    '.........K...K..',
+    '........KoK.KoK.',
+    '........KooKooK.',
+    '...K....KoooooK.',
+    '..KoK..KoekoekoK',
+    '..KdK..KooopoooK',
+    '...KdK.KKowwwoK.',
+    '....KKKoooKKKK..',
+    '....KoodoodooK..',
+    '....KoodoodooK..',
+    '....KwwooooowwK.',
+    '....KwK.K.KwK...'
+  ],
+  catJump: [
+    '.........K...K..',
+    '........KoK.KoK.',
+    '..K.....KooKooK.',
+    '.KoK....KoooooK.',
+    '.KdK...KoekoekoK',
+    '..KdK..KooopoooK',
+    '...KdK.KKowwwoK.',
+    '....KKKoooKKKK..',
+    '...KoodoodooK...',
+    '..KoodoodooK....',
+    '.KwwoooooowwK...',
+    'KwK.......KwK...'
+  ],
+  dog: [
+    '..............KK....',
+    '.............KyyK...',
+    'rr..........KyyyyKK.',
+    'rRr........KtTKTtyyK',
+    '.rRr....KKKyyyyyyykK',
+    '..rRrr.KyyyyyyyyyKK.',
+    '...rRrKyyyyyyyyyK...',
+    '....rKyyyyyyyyyyK...',
+    '.....KyKKyyyyKKyK...',
+    '.....KK..KK...KK....'
+  ],
+  bird: [
+    '..KKK.......',
+    '.KTttK......',
+    '..KTttK.....',
+    '.KttmmcKKKKK',
+    'KcttmmcK....',
+    '.KKccKK.....'
+  ],
+  bird2: [
+    '............',
+    '..KKK.......',
+    '.KttmmcKKKKK',
+    'KcTTmmcK....',
+    '.KTttKK.....',
+    'KTtKK.......'
+  ],
+  spk: ['...K.', '..KK.', 'KKKK.', 'KKKK.', '..KK.', '...K.'],
+  heart: ['.r.r.', 'rrrrr', 'rrrrr', '.rrr.', '..r..']
+};
+var CACHE = {};
+function sprite(name) {
+  if (CACHE[name]) return CACHE[name];
+  var rows = SPR[name], c = document.createElement('canvas');
+  c.width = rows[0].length; c.height = rows.length;
+  var x = c.getContext('2d');
+  rows.forEach(function (r, j) { for (var i = 0; i < r.length; i++) if (r[i] !== '.') { x.fillStyle = P[r[i]]; x.fillRect(i, j, 1, 1); } });
+  return (CACHE[name] = c);
+}
+function draw(name, x, y, flip) {
+  var s = sprite(name); x = Math.round(x); y = Math.round(y);
+  if (flip) { g.save(); g.scale(-1, 1); g.drawImage(s, -x - s.width, y); g.restore(); } else g.drawImage(s, x, y);
+}
+
+// ---- 3x5 pixel font ----
+var FONT = {
+  A:'010101111101101',B:'110101110101110',C:'011100100100011',D:'110101101101110',E:'111100110100111',F:'111100110100100',
+  G:'011100101101011',H:'101101111101101',I:'111010010010111',J:'001001001101010',K:'101101110101101',L:'100100100100111',
+  M:'101111111101101',N:'110101101101101',O:'010101101101010',P:'110101110100100',Q:'010101101110011',R:'110101110101101',
+  S:'011100010001110',T:'111010010010010',U:'101101101101111',V:'101101101101010',W:'101101111111101',X:'101101010101101',
+  Y:'101101010010010',Z:'111001010100111','0':'111101101101111','1':'010110010010111','2':'110001010100111','3':'110001010001110',
+  '4':'101101111001001','5':'111100110001110','6':'011100111101111','7':'111001010010010','8':'111101111101111','9':'111101111001110',
+  '.':'000000000000010',':':'000010000010000','!':'010010010000010','+':'000010111010000','-':'000000111000000','x':'000101010101000',
+  '/':'001001010100100','?':'110001010000010',"'":'010010000000000','#':'101111101111101','@':'010101111100011',' ':'000000000000000',
+  '<':'001010100010001','>':'100010001010100','(':'010100100100010',')':'010001001001010','=':'000111000111000','&':'010101010101011',',':'000000000010100'
+};
+function textW(s, sc) { return s.length * 4 * (sc || 1) - (sc || 1); }
+function text(s, x, y, col, sc, shadow) {
+  sc = sc || 1; s = String(s).toUpperCase();
+  if (shadow) text(s, x + sc, y + sc, shadow, sc);
+  g.fillStyle = col;
+  for (var n = 0; n < s.length; n++) {
+    var f = FONT[s[n]] || FONT['?'];
+    for (var b = 0; b < 15; b++) if (f[b] === '1') g.fillRect(Math.round(x) + n * 4 * sc + (b % 3) * sc, Math.round(y) + ((b / 3) | 0) * sc, sc, sc);
+  }
+}
+function ctext(s, y, col, sc, shadow) { text(s, (W - textW(String(s), sc)) / 2, y, col, sc, shadow); }
+
+// ---- sound: tiny square-wave chip ----
+var AC = null;
+function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (AC && AC.state === 'suspended') AC.resume(); }
+function blip(f0, f1, dur, type, vol) {
+  if (muted || !AC) return;
+  var t = AC.currentTime, o = AC.createOscillator(), v = AC.createGain();
+  o.type = type || 'square'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+  v.gain.setValueAtTime(vol || 0.08, t); v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+var SFX = {
+  flap: function () { blip(380, 620, 0.09, 'square', 0.05); },
+  land: function (n) { blip(330 * Math.pow(1.122, Math.min(n, 8)), 660 * Math.pow(1.122, Math.min(n, 8)), 0.08, 'square', 0.06); },
+  combo: function () { blip(660, 1320, 0.12, 'triangle', 0.09); setTimeout(function () { blip(990, 1980, 0.12, 'triangle', 0.08); }, 70); },
+  lost: function () { blip(300, 140, 0.18, 'square', 0.05); },
+  gotcha: function () { [523, 659, 784, 1047].forEach(function (f, i) { setTimeout(function () { blip(f, f, 0.07, 'square', 0.07); }, i * 55); }); },
+  bark: function () { blip(220, 120, 0.1, 'sawtooth', 0.07); setTimeout(function () { blip(240, 110, 0.12, 'sawtooth', 0.07); }, 120); },
+  over: function () { [392, 330, 262, 196].forEach(function (f, i) { setTimeout(function () { blip(f, f * 0.97, 0.14, 'square', 0.07); }, i * 120); }); },
+  stage: function () { [523, 784, 1047].forEach(function (f, i) { setTimeout(function () { blip(f, f, 0.09, 'triangle', 0.08); }, i * 80); }); },
+  jingle: function () { [[523,0],[659,90],[784,180],[1047,270],[784,400],[1047,490],[1319,580]].forEach(function (n) { setTimeout(function () { blip(n[0], n[0], 0.11, 'square', 0.07); blip(n[0] / 2, n[0] / 2, 0.11, 'triangle', 0.06); }, n[1]); }); setTimeout(function () { blip(1568, 1568, 0.35, 'square', 0.06); blip(784, 784, 0.35, 'triangle', 0.07); }, 700); }
+};
+// little bass+arp loop while playing
+var music = { on: false, step: 0, next: 0 };
+var BASS = [110, 110, 147, 131, 110, 110, 165, 147], ARP = [440, 523, 659, 523, 587, 698, 880, 698];
+function musicTick() {
+  if (!music.on || muted || !AC) return;
+  while (music.next < AC.currentTime + 0.12) {
+    var i = music.step % 8, t = music.next;
+    if (music.step % 2 === 0) note(BASS[i], t, 0.22, 'triangle', 0.09);
+    note(ARP[(music.step + (stage.i * 2)) % 8] * (stage.i >= 3 ? 2 : 1), t, 0.07, 'square', 0.018);
+    music.step++; music.next += 0.15;
+  }
+}
+function note(f, t, d, type, vol) {
+  var o = AC.createOscillator(), v = AC.createGain(); o.type = type; o.frequency.value = f;
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + d + 0.02);
+}
+
+// ---- world ↔ screen ----
+var U = 7, OX = 56, CATX = -4, OY = 96;
+function sx(x) { return OX + (x - CATX) * U; }
+function sy(y) { return OY - y * U; }
+
+// ---- stages (by score) ----
+var STAGES = [
+  { at: 0,   name: 'KITCHEN', sky: ['#3b2a4a', '#5a3d5c'], ink: '#ffd23f' },
+  { at: 25,  name: 'BACKYARD', sky: ['#29adff', '#9ad7ff'], ink: '#1a1020' },
+  { at: 60,  name: 'SUNSET SKY', sky: ['#ff6c24', '#ffa36b'], ink: '#1a1020' },
+  { at: 100, name: 'OUTER SPACE', sky: ['#05030f', '#12093a'], ink: '#ffd23f' }
+];
+var stage = { i: 0, banner: 0 };
+function stageFor(score) { var i = 0; for (var k = 0; k < STAGES.length; k++) if (score >= STAGES[k].at) i = k; return i; }
+
+// ---- game state ----
+var MODE = 'title';   // title | play | over
+var bootT = 0;
+var s = null, fx = [], scroll = 0, shake = 0, flapQ = false, overT = 0, booted = false;
+var GRAV = -35, JUMP = 13.5, BASE = 8, CEIL = 8;
+function rnd() { return Math.random(); }
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function newGame() {
+  s = { score: 0, streak: 0, catY: -0.25, catV: 0, grounded: true, air: 0, grace: 1, spawnT: 0, lastY: -0.4,
+        cuks: [{ x: CATX, y: -1.2, len: 7, scored: true }, { x: 4, y: -0.8, len: 3.5 + rnd() * 1.5 }, { x: 11, y: 0.2, len: 3.5 + rnd() * 1.5 }, { x: 18, y: -0.4, len: 3.5 + rnd() * 1.5 }],
+        dogs: [], dogT: 0, birdT: 5, swoop: null, reason: '', newBest: false, t: 0, flaps: 0 };
+  fx = []; stage.i = 0; stage.banner = 2.2; MODE = 'play';
+  music.on = true; music.step = 0; if (AC) music.next = AC.currentTime + 0.05;
+}
+function pop(x, y, str, col, big) { fx.push({ x: x, y: y, s: str, c: col, t: 0, big: big }); }
+function puff(x, y, col, n) { for (var i = 0; i < n; i++) fx.push({ x: x, y: y, vx: (rnd() - 0.5) * 50, vy: -rnd() * 50, c: col, t: 0, p: 1 }); }
+
+function step(dt) {
+  if (MODE !== 'play') return;
+  s.t += dt;
+  if (s.grace > 0) s.grace -= dt;
+  var speed = BASE + Math.min(s.score * 0.07, 6);
+  scroll += speed * dt;
+  if (flapQ) { flapQ = false; s.flaps++; s.catV = JUMP; s.grounded = false; SFX.flap(); puff(sx(CATX) - 2, sy(s.catY) + 6, P.w, 3); }
+  s.catV += GRAV * dt; s.catY += s.catV * dt;
+  if (s.catY > CEIL) { s.catY = CEIL; if (s.catV > 0) s.catV = 0; }
+
+  s.spawnT += dt;
+  if (s.spawnT > Math.max(1.05, 1.7 - s.score * 0.012)) {
+    s.spawnT = 0;
+    var y = clamp(s.lastY + (rnd() * 5.2 - 3.0), -2.5, 5); s.lastY = y;
+    s.cuks.push({ x: 22, y: y, len: 3.5 + rnd() * 1.5 });
+  }
+  var was = s.grounded; s.grounded = false;
+  var bot = s.catY - 0.5, top0 = s.catY + 0.5;
+  for (var i = s.cuks.length - 1; i >= 0; i--) {
+    var c = s.cuks[i]; c.x -= speed * dt;
+    var half = c.len / 2, top = c.y + 0.45, under = c.y - 0.45;
+    if (Math.abs(CATX - c.x) < half + 0.6) {
+      if (s.catV <= 0 && bot <= top + 0.15 && bot >= top - 0.95) {
+        s.catY = top + 0.5; s.catV = 0; s.grounded = true;
+        if (!was && s.air > 0.15) puff(sx(CATX), sy(top), P.g, 4);
+        if (!c.scored) {
+          c.scored = true; s.streak++;
+          var pts = Math.min(s.streak, 5); s.score += pts;
+          pop(sx(c.x), sy(top) - 8, '+' + pts, pts >= 3 ? P.y : P.w);
+          if (s.streak >= 2) { pop(sx(CATX), sy(s.catY) - 20, 'x' + s.streak + ' COMBO', P.y, true); SFX.combo(); } else SFX.land(s.streak);
+        }
+      } else if (s.grace <= 0 && bot < top - 0.95 && top0 > under) { return die('BONKED A CUKE'); }
+    }
+    if (!c.scored && !c.skipped && c.x + half < CATX - 1.5) { c.skipped = true; if (s.streak >= 2) { pop(sx(CATX), sy(s.catY) - 18, 'COMBO LOST', P.r); SFX.lost(); } s.streak = 0; }
+    if (c.x < -16) s.cuks.splice(i, 1);
+  }
+  s.air = s.grounded ? 0 : s.air + dt;
+  if (s.catY < -10) return die('FELL OFF THE CUKES');
+
+  // bird
+  if (s.swoop) {
+    var w = s.swoop; w.t += dt; var p = w.t / w.dur;
+    if (p >= 1) { s.swoop = null; s.birdT = 0; }
+    else {
+      w.x = 18 + (-14 - 18) * p; w.y = w.baseY + Math.sin(p * Math.PI * 2) * 2;
+      var dx = w.x - CATX, dy = w.y - s.catY;
+      if (Math.sqrt(dx * dx + dy * dy) < 1.4) {
+        s.score += 10; s.swoop = null; s.birdT = -4; shake = 0.25;
+        pop(sx(w.x), sy(w.y) - 6, '+10 GOTCHA', P.c, true); puff(sx(w.x), sy(w.y), P.t, 10); SFX.gotcha();
+      }
+    }
+  } else { s.birdT += dt; if (s.birdT > 9 + rnd() * 5) s.swoop = { t: 0, dur: 3.2, baseY: rnd() * 4, x: 18, y: 0 }; }
+
+  // superdog
+  if (s.score >= 6) {
+    s.dogT += dt;
+    if (s.dogT > Math.max(5, 10 - s.score * 0.06)) { s.dogT = 0; var yy = clamp(s.catY + (rnd() * 4 - 2), -1.5, 6); s.dogs.push({ x: 26, y: yy, b: yy, t: 0, barked: false }); }
+  }
+  for (var j = s.dogs.length - 1; j >= 0; j--) {
+    var d = s.dogs[j]; d.t += dt; d.x -= speed * 1.7 * dt; d.y = d.b + Math.sin(d.t * 3) * 0.5;
+    if (!d.barked && d.x < 9) { d.barked = true; SFX.bark(); pop(sx(d.x), sy(d.y) - 12, 'WOOF', P.y); }
+    if (s.grace <= 0) { var ex = d.x - CATX, ey = d.y - s.catY; if (Math.sqrt(ex * ex + ey * ey) < 1.2) return die('SUPERDOG GOT YOU'); }
+    if (d.x < -16) s.dogs.splice(j, 1);
+  }
+
+  var si = stageFor(s.score);
+  if (si !== stage.i) { stage.i = si; stage.banner = 2.2; SFX.stage(); }
+  if (stage.banner > 0) stage.banner -= dt;
+}
+function die(why) {
+  s.reason = why; MODE = 'over'; overT = 0; shake = 0.35; music.on = false; SFX.over();
+  puff(sx(CATX), sy(s.catY), P.o, 14);
+  if (s.score > best) { best = s.score; s.newBest = true; sset('best', best); }
+  BOARD.msg = ''; BOARD.rank = 0;
+}
+
+// ---- backgrounds ----
+var STARS = []; for (var i0 = 0; i0 < 70; i0++) STARS.push({ x: Math.random() * W, y: Math.random() * H, z: 0.2 + Math.random() * 0.8 });
+function bg(t) {
+  var st = STAGES[stage.i], gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, st.sky[0]); gr.addColorStop(1, st.sky[1]); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  var sc = scroll * U;
+  if (stage.i === 0) {          // kitchen: tiles, cabinets, a window
+    g.fillStyle = '#4a3557'; for (var x = -(sc * 0.2 % 24); x < W; x += 24) g.fillRect(x, 0, 1, 110);
+    g.fillStyle = '#6b4a2e'; g.fillRect(0, 18, W, 3);
+    for (var c = -(sc * 0.35 % 60); c < W; c += 60) { g.fillStyle = '#7a5533'; g.fillRect(c + 4, 22, 46, 26); g.fillStyle = '#5c3f25'; g.fillRect(c + 26, 24, 1, 22); g.fillStyle = P.y; g.fillRect(c + 22, 34, 2, 2); g.fillRect(c + 29, 34, 2, 2); }
+    var wx = 150 - (sc * 0.1 % 300); g.fillStyle = '#9ad7ff'; g.fillRect(wx, 56, 34, 24); g.fillStyle = '#ffffff'; g.fillRect(wx + 16, 56, 2, 24); g.fillRect(wx, 67, 34, 2);
+    for (var f = -(sc * 0.6 % 16); f < W; f += 16) for (var r = 0; r < 2; r++) { g.fillStyle = (Math.floor((f + sc * 0.6) / 16) + r) % 2 ? '#2a1d33' : '#c2c3c7'; g.fillRect(f, 144 + r * 8, 16, 8); }
+  } else if (stage.i === 1) {   // backyard: clouds, fence, grass
+    g.fillStyle = '#ffffff'; for (var k = 0; k < 4; k++) { var cx = ((k * 80 - sc * 0.15) % 320 + 320) % 320 - 40; g.fillRect(cx, 20 + k % 2 * 14, 26, 6); g.fillRect(cx + 5, 16 + k % 2 * 14, 14, 4); }
+    g.fillStyle = '#c98a4b'; for (var fx0 = -(sc * 0.4 % 10); fx0 < W; fx0 += 10) { g.fillRect(fx0, 108, 8, 30); g.fillRect(fx0 + 2, 106, 4, 2); }
+    g.fillStyle = '#9e6a35'; g.fillRect(0, 116, W, 2); g.fillRect(0, 128, W, 2);
+    g.fillStyle = P.G; g.fillRect(0, 138, W, 22); g.fillStyle = P.D; for (var gg = -(sc % 6); gg < W; gg += 6) g.fillRect(gg, 138, 2, 3);
+  } else if (stage.i === 2) {   // sunset sky: sun, long clouds, birds far off
+    g.fillStyle = '#ffe28a'; g.beginPath(); g.arc(180, 120, 26, 0, 7); g.fill();
+    g.fillStyle = '#ff9a5c'; for (var b2 = 0; b2 < 5; b2++) { var bx = ((b2 * 70 - sc * (0.1 + b2 * 0.05)) % 350 + 350) % 350 - 60; g.fillRect(bx, 40 + b2 * 18, 60, 4); g.fillRect(bx + 10, 37 + b2 * 18, 30, 3); }
+    g.fillStyle = '#7a2a3a'; for (var b3 = 0; b3 < 3; b3++) { var px = ((b3 * 90 - sc * 0.05) % 270 + 270) % 270; g.fillRect(px, 30 + b3 * 9, 3, 1); g.fillRect(px + 3, 29 + b3 * 9, 1, 1); g.fillRect(px - 1, 29 + b3 * 9, 1, 1); }
+  } else {                      // outer space: stars, earth, a satellite
+    STARS.forEach(function (st0) { var x2 = ((st0.x - sc * 0.05 * st0.z) % W + W) % W; g.fillStyle = st0.z > 0.7 ? '#ffffff' : '#83769c'; g.fillRect(x2, st0.y, 1, 1); });
+    g.fillStyle = '#1d5f9e'; g.beginPath(); g.arc(120, 230, 110, 0, 7); g.fill();
+    g.fillStyle = '#00a83a'; [[58,132,12,3],[54,135,22,4],[60,139,14,3],[96,138,10,2],[92,140,26,4],[100,144,20,4],[146,127,8,2],[142,129,18,4],[148,133,12,3],[176,140,8,3]].forEach(function (r) { g.fillRect(r[0], r[1], r[2], r[3]); });
+    g.fillStyle = '#ffffff'; [[70,128,14,1],[120,133,18,1],[160,137,10,1]].forEach(function (r) { g.fillRect(r[0] - (sc * 0.02 % 40), r[1], r[2], r[3]); });
+    g.fillStyle = 'rgba(41,173,255,.35)'; g.beginPath(); g.arc(120, 230, 114, Math.PI, 0); g.lineWidth = 3; g.strokeStyle = 'rgba(41,173,255,.5)'; g.stroke();
+    var sat = 210 - (sc * 0.08 % 300); g.fillStyle = '#c2c3c7'; g.fillRect(sat, 30, 6, 4); g.fillStyle = '#29adff'; g.fillRect(sat - 7, 31, 6, 2); g.fillRect(sat + 7, 31, 6, 2);
+  }
+}
+function cuke(c) {
+  var x = sx(c.x - c.len / 2), w = c.len * U, y = sy(c.y + 0.45);
+  g.fillStyle = P.D; g.fillRect(Math.round(x) + 1, Math.round(y), Math.round(w) - 2, 7); g.fillRect(Math.round(x), Math.round(y) + 1, Math.round(w), 5);
+  g.fillStyle = c.scored ? '#5fcf6a' : P.G; g.fillRect(Math.round(x) + 1, Math.round(y) + 1, Math.round(w) - 2, 5);
+  g.fillStyle = P.g; g.fillRect(Math.round(x) + 2, Math.round(y) + 1, Math.round(w) - 4, 1);
+  g.fillStyle = P.D; for (var b = 4; b < w - 3; b += 5) g.fillRect(Math.round(x + b), Math.round(y) + 3 + ((b / 5) % 2), 1, 1);
+}
+
+// ---- treechat ----
+var TC = { ctx: null, viewer: null, avatar: null, tried: false };
+var hasTC = typeof window.treechat !== 'undefined' && window.treechat && typeof window.treechat.context === 'function';
+if (hasTC) {
+  Promise.resolve().then(function () { return window.treechat.context(); }).then(function (c) { TC.ctx = c || null; }).catch(function () { TC.ctx = null; });
+}
+function inTreechat() { return !!TC.ctx; }
+function connect(then) {
+  if (!inTreechat()) return;
+  if (TC.viewer) { if (then) then(); return; }
+  window.treechat.viewer().then(function (v) {
+    TC.viewer = v || null;
+    if (TC.viewer && then) then();
+    if (v && v.avatarUrl) { var im = new Image(); im.onload = function () { TC.avatar = im; }; im.src = v.avatarUrl; }
+  }).catch(function () {});
+}
+// ---- the on-chain board ----
+var BOARD = { top: null, myBest: +sget('posted', 0) || 0, msg: '', busy: false, rank: 0, wait: 0, local: [] };
+try { var pend = JSON.parse(sget('pending', 'null')); if (pend && pend.a && Date.now() - pend.at < 3 * 3600e3) BOARD.local = [pend]; } catch (e) {}
+function plausible(sc, ms) { return sc > 0 && sc <= 100000 && ms >= 1000 && sc <= 6 * ms / 1000 + 15; }
+function mapOf(it) { return (it && ((it.data && it.data.map) || (it.origin && it.origin.data && it.origin.data.map) || it.map)) || null; }
+function ownerOf(it) { return (it && (it.owner || it.address || (it.origin && it.origin.owner) || (it.data && it.data.owner))) || ''; }
+function loadBoard() {
+  if (!ORD_SEARCH) return;
+  var url = ORD_SEARCH + '?q=' + encodeURIComponent(ordQuery(ORD_TAG)) + '&limit=100&offset=0&dir=DESC';
+  fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var rows = (j && (j.results || j)) || [];
+    if (!Array.isArray(rows)) return;
+    var bestBy = {};
+    rows.forEach(function (it) {
+      var m = mapOf(it), own = ownerOf(it); if (!m || !own || m.app !== ORD_TAG.app || m.type !== ORD_TAG.type) return;
+      var sc = parseInt(m.score, 10) || 0, ms = parseInt(m.ms, 10) || 0;
+      if (!plausible(sc, ms)) return;
+      if (!bestBy[own] || sc > bestBy[own].sc) bestBy[own] = { a: own, sc: sc, n: String(m.name || '').slice(0, 14) };
+    });
+    // our own just-minted card, until a block confirms it (then the indexer has it and we drop the local copy)
+    BOARD.local = BOARD.local.filter(function (e) { if (bestBy[e.a] && bestBy[e.a].sc >= e.sc) { sset('pending', 'null'); return false; } return true; });
+    BOARD.local.forEach(function (e) { if (!bestBy[e.a] || e.sc > bestBy[e.a].sc) bestBy[e.a] = { a: e.a, sc: e.sc, n: e.n, pend: true }; });
+    var list = Object.keys(bestBy).map(function (k) { return bestBy[k]; }).sort(function (x, y) { return y.sc - x.sc; }).slice(0, 8);
+    BOARD.top = list;
+    // names from Treechat (who owns that address), not from the card itself
+    if (inTreechat() && window.treechat.users && list.length) {
+      window.treechat.users(list.map(function (e) { return e.a; })).then(function (u) {
+        list.forEach(function (e) { var x = u && u[e.a]; e.n = x && x.username ? String(x.username).slice(0, 14) : (e.n ? e.n + '?' : 'ANON'); e.v = !!(x && x.username); });
+        BOARD.top = list.slice();
+      }).catch(function () {});
+    } else list.forEach(function (e) { if (!e.n) e.n = e.a.slice(0, 6); });
+  }).catch(function () {});
+}
+loadBoard();
+setInterval(function () { if (!document.hidden) loadBoard(); }, 5 * 60e3);
+
+// ---- address + script helpers (no libraries) ----
+function b58(a) {
+  var AL = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz', n = [0];
+  for (var i = 0; i < a.length; i++) {
+    var v = AL.indexOf(a[i]); if (v < 0) return null;
+    for (var j = 0; j < n.length; j++) { v += n[j] * 58; n[j] = v & 255; v >>= 8; }
+    while (v) { n.push(v & 255); v >>= 8; }
+  }
+  for (var z = 0; z < a.length && a[z] === '1'; z++) n.push(0);
+  return n.reverse();
+}
+function hex(bytes) { var o = ''; for (var i = 0; i < bytes.length; i++) o += ('0' + (bytes[i] & 255).toString(16)).slice(-2); return o; }
+// P2PKH for an address, only after its checksum verifies (never inscribe to a mistyped address)
+function p2pkhChecked(addr) {
+  var raw = b58(addr || ''), sub = window.crypto && crypto.subtle;
+  if (!raw || raw.length !== 25 || raw[0] !== 0 || !sub) return Promise.resolve(null);
+  return sub.digest('SHA-256', new Uint8Array(raw.slice(0, 21))).then(function (h) { return sub.digest('SHA-256', h); }).then(function (h2) {
+    var c = new Uint8Array(h2); for (var i = 0; i < 4; i++) if (c[i] !== raw[21 + i]) return null;
+    return '76a914' + hex(raw.slice(1, 21)) + '88ac';
+  });
+}
+function push(bytes) {
+  var n = bytes.length, op;
+  if (n === 0) return '00';
+  if (n < 76) op = ('0' + n.toString(16)).slice(-2);
+  else if (n < 256) op = '4c' + ('0' + n.toString(16)).slice(-2);
+  else if (n < 65536) op = '4d' + ('0' + (n & 255).toString(16)).slice(-2) + ('0' + (n >> 8).toString(16)).slice(-2);
+  else return null;
+  return op + hex(bytes);
+}
+var enc = new TextEncoder();
+function pushStr(str) { return push(enc.encode(String(str))); }
+// 1Sat inscription: OP_FALSE OP_IF "ord" OP_1 <type> OP_0 <data> OP_ENDIF + P2PKH + OP_RETURN MAP SET k v ...
+function ordScript(p2pkh, contentType, data, map) {
+  var sc = '0063' + pushStr('ord') + '51' + pushStr(contentType) + '00' + push(data) + '68' + p2pkh;
+  sc += '6a' + pushStr('1PuQa7K62MiKCtssSLKy1kh56WWU7MtUR5') + pushStr('SET');
+  Object.keys(map).forEach(function (k) { sc += pushStr(k) + pushStr(map[k]); });
+  return sc;
+}
+
+// ---- the score card (a tiny pixel PNG the player keeps) ----
+function scoreCard(score, name) {
+  var c = document.createElement('canvas'); c.width = 96; c.height = 64;
+  var x = c.getContext('2d'), g0 = g; g = x; x.imageSmoothingEnabled = false;
+  x.fillStyle = '#1a1020'; x.fillRect(0, 0, 96, 64);
+  x.fillStyle = '#5a2d86'; x.fillRect(2, 2, 92, 60); x.fillStyle = '#120a1f'; x.fillRect(4, 4, 88, 56);
+  x.fillStyle = '#ffd23f'; for (var i = 0; i < 9; i++) { x.fillRect(8 + i * 10, 4, 3, 1); x.fillRect(8 + i * 10, 59, 3, 1); }
+  text('TAPPYCAT 8', (96 - textW('TAPPYCAT 8')) / 2, 8, '#ffa300', 1);
+  x.drawImage(sprite('cat'), 8, 22);
+  var sc = String(score), w = textW(sc, 2);
+  text(sc, Math.max(28, 60 - w / 2), 22, '#ffd23f', 2, '#1a1020');
+  text('HIGH SCORE', 30, 36, '#c2c3c7', 1);
+  var nm = String(name || '').toUpperCase().slice(0, 18); text(nm, (96 - textW(nm)) / 2, 48, '#00e436', 1);
+  g = g0;
+  return new Promise(function (res) {
+    if (c.toBlob) c.toBlob(function (b) { if (!b) return res(null); b.arrayBuffer().then(function (ab) { res(new Uint8Array(ab)); }); }, 'image/png');
+    else res(null);
+  });
+}
+
+// ---- mint the score card (player confirms in Treechat; 1 sat to their own address + a tiny fee) ----
+function mintScore(run) {
+  if (!inTreechat() || !TC.viewer || BOARD.busy || Date.now() < BOARD.wait || run.score <= BOARD.myBest || run.score <= 0) return;
+  var v = TC.viewer, ms = Math.round(run.t * 1000);
+  if (!plausible(run.score, ms)) return;
+  BOARD.busy = true; BOARD.msg = 'MAKING YOUR SCORE CARD...';
+  var lock;
+  p2pkhChecked(v.paymentAddress).then(function (pk) {
+    if (!pk) throw new Error('no address');
+    lock = pk; return scoreCard(run.score, v.username);
+  }).then(function (png) {
+    if (!png) throw new Error('no card');
+    var script = ordScript(lock, 'image/png', png, { app: ORD_TAG.app, type: ORD_TAG.type, score: String(run.score), ms: String(ms), flaps: String(run.flaps), name: String(v.username || '').slice(0, 32), v: '1' });
+    BOARD.msg = 'CONFIRM IN TREECHAT...';
+    return window.treechat.wallet().then(function (w) {
+      return w.createAction({ description: 'TappyCat 8 high score card (' + run.score + ')', outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'TappyCat 8 score card' }] });
+    });
+  }).then(function (r) {
+    BOARD.busy = false; BOARD.myBest = run.score; sset('posted', run.score);
+    BOARD.local = [{ a: v.paymentAddress, sc: run.score, n: String(v.username || '').slice(0, 14), v: true, at: Date.now() }];
+    sset('pending', JSON.stringify(BOARD.local[0]));
+    var all = (BOARD.top || []).filter(function (e) { return e.a !== v.paymentAddress; }).concat(BOARD.local).sort(function (x, y) { return y.sc - x.sc; });
+    BOARD.top = all.slice(0, 8); BOARD.rank = all.findIndex(function (e) { return e.a === v.paymentAddress; }) + 1;
+    BOARD.msg = 'ON CHAIN! #' + BOARD.rank + ' - CONFIRMS NEXT BLOCK'; SFX.stage(); puff(W / 2, 116, P.y, 14);
+    setTimeout(loadBoard, 15 * 60e3);
+  }).catch(function () { BOARD.busy = false; BOARD.wait = Date.now() + 5200; BOARD.msg = 'NOT POSTED - TRY AGAIN ANY TIME'; });
+}
+function boardTable(y0) {
+  var t = BOARD.top; if (!t || !t.length) return false;
+  ctext('HIGH SCORES', y0, P.y, 2, '#1a1020');
+  var cols = ['#ffd23f', '#c2c3c7', '#ffa300'];
+  t.slice(0, 7).forEach(function (e, i) {
+    var y = y0 + 18 + i * 9, me = TC.viewer && e.a === TC.viewer.paymentAddress;
+    var col = me ? P.c : (cols[i] || '#fff1e8');
+    text((i + 1) + '.', 52, y, col, 1, '#1a1020');
+    text(String(e.n).toUpperCase() + (e.pend ? ' *' : ''), 64, y, col, 1, '#1a1020');
+    var sc = String(e.sc); text(sc, 188 - textW(sc), y, col, 1, '#1a1020');
+  });
+  ctext('SCORES LIVE ON CHAIN', y0 + 18 + Math.min(7, t.length) * 9 + 2, '#83769c', 1);
+  return true;
+}
+
+// ---- buttons (canvas hit-test) ----
+var BTN = [];
+function button(id, label, x, y, w, h, col, ink) {
+  BTN.push({ id: id, x: x, y: y, w: w, h: h });
+  g.fillStyle = '#1a1020'; g.fillRect(x + 1, y + 2, w, h);
+  g.fillStyle = col; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x, y, w, 1);
+  text(label, x + (w - textW(label)) / 2, y + (h - 5) / 2, ink || '#1a1020');
+}
+function hit(px, py) { for (var i = BTN.length - 1; i >= 0; i--) { var b = BTN[i]; if (px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h) return b.id; } return null; }
+
+// ---- render ----
+function render(t) {
+  BTN = [];
+  g.save();
+  if (shake > 0) g.translate(Math.round((Math.random() - 0.5) * 6 * shake / 0.35), Math.round((Math.random() - 0.5) * 6 * shake / 0.35));
+  bg(t);
+  var catName = 'cat';
+  if (MODE === 'title') {
+    s = s || null;
+    var bob = Math.sin(t * 4) * 3;
+    // cucumbers parade
+    for (var k = 0; k < 4; k++) cuke({ x: ((k * 8 - t * 3) % 32 + 32) % 32 - 12, y: -2.6 + (k % 2), len: 4.5, scored: false });
+    draw('cat', sx(CATX) - 9, sy(-0.6) - 10 + bob);
+    draw(Math.floor(t * 8) % 2 ? 'bird' : 'bird2', 180 + Math.sin(t * 2) * 14, 74 + Math.cos(t * 3) * 6, true);
+    draw('dog', 196, 112 + Math.sin(t * 3) * 2, true);
+    var ink = STAGES[stage.i].ink;
+    var showBoard = booted && bootT > 0.9 && BOARD.top && BOARD.top.length && Math.floor(t / 5) % 2 === 1;
+    if (showBoard) {
+      g.fillStyle = 'rgba(11,11,20,.72)'; g.fillRect(40, 10, 160, 102);
+      boardTable(16);
+      if (Math.floor(t * 2) % 2) ctext('TAP TO PLAY', 124, '#fff1e8', 2, '#1a1020');
+      text('BY DSDA', W - textW('BY DSDA') - 4, 136, '#fff1e8', 1, '#1a1020');
+      return finishFrame(t);
+    }
+    ctext('TAPPYCAT', 14, '#ffa300', 4, '#1a1020');
+    ctext('8 - B I T', 38, P.y, 2, '#1a1020');
+    if (TC.viewer) { var nm = 'HI ' + String(TC.viewer.username || '').toUpperCase().slice(0, 16); ctext(nm, 52, P.c, 1, '#1a1020'); if (TC.avatar) { g.drawImage(TC.avatar, W / 2 - textW(nm) / 2 - 12, 50, 9, 9); } }
+    if (!booted) { if (Math.floor(t * 2) % 2) ctext('PRESS START', 124, '#fff1e8', 2, '#1a1020'); }
+    else if (bootT < 0.9) ctext('READY!', 124, P.y, 2, '#1a1020');
+    else if (Math.floor(t * 2) % 2) ctext('TAP TO PLAY', 124, '#fff1e8', 2, '#1a1020');
+    ctext('BEST ' + best, 144, P.y, 1, '#1a1020');
+    if (inTreechat() && !TC.viewer) button('connect', 'SHOW MY NAME', 8, 148, 58, 9, '#29adff');
+    text('BY DSDA', W - textW('BY DSDA') - 4, 136, '#fff1e8', 1, '#1a1020');
+    if (BUILD) text(BUILD + ' BUILD', 4, 136, P.r, 1, '#1a1020');
+  } else {
+    s.cuks.forEach(cuke);
+    if (s.swoop) draw(Math.floor(t * 10) % 2 ? 'bird' : 'bird2', sx(s.swoop.x) - 6, sy(s.swoop.y) - 3, true);
+    s.dogs.forEach(function (d) { draw('dog', sx(d.x) - 10, sy(d.y) - 5); if (d.x > 18.5) { text('!', W - 6, clamp(sy(d.y) - 2, 20, 150), P.r, 1); } });
+    if (MODE === 'play' || overT < 0.6) {
+      catName = s.grounded ? 'cat' : 'catJump';
+      var blink = s.grace > 0 && Math.floor(t * 12) % 2;
+      if (!blink) draw(catName, sx(CATX) - 9, sy(s.catY) - 8 - (MODE === 'over' ? overT * 40 : 0));
+    }
+    // HUD
+    text(String(s.score), 6, 5, '#fff1e8', 2, '#1a1020');
+    if (s.streak >= 2) text('x' + Math.min(s.streak, 5), 6, 19, P.y, 1, '#1a1020');
+    text('BEST ' + best, W - textW('BEST ' + best) - 22, 6, '#fff1e8', 1, '#1a1020');
+    if (stage.banner > 0 && MODE === 'play') { var st = STAGES[stage.i]; ctext('STAGE ' + (stage.i + 1), 44, P.y, 1, '#1a1020'); ctext(st.name, 52, '#fff1e8', 2, '#1a1020'); }
+  }
+  finishFrame(t);
+}
+function finishFrame(t) {
+  for (var i = fx.length - 1; i >= 0; i--) {
+    var f = fx[i];
+    if (f.p) { g.fillStyle = f.c; g.fillRect(Math.round(f.x), Math.round(f.y), 1, 1); }
+    else text(f.s, f.x - textW(f.s) / 2, f.y - f.t * 18, f.c, 1, '#1a1020');
+  }
+  if (muted) { draw('spk', W - 12, 5); g.fillStyle = '#e43b44'; g.fillRect(W - 7, 5, 1, 6); g.fillRect(W - 8, 7, 3, 1); }
+  if (MODE === 'over') overScreen(t);
+  g.restore();
+}
+function overScreen(t) {
+  var a = Math.min(1, overT * 2);
+  g.fillStyle = 'rgba(11,11,20,' + (0.72 * a) + ')'; g.fillRect(0, 0, W, H);
+  if (overT < 0.35) return;
+  ctext('GAME OVER', 14, P.r, 3, '#1a1020');
+  ctext(s.reason, 36, '#fff1e8', 1, '#1a1020');
+  ctext(String(s.score), 48, P.y, 4, '#1a1020');
+  if (s.newBest) { if (Math.floor(t * 4) % 2) ctext('NEW BEST!', 72, P.c, 1, '#1a1020'); } else ctext('BEST ' + best, 72, '#c2c3c7', 1, '#1a1020');
+  if (TC.viewer) ctext(String(TC.viewer.username || '').toUpperCase().slice(0, 18), 80, P.t, 1, '#1a1020');
+  button('again', 'PLAY AGAIN', W / 2 - 34, 96, 68, 13, '#00e436');
+  if (inTreechat()) {
+    if (BOARD.msg) ctext(BOARD.msg, 118, BOARD.rank ? P.c : P.y, 1, '#1a1020');
+    else if (s.score > BOARD.myBest && plausible(s.score, Math.round(s.t * 1000))) {
+      button('board', 'POST SCORE ON CHAIN', W / 2 - 44, 114, 88, 11, '#29adff');
+      ctext('A 1-SAT SCORE CARD YOU KEEP', 128, '#83769c', 1);
+    } else if (BOARD.myBest) ctext('YOUR ON-CHAIN BEST ' + BOARD.myBest, 118, '#c2c3c7', 1, '#1a1020');
+  }
+  ctext('MORE GAMES AT DS-DA.CA', 150, '#c2c3c7', 1, '#1a1020');
+}
+
+// ---- input ----
+function press(px, py) {
+  audio();
+  var b = hit(px, py);
+  if (b === 'mute') { muted = !muted; sset('mute', muted ? 1 : 0); return; }
+  if (b === 'connect') { connect(); return; }
+  if (b === 'board') { var run = s; connect(function () { mintScore(run); }); return; }
+  if (!booted) { booted = true; SFX.jingle(); bootT = 0; return; }       // first tap: power-on jingle
+  if (MODE === 'title') { if (bootT < 0.9) return; newGame(); flapQ = true; return; }
+  if (MODE === 'play') { flapQ = true; return; }
+  if (MODE === 'over' && (b === 'again' || (b === null && overT > 0.9))) { newGame(); flapQ = true; }
+}
+function toCanvas(e) { var r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = toCanvas(e); press(p[0], p[1]); });
+addEventListener('keydown', function (e) {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Enter') {
+    e.preventDefault(); if (e.repeat) return; audio();
+    if (!booted) { booted = true; SFX.jingle(); bootT = 0; } else if (MODE === 'title') { if (bootT > 0.9) { newGame(); flapQ = true; } } else if (MODE === 'play') flapQ = true; else if (overT > 0.6) { newGame(); flapQ = true; }
+  } else if (e.code === 'KeyM') { muted = !muted; sset('mute', muted ? 1 : 0); }
+});
+
+// ---- marquee ----
+var mq = document.getElementById('mq'), mg = mq.getContext('2d');
+function marquee(t) {
+  var g0 = g; g = mg;                                    // reuse the pixel-font painter on the marquee canvas
+  mg.fillStyle = '#120a1f'; mg.fillRect(0, 0, 120, 20);
+  for (var i = 0; i < 12; i++) { mg.fillStyle = Math.floor(t * 6 + i) % 3 === 0 ? '#ffd23f' : '#5a2d86'; mg.fillRect(4 + i * 10, 1, 2, 1); mg.fillRect(4 + i * 10, 18, 2, 1); }
+  var hue = ['#ffa300', '#ff77a8', '#29adff', '#00e436'][Math.floor(t / 1.5) % 4];
+  var wds = BUILD ? 'TC8 ' + BUILD : 'TAPPYCAT 8', w = textW(wds, 2); text(wds, (120 - w) / 2, 5, hue, 2, '#1a1020');
+  g = g0;
+}
+// ---- cabinet buttons ----
+function bindBtn(el, fn) {
+  el.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); el.classList.add('on'); fn(); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (k) { el.addEventListener(k, function () { el.classList.remove('on'); }); });
+}
+bindBtn(document.getElementById('bFlap'), function () { press(-1, -1); });   // (-1,-1) hits no on-screen button
+bindBtn(document.getElementById('bMute'), function () { audio(); muted = !muted; sset('mute', muted ? 1 : 0); });
+// ---- loop: fixed 60 Hz sim, render every frame ----
+var last = performance.now(), acc = 0, T = 0;
+function frame(now) {
+  var dt = Math.min(0.1, (now - last) / 1000); last = now; acc += dt; T += dt;
+  while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
+  if (MODE === 'over') overT += dt;
+  if (shake > 0) shake -= dt;
+  for (var i = fx.length - 1; i >= 0; i--) { var f = fx[i]; f.t += dt; if (f.p) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 120 * dt; if (f.t > 0.6) fx.splice(i, 1); } else if (f.t > 0.9) fx.splice(i, 1); }
+  if (MODE === 'title') scroll += 3 * dt;
+  bootT += dt;
+  musicTick();
+  render(T);
+  marquee(T);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+// test hooks: only with ?dev (never in the minted build's normal load)
+if (/[?&]dev\b/.test(location.search)) window.__tappy8 = { state: function () { return { mode: MODE, score: s && s.score, best: best, y: s && s.catY, v: s && s.catV, g: s && s.grounded, cuks: s && s.cuks.map(function (c) { return [c.x, c.y, c.len]; }), dogs: s && s.dogs.map(function (d) { return [d.x, d.y]; }) }; }, flap: function () { flapQ = true; }, start: function () { audio(); newGame(); }, setScore: function (n) { if (s) { s.score = n; } }, god: function (on) { if (s) s.grace = on ? 1e9 : 0; } };
+})();
+</script>
+</body></html>
