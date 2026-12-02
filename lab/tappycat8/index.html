@@ -74,7 +74,12 @@
 
 // ---- config (fill before minting) ----
 var KEY = 'dsda:tappy8:';        // localStorage is shared by every ordinal on the origin: prefix everything
-var BOARD_API = 'https://api.ds-da.ca/api/tc8';   // the fun board (top scores by Treechat name). Down/unreachable = board hides, game plays on.
+// On-chain board: each posted best is a 1Sat ordinal "score card" (a little PNG) inscribed to the player's own
+// Treechat address, tagged with MAP app=tappycat8 type=score. The board reads them back from GorillaPool's indexer
+// (the same host Treechat serves ordinals from). No DSDA server. Unreachable indexer = board hides, game plays on.
+var ORD_SEARCH = 'https://ordinals.gorillapool.io/api/inscriptions/search';
+var ORD_TAG = { app: 'tappycat8', type: 'score' };
+function ordMapParam(m) { return btoa(JSON.stringify(m)); }   // MAP filter encoding: confirm against the live API before minting
 
 // ---- canvas ----
 var W = 240, H = 160;
@@ -339,7 +344,6 @@ function die(why) {
   puff(sx(CATX), sy(s.catY), P.o, 14);
   if (s.score > best) { best = s.score; s.newBest = true; sset('best', best); }
   BOARD.msg = ''; BOARD.rank = 0;
-  if (TC.viewer) postScore(s);
 }
 
 // ---- backgrounds ----
@@ -396,51 +400,136 @@ function connect(then) {
     if (v && v.avatarUrl) { var im = new Image(); im.onload = function () { TC.avatar = im; }; im.src = v.avatarUrl; }
   }).catch(function () {});
 }
-// ---- the fun board ----
-// GET  BOARD_API/board  -> { top: [{ username, score }] }
-// POST BOARD_API/score  { username, identityKey, score, ms, flaps, ts, sig? } -> { ok, rank }
-// Only a score that beats your posted best goes up (and asks Treechat for a signature, if it can sign).
-var BOARD = { top: null, myBest: +sget('posted', 0) || 0, msg: '', busy: false, rank: 0 };
+// ---- the on-chain board ----
+var BOARD = { top: null, myBest: +sget('posted', 0) || 0, msg: '', busy: false, rank: 0, wait: 0, local: [] };
+function plausible(sc, ms) { return sc > 0 && sc <= 100000 && ms >= 1000 && sc <= 6 * ms / 1000 + 15; }
+function mapOf(it) { return (it && ((it.origin && it.origin.data && it.origin.data.map) || (it.data && it.data.map) || it.map)) || null; }
+function ownerOf(it) { return (it && (it.owner || it.address || (it.origin && it.origin.owner) || (it.data && it.data.owner))) || ''; }
 function loadBoard() {
-  if (!BOARD_API) return;
-  fetch(BOARD_API + '/board', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (j) { if (j && Array.isArray(j.top)) BOARD.top = j.top.slice(0, 8).map(function (e) { return { n: String(e.username || '?').slice(0, 14), sc: e.score | 0 }; }); })
-    .catch(function () {});
+  if (!ORD_SEARCH) return;
+  var url = ORD_SEARCH + '?map=' + encodeURIComponent(ordMapParam(ORD_TAG)) + '&limit=100&offset=0&dir=desc';
+  fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var rows = (j && (j.results || j)) || [];
+    if (!Array.isArray(rows)) return;
+    var bestBy = {};
+    rows.forEach(function (it) {
+      var m = mapOf(it), own = ownerOf(it); if (!m || !own || m.app !== ORD_TAG.app || m.type !== ORD_TAG.type) return;
+      var sc = parseInt(m.score, 10) || 0, ms = parseInt(m.ms, 10) || 0;
+      if (!plausible(sc, ms)) return;
+      if (!bestBy[own] || sc > bestBy[own].sc) bestBy[own] = { a: own, sc: sc, n: String(m.name || '').slice(0, 14) };
+    });
+    BOARD.local.forEach(function (e) { if (!bestBy[e.a] || e.sc > bestBy[e.a].sc) bestBy[e.a] = e; });   // our own just-minted card, before the indexer sees it
+    var list = Object.keys(bestBy).map(function (k) { return bestBy[k]; }).sort(function (x, y) { return y.sc - x.sc; }).slice(0, 8);
+    BOARD.top = list;
+    // names from Treechat (who owns that address), not from the card itself
+    if (inTreechat() && window.treechat.users && list.length) {
+      window.treechat.users(list.map(function (e) { return e.a; })).then(function (u) {
+        list.forEach(function (e) { var x = u && u[e.a]; e.n = x && x.username ? String(x.username).slice(0, 14) : (e.n ? e.n + '?' : 'ANON'); e.v = !!(x && x.username); });
+        BOARD.top = list.slice();
+      }).catch(function () {});
+    } else list.forEach(function (e) { if (!e.n) e.n = e.a.slice(0, 6); });
+  }).catch(function () {});
 }
 loadBoard();
-function hexOf(a) { return Array.prototype.map.call(a || [], function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join(''); }
-function postScore(run) {
-  if (!BOARD_API || !TC.viewer || BOARD.busy || run.score <= BOARD.myBest || run.score <= 0) return;
-  var v = TC.viewer, ts = Date.now(), body = { username: v.username, identityKey: v.identityKey, score: run.score, ms: Math.round(run.t * 1000), flaps: run.flaps, ts: ts };
-  BOARD.busy = true; BOARD.msg = 'POSTING YOUR SCORE...';
-  var msg = 'tc8|' + v.identityKey + '|' + body.score + '|' + body.ms + '|' + ts;
-  var signed = Promise.resolve(null);
-  if (window.treechat && treechat.supports && treechat.supports('createSignature')) {
-    signed = Promise.resolve().then(function () { return treechat.wallet(); }).then(function (w) {
-      return w.createSignature({ data: Array.from(new TextEncoder().encode(msg)), protocolID: [2, 'tappycat8 score'], keyID: '1', counterparty: 'anyone' });
-    }).then(function (r) { return r && r.signature ? hexOf(r.signature) : null; }).catch(function () { return null; });
+
+// ---- address + script helpers (no libraries) ----
+function b58(a) {
+  var AL = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz', n = [0];
+  for (var i = 0; i < a.length; i++) {
+    var v = AL.indexOf(a[i]); if (v < 0) return null;
+    for (var j = 0; j < n.length; j++) { v += n[j] * 58; n[j] = v & 255; v >>= 8; }
+    while (v) { n.push(v & 255); v >>= 8; }
   }
-  signed.then(function (sig) {
-    if (sig) body.sig = sig;
-    return fetch(BOARD_API + '/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok && j.ok, j: j }; }); })
-    .then(function (res) {
-      BOARD.busy = false;
-      if (res.ok) { BOARD.myBest = run.score; sset('posted', run.score); BOARD.rank = res.j.rank | 0; BOARD.msg = BOARD.rank ? 'YOU ARE #' + BOARD.rank + ' ON THE BOARD!' : 'SCORE POSTED!'; SFX.stage(); loadBoard(); }
-      else BOARD.msg = 'COULD NOT POST - TRY NEXT RUN';
-    }).catch(function () { BOARD.busy = false; BOARD.msg = 'BOARD OFFLINE - SCORE KEPT HERE'; });
+  for (var z = 0; z < a.length && a[z] === '1'; z++) n.push(0);
+  return n.reverse();
+}
+function hex(bytes) { var o = ''; for (var i = 0; i < bytes.length; i++) o += ('0' + (bytes[i] & 255).toString(16)).slice(-2); return o; }
+// P2PKH for an address, only after its checksum verifies (never inscribe to a mistyped address)
+function p2pkhChecked(addr) {
+  var raw = b58(addr || ''), sub = window.crypto && crypto.subtle;
+  if (!raw || raw.length !== 25 || raw[0] !== 0 || !sub) return Promise.resolve(null);
+  return sub.digest('SHA-256', new Uint8Array(raw.slice(0, 21))).then(function (h) { return sub.digest('SHA-256', h); }).then(function (h2) {
+    var c = new Uint8Array(h2); for (var i = 0; i < 4; i++) if (c[i] !== raw[21 + i]) return null;
+    return '76a914' + hex(raw.slice(1, 21)) + '88ac';
+  });
+}
+function push(bytes) {
+  var n = bytes.length, op;
+  if (n === 0) return '00';
+  if (n < 76) op = ('0' + n.toString(16)).slice(-2);
+  else if (n < 256) op = '4c' + ('0' + n.toString(16)).slice(-2);
+  else if (n < 65536) op = '4d' + ('0' + (n & 255).toString(16)).slice(-2) + ('0' + (n >> 8).toString(16)).slice(-2);
+  else return null;
+  return op + hex(bytes);
+}
+var enc = new TextEncoder();
+function pushStr(str) { return push(enc.encode(String(str))); }
+// 1Sat inscription: OP_FALSE OP_IF "ord" OP_1 <type> OP_0 <data> OP_ENDIF + P2PKH + OP_RETURN MAP SET k v ...
+function ordScript(p2pkh, contentType, data, map) {
+  var sc = '0063' + pushStr('ord') + '51' + pushStr(contentType) + '00' + push(data) + '68' + p2pkh;
+  sc += '6a' + pushStr('1PuQa7K62MiKCtssSLKy1kh56WWU7MtUR5') + pushStr('SET');
+  Object.keys(map).forEach(function (k) { sc += pushStr(k) + pushStr(map[k]); });
+  return sc;
+}
+
+// ---- the score card (a tiny pixel PNG the player keeps) ----
+function scoreCard(score, name) {
+  var c = document.createElement('canvas'); c.width = 96; c.height = 64;
+  var x = c.getContext('2d'), g0 = g; g = x; x.imageSmoothingEnabled = false;
+  x.fillStyle = '#1a1020'; x.fillRect(0, 0, 96, 64);
+  x.fillStyle = '#5a2d86'; x.fillRect(2, 2, 92, 60); x.fillStyle = '#120a1f'; x.fillRect(4, 4, 88, 56);
+  x.fillStyle = '#ffd23f'; for (var i = 0; i < 9; i++) { x.fillRect(8 + i * 10, 4, 3, 1); x.fillRect(8 + i * 10, 59, 3, 1); }
+  text('TAPPYCAT 8', (96 - textW('TAPPYCAT 8')) / 2, 8, '#ffa300', 1);
+  x.drawImage(sprite('cat'), 8, 22);
+  var sc = String(score), w = textW(sc, 2);
+  text(sc, Math.max(28, 60 - w / 2), 22, '#ffd23f', 2, '#1a1020');
+  text('HIGH SCORE', 30, 36, '#c2c3c7', 1);
+  var nm = String(name || '').toUpperCase().slice(0, 18); text(nm, (96 - textW(nm)) / 2, 48, '#00e436', 1);
+  g = g0;
+  return new Promise(function (res) {
+    if (c.toBlob) c.toBlob(function (b) { if (!b) return res(null); b.arrayBuffer().then(function (ab) { res(new Uint8Array(ab)); }); }, 'image/png');
+    else res(null);
+  });
+}
+
+// ---- mint the score card (player confirms in Treechat; 1 sat to their own address + a tiny fee) ----
+function mintScore(run) {
+  if (!inTreechat() || !TC.viewer || BOARD.busy || Date.now() < BOARD.wait || run.score <= BOARD.myBest || run.score <= 0) return;
+  var v = TC.viewer, ms = Math.round(run.t * 1000);
+  if (!plausible(run.score, ms)) return;
+  BOARD.busy = true; BOARD.msg = 'MAKING YOUR SCORE CARD...';
+  var lock;
+  p2pkhChecked(v.paymentAddress).then(function (pk) {
+    if (!pk) throw new Error('no address');
+    lock = pk; return scoreCard(run.score, v.username);
+  }).then(function (png) {
+    if (!png) throw new Error('no card');
+    var script = ordScript(lock, 'image/png', png, { app: ORD_TAG.app, type: ORD_TAG.type, score: String(run.score), ms: String(ms), flaps: String(run.flaps), name: String(v.username || '').slice(0, 32), v: '1' });
+    BOARD.msg = 'CONFIRM IN TREECHAT...';
+    return window.treechat.wallet().then(function (w) {
+      return w.createAction({ description: 'TappyCat 8 high score card (' + run.score + ')', outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'TappyCat 8 score card' }] });
+    });
+  }).then(function (r) {
+    BOARD.busy = false; BOARD.myBest = run.score; sset('posted', run.score);
+    BOARD.local = [{ a: v.paymentAddress, sc: run.score, n: String(v.username || '').slice(0, 14), v: true }];
+    var all = (BOARD.top || []).filter(function (e) { return e.a !== v.paymentAddress; }).concat(BOARD.local).sort(function (x, y) { return y.sc - x.sc; });
+    BOARD.top = all.slice(0, 8); BOARD.rank = all.findIndex(function (e) { return e.a === v.paymentAddress; }) + 1;
+    BOARD.msg = 'ON CHAIN! #' + BOARD.rank + ' ON THE BOARD'; SFX.stage(); puff(W / 2, 116, P.y, 14);
+    setTimeout(loadBoard, 15000);
+  }).catch(function () { BOARD.busy = false; BOARD.wait = Date.now() + 5200; BOARD.msg = 'NOT POSTED - TRY AGAIN ANY TIME'; });
 }
 function boardTable(y0) {
   var t = BOARD.top; if (!t || !t.length) return false;
   ctext('HIGH SCORES', y0, P.y, 2, '#1a1020');
   var cols = ['#ffd23f', '#c2c3c7', '#ffa300'];
   t.slice(0, 7).forEach(function (e, i) {
-    var y = y0 + 18 + i * 9, me = TC.viewer && e.n.toLowerCase() === String(TC.viewer.username || '').toLowerCase();
+    var y = y0 + 18 + i * 9, me = TC.viewer && e.a === TC.viewer.paymentAddress;
     var col = me ? P.c : (cols[i] || '#fff1e8');
     text((i + 1) + '.', 52, y, col, 1, '#1a1020');
-    text(e.n.toUpperCase(), 64, y, col, 1, '#1a1020');
+    text(String(e.n).toUpperCase(), 64, y, col, 1, '#1a1020');
     var sc = String(e.sc); text(sc, 188 - textW(sc), y, col, 1, '#1a1020');
   });
+  ctext('SCORES LIVE ON CHAIN', y0 + 18 + Math.min(7, t.length) * 9 + 2, '#83769c', 1);
   return true;
 }
 
@@ -525,10 +614,12 @@ function overScreen(t) {
   if (s.newBest) { if (Math.floor(t * 4) % 2) ctext('NEW BEST!', 72, P.c, 1, '#1a1020'); } else ctext('BEST ' + best, 72, '#c2c3c7', 1, '#1a1020');
   if (TC.viewer) ctext(String(TC.viewer.username || '').toUpperCase().slice(0, 18), 80, P.t, 1, '#1a1020');
   button('again', 'PLAY AGAIN', W / 2 - 34, 96, 68, 13, '#00e436');
-  if (BOARD_API && inTreechat()) {
-    if (!TC.viewer && s.score > 0) button('board', 'PUT ME ON THE BOARD', W / 2 - 46, 116, 92, 11, '#29adff');
-    else if (BOARD.msg) ctext(BOARD.msg, 118, BOARD.rank ? P.c : P.y, 1, '#1a1020');
-    else if (TC.viewer && s.score <= BOARD.myBest) ctext('YOUR BOARD BEST ' + BOARD.myBest, 118, '#c2c3c7', 1, '#1a1020');
+  if (inTreechat()) {
+    if (BOARD.msg) ctext(BOARD.msg, 118, BOARD.rank ? P.c : P.y, 1, '#1a1020');
+    else if (s.score > BOARD.myBest && plausible(s.score, Math.round(s.t * 1000))) {
+      button('board', 'POST SCORE ON CHAIN', W / 2 - 44, 114, 88, 11, '#29adff');
+      ctext('A 1-SAT SCORE CARD YOU KEEP', 128, '#83769c', 1);
+    } else if (BOARD.myBest) ctext('YOUR ON-CHAIN BEST ' + BOARD.myBest, 118, '#c2c3c7', 1, '#1a1020');
   }
   ctext('MORE GAMES AT DS-DA.CA', 150, '#c2c3c7', 1, '#1a1020');
 }
@@ -539,7 +630,7 @@ function press(px, py) {
   var b = hit(px, py);
   if (b === 'mute') { muted = !muted; sset('mute', muted ? 1 : 0); return; }
   if (b === 'connect') { connect(); return; }
-  if (b === 'board') { var run = s; connect(function () { postScore(run); }); return; }
+  if (b === 'board') { var run = s; connect(function () { mintScore(run); }); return; }
   if (!booted) { booted = true; SFX.jingle(); bootT = 0; return; }       // first tap: power-on jingle
   if (MODE === 'title') { if (bootT < 0.9) return; newGame(); flapQ = true; return; }
   if (MODE === 'play') { flapQ = true; return; }
@@ -587,8 +678,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-// test hook (harmless in prod)
-window.__tappy8 = { state: function () { return { mode: MODE, score: s && s.score, best: best, y: s && s.catY, v: s && s.catV, g: s && s.grounded, cuks: s && s.cuks.map(function (c) { return [c.x, c.y, c.len]; }), dogs: s && s.dogs.map(function (d) { return [d.x, d.y]; }) }; }, flap: function () { flapQ = true; }, start: function () { audio(); newGame(); }, setScore: function (n) { if (s) { s.score = n; } }, god: function (on) { if (s) s.grace = on ? 1e9 : 0; } };
+// test hooks: only with ?dev (never in the minted build's normal load)
+if (/[?&]dev\b/.test(location.search)) window.__tappy8 = { state: function () { return { mode: MODE, score: s && s.score, best: best, y: s && s.catY, v: s && s.catV, g: s && s.grounded, cuks: s && s.cuks.map(function (c) { return [c.x, c.y, c.len]; }), dogs: s && s.dogs.map(function (d) { return [d.x, d.y]; }) }; }, flap: function () { flapQ = true; }, start: function () { audio(); newGame(); }, setScore: function (n) { if (s) { s.score = n; } }, god: function (on) { if (s) s.grace = on ? 1e9 : 0; } };
 })();
 </script>
 </body></html>

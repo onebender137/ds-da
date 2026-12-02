@@ -1,0 +1,30 @@
+# TappyCat 8: an 8-bit TappyCat for Treechat (HTML ordinal)
+
+Standalone. It doesn't use the DSDA arcade, its accounts or its servers. It's one file of about 40 KB, minted as a 1Sat ordinal and played inside Treechat.
+There are no tips and no prizes.
+
+## On-chain leaderboard (no server of ours)
+- **Posting:** at game over, a new personal best shows **POST SCORE ON CHAIN**. It builds a 96×64 pixel PNG "score card"
+  (`score-card-example.png`) and inscribes it as a **1Sat ordinal to the player's own Treechat payment address** through
+  `treechat.wallet().createAction` (1 sat output, plus a few sats fee). Treechat shows its own confirmation. The player keeps the card.
+- **Tags** (MAP, after OP_RETURN in the same output): `app=tappycat8 type=score score ms flaps name v=1`.
+- **Reading:** `GET https://ordinals.gorillapool.io/api/inscriptions/search?map=<base64 JSON {"app":"tappycat8","type":"score"}>&limit=100&dir=desc`.
+  The ordinal runs on that same origin, so there's no CORS to arrange. Best per owner address. Implausible rows are dropped
+  (`score <= 6*ms/1000 + 15`). **Names come from `treechat.users(addresses)`** (who owns the address), not from the card,
+  so nobody can claim someone else's name.
+- **It's a fun board.** Anyone can inscribe a fake card. The plausibility cap and owner-based names keep it honest enough for a game with no prizes.
+
+## Verify before minting the final build (all assumptions about live systems)
+1. **GorillaPool `map` filter encoding + response shape.** The code assumes base64 JSON for `map` and reads `owner` and
+   `origin.data.map` (it also tries `address` and `data.map`). Confirm with one curl against a known MAP app. It's a one-line change in `ordMapParam` / `mapOf` / `ownerOf`.
+2. **Treechat `createAction`** accepts the custom inscription locking script with a 1-sat output.
+3. **`treechat.users()`** resolves a payment address to a username.
+4. **Treechat's wallet treats the 1-sat card as an ordinal** (shows it, doesn't spend it as change).
+5. **Indexer delay:** the game shows the player's own new card right away; the board refetches after 15 s.
+
+Best way to check 2–5: mint a cheap **TEST** build first, play it in Treechat, post a score, and see the card land and the board pick it up.
+Only then mint the final.
+
+## Before minting
+- Paste `https://treechat.com/treechat-ordinal.js` (about 8 KB) over the `/* TREECHAT_ORDINAL_JS */` marker.
+- Test hooks only run with `?dev`, so the minted build loads without them.
