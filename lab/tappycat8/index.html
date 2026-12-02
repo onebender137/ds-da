@@ -79,7 +79,9 @@ var KEY = 'dsda:tappy8:';        // localStorage is shared by every ordinal on t
 // (the same host Treechat serves ordinals from). No DSDA server. Unreachable indexer = board hides, game plays on.
 var ORD_SEARCH = 'https://ordinals.gorillapool.io/api/inscriptions/search';
 var ORD_TAG = { app: 'tappycat8', type: 'score' };
-function ordMapParam(m) { return btoa(JSON.stringify(m)); }   // MAP filter encoding: confirm against the live API before minting
+// GorillaPool search (confirmed with Danny against the live API, Dec 1 2026): GET ?q=<base64 of {"map":{...}}>&limit&offset&dir=DESC.
+// Reply: a JSON array; MAP at item.data.map, current address at item.owner. Confirmed blocks only (no mempool).
+function ordQuery(m) { return btoa(JSON.stringify({ map: m })); }
 
 // ---- canvas ----
 var W = 240, H = 160;
@@ -402,12 +404,13 @@ function connect(then) {
 }
 // ---- the on-chain board ----
 var BOARD = { top: null, myBest: +sget('posted', 0) || 0, msg: '', busy: false, rank: 0, wait: 0, local: [] };
+try { var pend = JSON.parse(sget('pending', 'null')); if (pend && pend.a && Date.now() - pend.at < 3 * 3600e3) BOARD.local = [pend]; } catch (e) {}
 function plausible(sc, ms) { return sc > 0 && sc <= 100000 && ms >= 1000 && sc <= 6 * ms / 1000 + 15; }
-function mapOf(it) { return (it && ((it.origin && it.origin.data && it.origin.data.map) || (it.data && it.data.map) || it.map)) || null; }
+function mapOf(it) { return (it && ((it.data && it.data.map) || (it.origin && it.origin.data && it.origin.data.map) || it.map)) || null; }
 function ownerOf(it) { return (it && (it.owner || it.address || (it.origin && it.origin.owner) || (it.data && it.data.owner))) || ''; }
 function loadBoard() {
   if (!ORD_SEARCH) return;
-  var url = ORD_SEARCH + '?map=' + encodeURIComponent(ordMapParam(ORD_TAG)) + '&limit=100&offset=0&dir=desc';
+  var url = ORD_SEARCH + '?q=' + encodeURIComponent(ordQuery(ORD_TAG)) + '&limit=100&offset=0&dir=DESC';
   fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     var rows = (j && (j.results || j)) || [];
     if (!Array.isArray(rows)) return;
@@ -418,7 +421,9 @@ function loadBoard() {
       if (!plausible(sc, ms)) return;
       if (!bestBy[own] || sc > bestBy[own].sc) bestBy[own] = { a: own, sc: sc, n: String(m.name || '').slice(0, 14) };
     });
-    BOARD.local.forEach(function (e) { if (!bestBy[e.a] || e.sc > bestBy[e.a].sc) bestBy[e.a] = e; });   // our own just-minted card, before the indexer sees it
+    // our own just-minted card, until a block confirms it (then the indexer has it and we drop the local copy)
+    BOARD.local = BOARD.local.filter(function (e) { if (bestBy[e.a] && bestBy[e.a].sc >= e.sc) { sset('pending', 'null'); return false; } return true; });
+    BOARD.local.forEach(function (e) { if (!bestBy[e.a] || e.sc > bestBy[e.a].sc) bestBy[e.a] = { a: e.a, sc: e.sc, n: e.n, pend: true }; });
     var list = Object.keys(bestBy).map(function (k) { return bestBy[k]; }).sort(function (x, y) { return y.sc - x.sc; }).slice(0, 8);
     BOARD.top = list;
     // names from Treechat (who owns that address), not from the card itself
@@ -431,6 +436,7 @@ function loadBoard() {
   }).catch(function () {});
 }
 loadBoard();
+setInterval(function () { if (!document.hidden) loadBoard(); }, 5 * 60e3);
 
 // ---- address + script helpers (no libraries) ----
 function b58(a) {
@@ -511,11 +517,12 @@ function mintScore(run) {
     });
   }).then(function (r) {
     BOARD.busy = false; BOARD.myBest = run.score; sset('posted', run.score);
-    BOARD.local = [{ a: v.paymentAddress, sc: run.score, n: String(v.username || '').slice(0, 14), v: true }];
+    BOARD.local = [{ a: v.paymentAddress, sc: run.score, n: String(v.username || '').slice(0, 14), v: true, at: Date.now() }];
+    sset('pending', JSON.stringify(BOARD.local[0]));
     var all = (BOARD.top || []).filter(function (e) { return e.a !== v.paymentAddress; }).concat(BOARD.local).sort(function (x, y) { return y.sc - x.sc; });
     BOARD.top = all.slice(0, 8); BOARD.rank = all.findIndex(function (e) { return e.a === v.paymentAddress; }) + 1;
-    BOARD.msg = 'ON CHAIN! #' + BOARD.rank + ' ON THE BOARD'; SFX.stage(); puff(W / 2, 116, P.y, 14);
-    setTimeout(loadBoard, 15000);
+    BOARD.msg = 'ON CHAIN! #' + BOARD.rank + ' - CONFIRMS NEXT BLOCK'; SFX.stage(); puff(W / 2, 116, P.y, 14);
+    setTimeout(loadBoard, 15 * 60e3);
   }).catch(function () { BOARD.busy = false; BOARD.wait = Date.now() + 5200; BOARD.msg = 'NOT POSTED - TRY AGAIN ANY TIME'; });
 }
 function boardTable(y0) {
@@ -526,7 +533,7 @@ function boardTable(y0) {
     var y = y0 + 18 + i * 9, me = TC.viewer && e.a === TC.viewer.paymentAddress;
     var col = me ? P.c : (cols[i] || '#fff1e8');
     text((i + 1) + '.', 52, y, col, 1, '#1a1020');
-    text(String(e.n).toUpperCase(), 64, y, col, 1, '#1a1020');
+    text(String(e.n).toUpperCase() + (e.pend ? ' *' : ''), 64, y, col, 1, '#1a1020');
     var sc = String(e.sc); text(sc, 188 - textW(sc), y, col, 1, '#1a1020');
   });
   ctext('SCORES LIVE ON CHAIN', y0 + 18 + Math.min(7, t.length) * 9 + 2, '#83769c', 1);

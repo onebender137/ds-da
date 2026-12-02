@@ -8,15 +8,18 @@ There are no tips and no prizes.
   (`score-card-example.png`) and inscribes it as a **1Sat ordinal to the player's own Treechat payment address** through
   `treechat.wallet().createAction` (1 sat output, plus a few sats fee). Treechat shows its own confirmation. The player keeps the card.
 - **Tags** (MAP, after OP_RETURN in the same output): `app=tappycat8 type=score score ms flaps name v=1`.
-- **Reading:** `GET https://ordinals.gorillapool.io/api/inscriptions/search?map=<base64 JSON {"app":"tappycat8","type":"score"}>&limit=100&dir=desc`.
+- **Reading:** `GET https://ordinals.gorillapool.io/api/inscriptions/search?q=<base64 of {"map":{"app":"tappycat8","type":"score"}}>&limit=100&offset=0&dir=DESC`
+  (format confirmed against the live API by Danny, Dec 1: reply is a JSON array, MAP at `data.map`, address at `owner`;
+  **confirmed blocks only**, so a fresh card shows on the board after its block. The game keeps the player's own new card on their
+  device, marked `*`, until the indexer has it).
   The ordinal runs on that same origin, so there's no CORS to arrange. Best per owner address. Implausible rows are dropped
   (`score <= 6*ms/1000 + 15`). **Names come from `treechat.users(addresses)`** (who owns the address), not from the card,
   so nobody can claim someone else's name.
 - **It's a fun board.** Anyone can inscribe a fake card. The plausibility cap and owner-based names keep it honest enough for a game with no prizes.
 
 ## Verify before minting the final build (all assumptions about live systems)
-1. **GorillaPool `map` filter encoding + response shape.** The code assumes base64 JSON for `map` and reads `owner` and
-   `origin.data.map` (it also tries `address` and `data.map`). Confirm with one curl against a known MAP app. It's a one-line change in `ordMapParam` / `mapOf` / `ownerOf`.
+1. ~~GorillaPool filter encoding + response shape~~: **confirmed** (q = base64 `{"map":{…}}`, `data.map`, `owner`). A multi-key map filter
+   (app + type) is assumed to AND. The game also re-checks app/type itself, so a looser match is harmless.
 2. **Treechat `createAction`** accepts the custom inscription locking script with a 1-sat output.
 3. **`treechat.users()`** resolves a payment address to a username.
 4. **Treechat's wallet treats the 1-sat card as an ordinal** (shows it, doesn't spend it as change).
