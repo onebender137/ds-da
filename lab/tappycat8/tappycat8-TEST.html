@@ -11,7 +11,7 @@
   .cab{--w:min(96vw,560px,calc((100vh - 16px) / 1.22));width:var(--w);position:relative;
     background:linear-gradient(90deg,#3b1d5e,#5a2d86 12%,#4a2470 50%,#5a2d86 88%,#3b1d5e);
     border-radius:calc(var(--w)*.04) calc(var(--w)*.04) calc(var(--w)*.02) calc(var(--w)*.02);
-    padding:calc(var(--w)*.035);box-shadow:0 0 0 3px #1a0d2b,0 0 60px rgba(255,119,168,.18),0 30px 60px rgba(0,0,0,.6)}
+    padding:calc(var(--w)*.035);box-shadow:0 0 0 3px #1a0d2b,0 0 70px var(--glow,rgba(255,163,0,.3)),0 30px 60px rgba(0,0,0,.6);transition:box-shadow .8s}
   .cab::before,.cab::after{content:'';position:absolute;top:18%;bottom:6%;width:calc(var(--w)*.018);background:repeating-linear-gradient(#ff77a8 0 8px,#29adff 8px 16px,#ffd23f 16px 24px);opacity:.75}
   .cab::before{left:calc(var(--w)*.006)} .cab::after{right:calc(var(--w)*.006)}
   .marq{display:block;width:100%;aspect-ratio:6/1;border-radius:calc(var(--w)*.02);background:#120a1f;
@@ -19,7 +19,7 @@
   .bezel{margin-top:calc(var(--w)*.03);padding:calc(var(--w)*.04);border-radius:calc(var(--w)*.03);
     background:linear-gradient(#17101f,#0c0812);box-shadow:inset 0 0 0 2px #2b1d40,inset 0 6px 14px rgba(0,0,0,.7)}
   .crt{position:relative;border-radius:calc(var(--w)*.035)/calc(var(--w)*.045);overflow:hidden;background:#000;
-    box-shadow:0 0 0 3px #000,0 0 24px rgba(41,173,255,.25)}
+    box-shadow:0 0 0 3px #000,0 0 26px var(--glow,rgba(41,173,255,.25));transition:box-shadow .8s}
   .crt canvas{display:block;width:100%;height:auto;aspect-ratio:3/2;image-rendering:pixelated;image-rendering:crisp-edges}
   .crt::after{content:'';position:absolute;inset:0;pointer-events:none;
     background:repeating-linear-gradient(rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px),
@@ -42,7 +42,17 @@
   .btn.a{background:#00e436}.btn.b{background:#ffd23f;width:calc(var(--w)*.085);height:calc(var(--w)*.085)}
   .lbl{position:absolute;left:50%;top:108%;transform:translateX(-50%);font:700 calc(var(--w)*.022)/1 monospace;color:#c9a8ff;letter-spacing:.12em;white-space:nowrap}
   .coin{position:absolute;left:50%;bottom:8%;transform:translateX(-50%);width:calc(var(--w)*.05);height:calc(var(--w)*.02);background:#0b0611;border-radius:2px;box-shadow:0 0 0 2px #ff3d3d55,0 0 8px #ff3d3d}
-  @media (prefers-reduced-motion:reduce){.crt::before{animation:none}}
+  /* ---- cabinet effects ---- */
+  .cab.shudder{animation:shudder .38s linear}
+  @keyframes shudder{10%{transform:translate(-4px,1px) rotate(-.6deg)}30%{transform:translate(4px,-1px) rotate(.6deg)}50%{transform:translate(-3px,0)}70%{transform:translate(2px,1px)}100%{transform:none}}
+  .crt.glitch canvas{animation:glitch .32s steps(4)}
+  @keyframes glitch{25%{transform:translate(-3px,1px) skewX(3deg);filter:hue-rotate(60deg) saturate(2.5)}50%{transform:translate(3px,-1px);filter:hue-rotate(-40deg) contrast(1.6)}75%{transform:translate(-1px,0) skewX(-2deg)}100%{transform:none;filter:none}}
+  .pwr{position:absolute;inset:0;z-index:3;pointer-events:none;background:#000;animation:pwrBg 1.1s forwards}
+  .pwr::after{content:'';position:absolute;left:0;top:0;width:100%;height:100%;background:#e8fff4;box-shadow:0 0 30px #e8fff4;transform:scale(0,.006);animation:pwrLine 1.1s forwards}
+  @keyframes pwrBg{0%,45%{background:#000}100%{background:rgba(0,0,0,0)}}
+  @keyframes pwrLine{0%{transform:scale(0,.006);opacity:1}28%{transform:scale(1,.006);opacity:1}55%{transform:scale(1,1);opacity:.85}100%{transform:scale(1,1);opacity:0}}
+  .stick{transform-origin:50% 86%;transition:transform .08s}
+  @media (prefers-reduced-motion:reduce){.crt::before,.pwr,.pwr::after,.cab.shudder,.crt.glitch canvas{animation:none}.pwr{display:none}}
   /* side wrappers are invisible in the tall layout */
   .side{display:contents}
   /* WIDE frames (Treechat posts, desktops, phones on their side): a low cocktail-style cabinet.
@@ -68,7 +78,7 @@
 </head><body>
 <div class="cab">
   <canvas class="marq" id="mq" width="120" height="20"></canvas>
-  <div class="bezel"><div class="crt"><canvas id="c" width="240" height="160"></canvas></div></div>
+  <div class="bezel"><div class="crt"><canvas id="c" width="240" height="160"></canvas><div class="pwr"></div></div></div>
   <div class="panel">
     <div class="side l"><div class="stick"><s></s><i></i><b></b></div></div>
     <span class="coin" title="insert coin"></span>
@@ -305,8 +315,12 @@ function ordQuery(m) { return btoa(JSON.stringify({ map: m })); }
 
 // ---- canvas ----
 var W = 240, H = 160;
-var cv = document.getElementById('c'), g = cv.getContext('2d');
-g.imageSmoothingEnabled = false;
+var cv = document.getElementById('c'), out = cv.getContext('2d');
+out.imageSmoothingEnabled = false;
+// the game draws into a hidden buffer; palettes recolour it; the (cross-origin) avatar is painted on top afterwards
+var buf = document.createElement('canvas'); buf.width = 240; buf.height = 160;
+var g = buf.getContext('2d'); g.imageSmoothingEnabled = false;
+var AV = null;   // where to paint the Treechat avatar this frame
 // canvas size comes from the cabinet's CSS (width:100%, 3:2)
 
 // ---- storage ----
@@ -486,7 +500,7 @@ function newGame() {
   s = { score: 0, streak: 0, catY: -0.25, catV: 0, grounded: true, air: 0, grace: 1, spawnT: 0, lastY: -0.4,
         cuks: [{ x: CATX, y: -1.2, len: 7, scored: true }, { x: 4, y: -0.8, len: 3.5 + rnd() * 1.5 }, { x: 11, y: 0.2, len: 3.5 + rnd() * 1.5 }, { x: 18, y: -0.4, len: 3.5 + rnd() * 1.5 }],
         dogs: [], dogT: 0, birdT: 5, swoop: null, reason: '', newBest: false, t: 0, flaps: 0 };
-  fx = []; stage.i = 0; stage.banner = 2.2; MODE = 'play';
+  fx = []; stage.i = 0; stage.banner = 2.2; MODE = 'play'; if (typeof neon === 'function') neon(0);
   music.on = true; music.step = 0; if (AC) music.next = AC.currentTime + 0.05;
 }
 function pop(x, y, str, col, big) { fx.push({ x: x, y: y, s: str, c: col, t: 0, big: big }); }
@@ -498,7 +512,7 @@ function step(dt) {
   if (s.grace > 0) s.grace -= dt;
   var speed = BASE + Math.min(s.score * 0.07, 6);
   scroll += speed * dt;
-  if (flapQ) { flapQ = false; s.flaps++; s.catV = JUMP; s.grounded = false; SFX.flap(); puff(sx(CATX) - 2, sy(s.catY) + 6, P.w, 3); }
+  if (flapQ) { flapQ = false; s.flaps++; cabFlap(); s.catV = JUMP; s.grounded = false; SFX.flap(); puff(sx(CATX) - 2, sy(s.catY) + 6, P.w, 3); }
   s.catV += GRAV * dt; s.catY += s.catV * dt;
   if (s.catY > CEIL) { s.catY = CEIL; if (s.catV > 0) s.catV = 0; }
 
@@ -540,7 +554,7 @@ function step(dt) {
       var dx = w.x - CATX, dy = w.y - s.catY;
       if (Math.sqrt(dx * dx + dy * dy) < 1.4) {
         s.score += 10; s.swoop = null; s.birdT = -4; shake = 0.25;
-        pop(sx(w.x), sy(w.y) - 6, '+10 GOTCHA', P.c, true); puff(sx(w.x), sy(w.y), P.t, 10); SFX.gotcha();
+        pop(sx(w.x), sy(w.y) - 6, '+10 GOTCHA', P.c, true); MQF = 0.6; puff(sx(w.x), sy(w.y), P.t, 10); SFX.gotcha();
       }
     }
   } else { s.birdT += dt; if (s.birdT > 9 + rnd() * 5) s.swoop = { t: 0, dur: 3.2, baseY: rnd() * 4, x: 18, y: 0 }; }
@@ -558,13 +572,14 @@ function step(dt) {
   }
 
   var si = stageFor(s.score);
-  if (si !== stage.i) { stage.i = si; stage.banner = 2.2; SFX.stage(); }
+  if (si !== stage.i) { stage.i = si; stage.banner = 2.2; SFX.stage(); neon(si); MQF = 1.2; }
   if (stage.banner > 0) stage.banner -= dt;
 }
 function die(why) {
   s.reason = why; MODE = 'over'; overT = 0; shake = 0.35; music.on = false; SFX.over();
+  retrigger(CAB, 'shudder'); retrigger(CRT, 'glitch');
   puff(sx(CATX), sy(s.catY), P.o, 14);
-  if (s.score > best) { best = s.score; s.newBest = true; sset('best', best); }
+  if (s.score > best) { best = s.score; s.newBest = true; sset('best', best); MQF = 2; }
   BOARD.msg = ''; BOARD.rank = 0;
 }
 
@@ -702,17 +717,25 @@ function ordScript(p2pkh, contentType, data, map) {
 }
 
 // ---- the score card (a tiny pixel PNG the player keeps) ----
+var TIERS = [
+  { n: 'BRONZE', f: '#cd7f32', d: '#6b3d12', in: '#1a0f08' },
+  { n: 'SILVER', f: '#d7dbe0', d: '#5f6d78', in: '#10141a' },
+  { n: 'GOLD', f: '#ffd23f', d: '#a77d14', in: '#1a1406' },
+  { n: 'COSMIC', f: '#b48cff', d: '#3b1d5e', in: '#07041a', stars: true }
+];
 function scoreCard(score, name) {
   var c = document.createElement('canvas'); c.width = 96; c.height = 64;
   var x = c.getContext('2d'), g0 = g; g = x; x.imageSmoothingEnabled = false;
+  var tr = TIERS[stageFor(score)] || TIERS[0];   // the stage reached sets the card's tier
   x.fillStyle = '#1a1020'; x.fillRect(0, 0, 96, 64);
-  x.fillStyle = '#5a2d86'; x.fillRect(2, 2, 92, 60); x.fillStyle = '#120a1f'; x.fillRect(4, 4, 88, 56);
-  x.fillStyle = '#ffd23f'; for (var i = 0; i < 9; i++) { x.fillRect(8 + i * 10, 4, 3, 1); x.fillRect(8 + i * 10, 59, 3, 1); }
-  text('TAPPYCAT 8', (96 - textW('TAPPYCAT 8')) / 2, 8, '#ffa300', 1);
+  x.fillStyle = tr.d; x.fillRect(1, 1, 94, 62); x.fillStyle = tr.f; x.fillRect(2, 2, 92, 60); x.fillStyle = tr.in; x.fillRect(4, 4, 88, 56);
+  if (tr.stars) for (var k = 0; k < 40; k++) { x.fillStyle = k % 3 ? '#83769c' : '#ffffff'; x.fillRect(5 + ((k * 37) % 86), 5 + ((k * 53) % 54), 1, 1); }
+  x.fillStyle = tr.f; for (var i = 0; i < 9; i++) { x.fillRect(8 + i * 10, 4, 3, 1); x.fillRect(8 + i * 10, 59, 3, 1); }
+  text('TAPPYCAT 8-BIT', (96 - textW('TAPPYCAT 8-BIT')) / 2, 8, '#ffa300', 1);
   x.drawImage(sprite('cat'), 8, 22);
   var sc = String(score), w = textW(sc, 2);
   text(sc, Math.max(28, 60 - w / 2), 22, '#ffd23f', 2, '#1a1020');
-  text('HIGH SCORE', 30, 36, '#c2c3c7', 1);
+  var tl = tr.n + ' CARD'; text(tl, 60 - textW(tl) / 2 + 4, 36, tr.f, 1);
   var nm = String(name || '').toUpperCase().slice(0, 18); text(nm, (96 - textW(nm)) / 2, 48, '#00e436', 1);
   g = g0;
   return new Promise(function (res) {
@@ -733,7 +756,7 @@ function mintScore(run) {
     lock = pk; return scoreCard(run.score, v.username);
   }).then(function (png) {
     if (!png) throw new Error('no card');
-    var script = ordScript(lock, 'image/png', png, { app: ORD_TAG.app, type: ORD_TAG.type, score: String(run.score), ms: String(ms), flaps: String(run.flaps), name: String(v.username || '').slice(0, 32), v: '1' });
+    var script = ordScript(lock, 'image/png', png, { app: ORD_TAG.app, type: ORD_TAG.type, score: String(run.score), ms: String(ms), flaps: String(run.flaps), tier: (TIERS[stageFor(run.score)] || TIERS[0]).n.toLowerCase(), name: String(v.username || '').slice(0, 32), v: '1' });
     BOARD.msg = 'CONFIRM IN TREECHAT...';
     return Promise.resolve(TCAPI.wallet()).then(function (w) {   // wallet() is synchronous in treechat-ordinal 1.0.0
       return w.createAction({ description: 'TappyCat 8 high score card (' + run.score + ')', outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'TappyCat 8 score card' }] });
@@ -776,6 +799,7 @@ function hit(px, py) { for (var i = BTN.length - 1; i >= 0; i--) { var b = BTN[i
 
 // ---- render ----
 function render(t) {
+  AV = null;
   BTN = [];
   g.save();
   if (shake > 0) g.translate(Math.round((Math.random() - 0.5) * 6 * shake / 0.35), Math.round((Math.random() - 0.5) * 6 * shake / 0.35));
@@ -800,7 +824,7 @@ function render(t) {
     }
     ctext('TAPPYCAT', 14, '#ffa300', 4, '#1a1020');
     ctext('8 - B I T', 38, P.y, 2, '#1a1020');
-    if (TC.viewer) { var nm = 'HI ' + String(TC.viewer.username || '').toUpperCase().slice(0, 16); ctext(nm, 52, P.c, 1, '#1a1020'); if (TC.avatar) { g.drawImage(TC.avatar, W / 2 - textW(nm) / 2 - 12, 50, 9, 9); } }
+    if (TC.viewer) { var nm = 'HI ' + String(TC.viewer.username || '').toUpperCase().slice(0, 16); ctext(nm, 52, P.c, 1, '#1a1020'); if (TC.avatar) AV = [W / 2 - textW(nm) / 2 - 12, 50]; }
     if (!booted) { if (Math.floor(t * 2) % 2) ctext('PRESS START', 124, '#fff1e8', 2, '#1a1020'); }
     else if (bootT < 0.9) ctext('READY!', 124, P.y, 2, '#1a1020');
     else if (Math.floor(t * 2) % 2) ctext('TAP TO PLAY', 124, '#fff1e8', 2, '#1a1020');
@@ -833,6 +857,7 @@ function finishFrame(t) {
   }
   if (muted) { draw('spk', W - 12, 5); g.fillStyle = '#e43b44'; g.fillRect(W - 7, 5, 1, 6); g.fillRect(W - 8, 7, 3, 1); }
   if (MODE === 'over') overScreen(t);
+  if (PAL.msgT > 0) { g.fillStyle = 'rgba(11,11,20,.75)'; g.fillRect(0, 68, W, 22); ctext(PAL.list[PAL.i].n, 72, '#fff1e8', 2, '#1a1020'); }
   g.restore();
 }
 function overScreen(t) {
@@ -877,12 +902,14 @@ addEventListener('keydown', function (e) {
 });
 
 // ---- marquee ----
+var MQF = 0;   // >0: marquee flashing
 var mq = document.getElementById('mq'), mg = mq.getContext('2d');
 function marquee(t) {
   var g0 = g; g = mg;                                    // reuse the pixel-font painter on the marquee canvas
-  mg.fillStyle = '#120a1f'; mg.fillRect(0, 0, 120, 20);
+  var flash = MQF > 0 && Math.floor(t * 14) % 2 === 0;
+  mg.fillStyle = flash ? '#ffd23f' : '#120a1f'; mg.fillRect(0, 0, 120, 20);
   for (var i = 0; i < 12; i++) { mg.fillStyle = Math.floor(t * 6 + i) % 3 === 0 ? '#ffd23f' : '#5a2d86'; mg.fillRect(4 + i * 10, 1, 2, 1); mg.fillRect(4 + i * 10, 18, 2, 1); }
-  var hue = ['#ffa300', '#ff77a8', '#29adff', '#00e436'][Math.floor(t / 1.5) % 4];
+  var hue = flash ? '#1a1020' : ['#ffa300', '#ff77a8', '#29adff', '#00e436'][Math.floor(t / 1.5) % 4];
   var wds = BUILD ? 'TC8 ' + BUILD : 'TAPPYCAT 8-BIT', w = textW(wds, 2); text(wds, (120 - w) / 2, 5, hue, 2, '#1a1020');
   g = g0;
 }
@@ -893,6 +920,43 @@ function bindBtn(el, fn) {
 }
 bindBtn(document.getElementById('bFlap'), function () { press(-1, -1); });   // (-1,-1) hits no on-screen button
 bindBtn(document.getElementById('bMute'), function () { audio(); muted = !muted; sset('mute', muted ? 1 : 0); });
+// ---- palette cartridges: tap the marquee ----
+var PAL = { i: +sget('pal', 0) || 0, msgT: 0, list: [
+  { n: 'ORIGINAL' },
+  { n: 'GAME BOY', c: [[15, 56, 15], [48, 98, 48], [139, 172, 15], [155, 188, 15]] },
+  { n: 'CGA', c: [[0, 0, 0], [255, 85, 255], [85, 255, 255], [255, 255, 255]] },
+  { n: 'VIRTUAL RED', c: [[0, 0, 0], [85, 0, 0], [170, 0, 0], [255, 40, 40]] }
+] };
+if (PAL.i >= PAL.list.length) PAL.i = 0;
+function present() {
+  var pal = PAL.list[PAL.i].c;
+  if (pal) {
+    var im = g.getImageData(0, 0, W, H), d = im.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var l = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+      var c = pal[l < 46 ? 0 : l < 100 ? 1 : l < 170 ? 2 : 3];
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+    }
+    g.putImageData(im, 0, 0);
+  }
+  out.drawImage(buf, 0, 0);
+  if (AV && TC.avatar) { try { out.drawImage(TC.avatar, AV[0], AV[1], 9, 9); } catch (e) {} }
+}
+function nextPalette() {
+  PAL.i = (PAL.i + 1) % PAL.list.length; PAL.msgT = 1.6; sset('pal', PAL.i);
+  audio(); blip(660, 990, 0.08, 'square', 0.06); MQF = 0.5;
+}
+mq.addEventListener('pointerdown', function (e) { e.preventDefault(); nextPalette(); });
+
+// ---- reactive cabinet ----
+var CAB = document.querySelector('.cab'), CRT = document.querySelector('.crt'), STICK = document.querySelector('.stick'), BFLAP = document.getElementById('bFlap');
+var NEON = ['rgba(255,163,0,.34)', 'rgba(0,228,54,.30)', 'rgba(255,108,36,.40)', 'rgba(150,90,255,.50)'];
+function neon(i) { CAB.style.setProperty('--glow', NEON[i] || NEON[0]); }
+function retrigger(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function cabFlap() { BFLAP.classList.add('on'); setTimeout(function () { BFLAP.classList.remove('on'); }, 90); }
+var pw = document.querySelector('.pwr'); if (pw) pw.addEventListener('animationend', function () { pw.style.display = 'none'; });
+neon(0);
+
 // ---- loop: fixed 60 Hz sim, render every frame ----
 var last = performance.now(), acc = 0, T = 0;
 function frame(now) {
@@ -905,12 +969,16 @@ function frame(now) {
   bootT += dt;
   musicTick();
   render(T);
+  present();
   marquee(T);
+  if (PAL.msgT > 0) PAL.msgT -= dt;
+  if (MQF > 0) MQF -= dt;
+  STICK.style.transform = MODE === 'play' && s ? 'rotate(' + clamp(-s.catV * 0.9, -13, 13).toFixed(1) + 'deg)' : '';
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 // test hooks: only with ?dev (never in the minted build's normal load)
-if (/[?&]dev\b/.test(location.search)) window.__tappy8 = { state: function () { return { mode: MODE, score: s && s.score, best: best, y: s && s.catY, v: s && s.catV, g: s && s.grounded, cuks: s && s.cuks.map(function (c) { return [c.x, c.y, c.len]; }), dogs: s && s.dogs.map(function (d) { return [d.x, d.y]; }) }; }, flap: function () { flapQ = true; }, start: function () { audio(); newGame(); }, setScore: function (n) { if (s) { s.score = n; } }, god: function (on) { if (s) s.grace = on ? 1e9 : 0; } };
+if (/[?&]dev\b/.test(location.search)) window.__tappy8 = { state: function () { return { mode: MODE, score: s && s.score, best: best, y: s && s.catY, v: s && s.catV, g: s && s.grounded, cuks: s && s.cuks.map(function (c) { return [c.x, c.y, c.len]; }), dogs: s && s.dogs.map(function (d) { return [d.x, d.y]; }) }; }, flap: function () { flapQ = true; }, start: function () { audio(); newGame(); }, setScore: function (n) { if (s) { s.score = n; } }, god: function (on) { if (s) s.grace = on ? 1e9 : 0; }, card: function (n, name) { return scoreCard(n, name).then(function (u8) { var b = ''; for (var i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]); return 'data:image/png;base64,' + btoa(b); }); }, pal: function () { nextPalette(); } };
 })();
 </script>
 </body></html>

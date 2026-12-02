@@ -39,6 +39,17 @@ Only then mint the final.
 Set `var BUILD = 'TEST';` at the top. The marquee reads **TC8 TEST**, the title shows **TEST BUILD**, and score cards are tagged
 `type=score-test` (the test board reads only those), so the final board starts clean. The final build has `BUILD = ''`.
 
+## Files + build
+- `index.html`: the **source** (library marker in place, `BUILD = ''`). Edit this one.
+- `build.py <source> <lib-or-previous-build> <outdir>` writes the two mint files (`tappycat8.html`, `tappycat8-TEST.html`)
+  with treechat-ordinal.js inlined before the game script, and prints size + sha256.
+
+## Cabinet extras (Dec 1)
+CRT power-on (white line → picture), stage-coloured neon on the cabinet, a reactive cabinet (FLAP flashes on each flap,
+joystick tilts with the cat, shudder + screen glitch on death, marquee flashes on a new best / stage / bird),
+palette cartridges (tap the marquee: ORIGINAL, GAME BOY, CGA, VIRTUAL RED; remembered per device), and score card
+tiers by stage reached (BRONZE / SILVER / GOLD / COSMIC, also in MAP as `tier`).
+
 ## Before minting
 - Paste `https://treechat.com/treechat-ordinal.js` (about 8 KB) over the `/* TREECHAT_ORDINAL_JS */` marker.
 - Test hooks only run with `?dev`, so the minted build loads without them.
