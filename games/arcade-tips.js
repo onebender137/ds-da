@@ -103,6 +103,35 @@
     });
   }
 
+  /* ---------------- ka-ching (played on a successful claim) ----------------
+     Unlocked on the COLLECT tap (phones block audio that a tap didn't start,
+     and the wallet approval can outlast that window), played the moment the
+     wallet accepts. Web Audio, so a late play() isn't blocked. */
+  var sfx = { ctx: null, buf: null, p: null };
+  function sfxPrime() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      if (!sfx.ctx) sfx.ctx = new AC();
+      if (sfx.ctx.state === 'suspended') sfx.ctx.resume();
+      if (!sfx.p) sfx.p = fetch('/games/sfx/cash-register.mp3').then(function (r) { return r.arrayBuffer(); })
+        .then(function (b) { return new Promise(function (res, rej) { sfx.ctx.decodeAudioData(b, res, rej); }); })
+        .then(function (buf) { sfx.buf = buf; }).catch(function () { sfx.p = null; });
+    } catch (e) {}
+  }
+  function sfxPlay() {
+    try {
+      if (!sfx.ctx) return;
+      var go = function () {
+        if (!sfx.buf || sfx.played) return; sfx.played = true;
+        var src = sfx.ctx.createBufferSource(), g = sfx.ctx.createGain();
+        g.gain.value = 0.9; src.buffer = sfx.buf; src.connect(g); g.connect(sfx.ctx.destination); src.start();
+        setTimeout(function () { sfx.played = false; }, 300);
+      };
+      if (sfx.ctx.state === 'suspended') sfx.ctx.resume().then(go, go); else go();
+      if (!sfx.buf && sfx.p) sfx.p.then(go);
+    } catch (e) {}
+  }
+
   /* ---------------- CSS ---------------- */
   function css() {
     if (document.getElementById('dsda-tips-css')) return;
@@ -333,6 +362,7 @@
     function say(s, cls) { m.textContent = s || ''; m.className = 'm' + (cls ? ' ' + cls : ''); }
     btn.onclick = function () {
       var a = acc(), cwi;
+      sfxPrime();
       btn.disabled = true; btn.textContent = 'Checking wallet…'; say('');
       waitWallet().then(function (w) {
         if (!w) throw new Error('No wallet found. Open this page in Fundy and unlock it first.');
@@ -370,6 +400,7 @@
         });
       }).then(function (res) {
         if (!res || res.accepted === false) throw new Error('The wallet didn\'t accept the payment.');
+        sfxPlay();
         btn.textContent = '✓ COLLECTED'; say('In your wallet now. Saving…', 'ok');
         return api('/api/tips/' + encodeURIComponent(t.tip_id) + '/collected', 'POST', { txid: t.txid || undefined }).then(function (r) {
           say(r.ok ? '✓ ' + fmt(t.sats) + ' sats collected.' : '✓ In your wallet. (The arcade will catch up: ' + (r.j.error || 'HTTP ' + r.status) + ')', 'ok');
@@ -433,7 +464,8 @@
   }
 
   window.DSDA.tips = { __tips: true, open: open, renderPending: renderPending, renderSats: renderSats,
-                       renderPublic: renderPublic, flushUnsent: flushUnsent, CAP: CAP };
+                       renderPublic: renderPublic, flushUnsent: flushUnsent, CAP: CAP,
+                       sfxPrime: sfxPrime, sfxPlay: sfxPlay };
 
   // A tip that was paid but not recorded last time: deliver it now.
   if (tok() && loadUnsent().length) setTimeout(flushUnsent, 1200);

@@ -698,7 +698,7 @@
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
 </script>
 <script src="/games/arcade-account.js?v=16"></script>
-<script src="/games/arcade-tips.js?v=3"></script>
+<script src="/games/arcade-tips.js?v=4"></script>
 <script src="/games/arcade-notify.js?v=4" defer></script>
 <!-- Cabinet names, emoji and badges come from the arcade's own list (data-only:
      no champ polling, toasts or game hooks on this page). -->
@@ -1339,6 +1339,8 @@
   function collectBounty(box, b, info, t, cwi, payoutAddr) {
     var API = (window.DSDA_API_BASE || '');
     var btn = box.querySelector('[data-k="collect-btn"]');
+    var T = window.DSDA && window.DSDA.tips;
+    if (T && T.sfxPrime) T.sfxPrime();          // unlock the ka-ching on the tap
     var txid = info.payout_txid || b.payout_txid;
     var hexToBytes = function (h) { var a = []; for (var i = 0; i < h.length; i += 2) a.push(parseInt(h.substr(i, 2), 16)); return a; };
     btn.disabled = true; btn.textContent = 'Fetching payment…';
@@ -1365,6 +1367,7 @@
       });
     }).then(function (res) {
       if (!res || res.accepted === false) throw new Error('wallet did not accept the payment');
+      if (T && T.sfxPlay) T.sfxPlay();
       box.querySelector('[data-k="c-bounty-check"]').innerHTML = '<span style="color:#4ade80">✓ Collected! Check your Fundy balance.</span>';
       return fetch(API + '/api/bounties/' + encodeURIComponent(b.id) + '/collected', {
         method: 'POST', headers: { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ txid: txid })
