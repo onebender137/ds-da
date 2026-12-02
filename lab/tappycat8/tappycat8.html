@@ -587,15 +587,18 @@ function cuke(c) {
 
 // ---- treechat ----
 var TC = { ctx: null, viewer: null, avatar: null, tried: false };
-var hasTC = typeof window.treechat !== 'undefined' && window.treechat && typeof window.treechat.context === 'function';
+// treechat-ordinal.js 1.0.0 declares `const { treechat } = (() => {...})()` at the top level of a classic script:
+// a global LEXICAL binding, not window.treechat. Resolve it once (window.treechat kept as a fallback).
+var TCAPI = (typeof treechat !== 'undefined' && treechat) || (typeof window.treechat !== 'undefined' && window.treechat) || null;
+var hasTC = !!(TCAPI && typeof TCAPI.context === 'function');
 if (hasTC) {
-  Promise.resolve().then(function () { return window.treechat.context(); }).then(function (c) { TC.ctx = c || null; }).catch(function () { TC.ctx = null; });
+  Promise.resolve().then(function () { return TCAPI.context(); }).then(function (c) { TC.ctx = c || null; }).catch(function () { TC.ctx = null; });
 }
 function inTreechat() { return !!TC.ctx; }
 function connect(then) {
   if (!inTreechat()) return;
   if (TC.viewer) { if (then) then(); return; }
-  window.treechat.viewer().then(function (v) {
+  TCAPI.viewer().then(function (v) {
     TC.viewer = v || null;
     if (TC.viewer && then) then();
     if (v && v.avatarUrl) { var im = new Image(); im.onload = function () { TC.avatar = im; }; im.src = v.avatarUrl; }
@@ -626,8 +629,8 @@ function loadBoard() {
     var list = Object.keys(bestBy).map(function (k) { return bestBy[k]; }).sort(function (x, y) { return y.sc - x.sc; }).slice(0, 8);
     BOARD.top = list;
     // names from Treechat (who owns that address), not from the card itself
-    if (inTreechat() && window.treechat.users && list.length) {
-      window.treechat.users(list.map(function (e) { return e.a; })).then(function (u) {
+    if (inTreechat() && TCAPI.users && list.length) {
+      TCAPI.users(list.map(function (e) { return e.a; })).then(function (u) {
         list.forEach(function (e) { var x = u && u[e.a]; e.n = x && x.username ? String(x.username).slice(0, 14) : (e.n ? e.n + '?' : 'ANON'); e.v = !!(x && x.username); });
         BOARD.top = list.slice();
       }).catch(function () {});
@@ -711,7 +714,7 @@ function mintScore(run) {
     if (!png) throw new Error('no card');
     var script = ordScript(lock, 'image/png', png, { app: ORD_TAG.app, type: ORD_TAG.type, score: String(run.score), ms: String(ms), flaps: String(run.flaps), name: String(v.username || '').slice(0, 32), v: '1' });
     BOARD.msg = 'CONFIRM IN TREECHAT...';
-    return window.treechat.wallet().then(function (w) {
+    return Promise.resolve(TCAPI.wallet()).then(function (w) {   // wallet() is synchronous in treechat-ordinal 1.0.0
       return w.createAction({ description: 'TappyCat 8 high score card (' + run.score + ')', outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'TappyCat 8 score card' }] });
     });
   }).then(function (r) {

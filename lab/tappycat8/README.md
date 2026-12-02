@@ -28,6 +28,13 @@ There are no tips and no prizes.
 Best way to check 2–5: mint a cheap **TEST** build first, play it in Treechat, post a score, and see the card land and the board pick it up.
 Only then mint the final.
 
+## treechat-ordinal.js 1.0.0 quirks (found by Danny, Dec 1)
+- The library declares `const { treechat } = …` at the top level: a global *lexical* binding, **not** `window.treechat`.
+  The game resolves it once as `TCAPI` (bare `treechat`, falling back to `window.treechat`).
+- `treechat.wallet()` returns the wallet object directly, not a promise. The game wraps it in `Promise.resolve()`.
+- Verified with the real inlined library inside a fake Treechat host that answers its postMessage protocol
+  (`{type:'TREECHAT'|'CWI', isInvocation, id, call, args}`): getContext → getUsers → getViewer → CWI createAction, card script decoded OK.
+
 ## TEST build
 Set `var BUILD = 'TEST';` at the top. The marquee reads **TC8 TEST**, the title shows **TEST BUILD**, and score cards are tagged
 `type=score-test` (the test board reads only those), so the final board starts clean. The final build has `BUILD = ''`.
