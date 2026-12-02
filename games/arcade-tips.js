@@ -343,12 +343,30 @@
         if (!t.beef || typeof t.output_index !== 'number' || !isKey(t.sender_identity_key))
           throw new Error('This tip is missing payment data. Ask Bender to check tip ' + String(t.tip_id || '').slice(0, 8) + '.');
         btn.textContent = 'Approve in wallet…';
-        return cwi.internalizeAction({
-          tx: fromHex(String(t.beef).trim()),
-          outputs: [{ outputIndex: t.output_index, protocol: 'wallet payment',
-                      paymentRemittance: { derivationPrefix: t.derivation_prefix, derivationSuffix: t.derivation_suffix, senderIdentityKey: t.sender_identity_key } }],
-          description: 'DSDA tip from ' + String(t.from_handle || '').slice(0, 24),
-          labels: ['dsda-tip']
+        var args = function (txBytes) {
+          return { tx: txBytes,
+                   outputs: [{ outputIndex: t.output_index, protocol: 'wallet payment',
+                               paymentRemittance: { derivationPrefix: t.derivation_prefix, derivationSuffix: t.derivation_suffix, senderIdentityKey: t.sender_identity_key } }],
+                   description: 'DSDA tip from ' + String(t.from_handle || '').slice(0, 24),
+                   labels: ['dsda-tip'] };
+        };
+        return Promise.resolve(cwi.internalizeAction(args(fromHex(String(t.beef).trim())))).catch(function (e) {
+          // The wallet only takes a BEEF whose every ancestor ends in a merkle
+          // proof. If the stored one doesn't (an unconfirmed parent the tipper's
+          // tool left out), fetch the tx's BEEF from WhatsOnChain, which carries
+          // the proofs, wrap it as AtomicBEEF and try once more (same as the
+          // bounty Collect).
+          if (!/atomic beef|exactly framed|dependency|beef/i.test(errText(e)) || !/^[0-9a-f]{64}$/i.test(t.txid || '')) throw e;
+          btn.textContent = 'Fetching proof…';
+          return fetch('https://api.whatsonchain.com/v1/bsv/main/tx/' + t.txid + '/beef').then(function (r) {
+            if (!r.ok) throw new Error('This tip\'s payment isn\'t collectable yet (no proof from WhatsOnChain, ' + r.status + '). Try again after the next block.');
+            return r.text();
+          }).then(function (beefHex) {
+            beefHex = String(beefHex).trim().replace(/^"|"$/g, '');
+            var atomic = [1, 1, 1, 1].concat(fromHex(t.txid).reverse(), fromHex(beefHex));
+            btn.textContent = 'Approve in wallet…';
+            return cwi.internalizeAction(args(atomic));
+          });
         });
       }).then(function (res) {
         if (!res || res.accepted === false) throw new Error('The wallet didn\'t accept the payment.');
