@@ -28,6 +28,10 @@ There are no tips and no prizes.
 Best way to check 2–5: mint a cheap **TEST** build first, play it in Treechat, post a score, and see the card land and the board pick it up.
 Only then mint the final.
 
+## TEST build
+Set `var BUILD = 'TEST';` at the top. The marquee reads **TC8 TEST**, the title shows **TEST BUILD**, and score cards are tagged
+`type=score-test` (the test board reads only those), so the final board starts clean. The final build has `BUILD = ''`.
+
 ## Before minting
 - Paste `https://treechat.com/treechat-ordinal.js` (about 8 KB) over the `/* TREECHAT_ORDINAL_JS */` marker.
 - Test hooks only run with `?dev`, so the minted build loads without them.

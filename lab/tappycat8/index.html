@@ -73,12 +73,13 @@
    ============================================================ */
 
 // ---- config (fill before minting) ----
+var BUILD = '';                  // 'TEST' for the test mint (shown on the title + marquee); '' for the final
 var KEY = 'dsda:tappy8:';        // localStorage is shared by every ordinal on the origin: prefix everything
 // On-chain board: each posted best is a 1Sat ordinal "score card" (a little PNG) inscribed to the player's own
 // Treechat address, tagged with MAP app=tappycat8 type=score. The board reads them back from GorillaPool's indexer
 // (the same host Treechat serves ordinals from). No DSDA server. Unreachable indexer = board hides, game plays on.
 var ORD_SEARCH = 'https://ordinals.gorillapool.io/api/inscriptions/search';
-var ORD_TAG = { app: 'tappycat8', type: 'score' };
+var ORD_TAG = { app: 'tappycat8', type: BUILD ? 'score-test' : 'score' };   // the TEST build reads/writes its own cards, so the final board starts clean
 // GorillaPool search (confirmed with Danny against the live API, Dec 1 2026): GET ?q=<base64 of {"map":{...}}>&limit&offset&dir=DESC.
 // Reply: a JSON array; MAP at item.data.map, current address at item.owner. Confirmed blocks only (no mempool).
 function ordQuery(m) { return btoa(JSON.stringify({ map: m })); }
@@ -584,6 +585,7 @@ function render(t) {
     ctext('BEST ' + best, 144, P.y, 1, '#1a1020');
     if (inTreechat() && !TC.viewer) button('connect', 'SHOW MY NAME', 8, 148, 58, 9, '#29adff');
     text('BY DSDA', W - textW('BY DSDA') - 4, 136, '#fff1e8', 1, '#1a1020');
+    if (BUILD) text(BUILD + ' BUILD', 4, 136, P.r, 1, '#1a1020');
   } else {
     s.cuks.forEach(cuke);
     if (s.swoop) draw(Math.floor(t * 10) % 2 ? 'bird' : 'bird2', sx(s.swoop.x) - 6, sy(s.swoop.y) - 3, true);
@@ -659,7 +661,7 @@ function marquee(t) {
   mg.fillStyle = '#120a1f'; mg.fillRect(0, 0, 120, 20);
   for (var i = 0; i < 12; i++) { mg.fillStyle = Math.floor(t * 6 + i) % 3 === 0 ? '#ffd23f' : '#5a2d86'; mg.fillRect(4 + i * 10, 1, 2, 1); mg.fillRect(4 + i * 10, 18, 2, 1); }
   var hue = ['#ffa300', '#ff77a8', '#29adff', '#00e436'][Math.floor(t / 1.5) % 4];
-  var wds = 'TAPPYCAT 8', w = textW(wds, 2); text(wds, (120 - w) / 2, 5, hue, 2, '#1a1020');
+  var wds = BUILD ? 'TC8 ' + BUILD : 'TAPPYCAT 8', w = textW(wds, 2); text(wds, (120 - w) / 2, 5, hue, 2, '#1a1020');
   g = g0;
 }
 // ---- cabinet buttons ----
