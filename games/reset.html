@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>DSDA Arcade · graphics reset</title>
+<style>
+ body{margin:0;background:#070d18;color:#e8eef8;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:18px}
+ .card{max-width:520px;margin:0 auto;background:#0f1f38;border:1px solid #2a4370;border-radius:14px;padding:18px}
+ h1{font-size:20px;margin:0 0 4px;color:#ffd23f}
+ p{margin:6px 0 12px;color:#9fb3cc}
+ pre{white-space:pre-wrap;word-break:break-word;font:12.5px/1.45 ui-monospace,monospace;background:#050a14;border:1px solid #1d3150;border-radius:10px;padding:10px;margin:0 0 14px;color:#9dff20}
+ button,a.btn{display:inline-block;font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 18px;background:#ffd23f;color:#0a1628;cursor:pointer;text-decoration:none;margin:4px 6px 0 0}
+ a.btn.ghost{background:transparent;color:#e8eef8;border:1px solid #2a4370}
+</style>
+</head>
+<body>
+<div class="card">
+ <h1>Arcade graphics reset</h1>
+ <p>Checks this browser's 3D for ds-da.ca, then clears the arcade's offline cache and graphics settings. Your login, initials and saved scores are not touched.</p>
+ <pre id="out">checking…</pre>
+ <button id="go" hidden>Clear arcade graphics + cache</button>
+ <a class="btn ghost" href="/games/tappycat/">Open TappyCat</a>
+ <a class="btn ghost" href="/games/">Back to arcade</a>
+</div>
+<script>
+(function(){
+ var out=document.getElementById('out'),go=document.getElementById('go'),lines=[];
+ function log(s){lines.push(s);out.textContent=lines.join('\n');}
+
+ // 1) Can THIS origin get a WebGL context right now?
+ function probe(){
+  try{
+   var c=document.createElement('canvas');c.width=c.height=4;
+   var gl=c.getContext('webgl2')||c.getContext('webgl');
+   if(!gl)return 'NONE — 3D is blocked for ds-da.ca in this browser right now';
+   var ext=gl.getExtension('WEBGL_debug_renderer_info');
+   var r=(ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))||gl.getParameter(gl.RENDERER);
+   var ok=gl.isContextLost()?'LOST':'ok';
+   gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+   var px=new Uint8Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+   var lose=gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();
+   return ok+' — '+r+' — test draw '+(px[0]===255&&px[1]===0?'PASS':'FAIL ('+px.join(',')+')');
+  }catch(e){return 'ERROR — '+e.message;}
+ }
+ log('3D on ds-da.ca: '+probe());
+
+ // 2) Graphics / crash keys in this site's storage
+ var keys=[];
+ try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(/^dsda:(gfx|bioblocks)/.test(k))keys.push(k);}}catch(e){}
+ log('\nGraphics flags stored here:');
+ if(!keys.length)log('  (none)');
+ keys.forEach(function(k){var v='';try{v=localStorage.getItem(k);}catch(e){}log('  '+k+' = '+String(v).slice(0,80));});
+
+ // 3) Service worker + offline caches
+ var regs=[],cacheNames=[];
+ var swP=(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations)?navigator.serviceWorker.getRegistrations().then(function(r){regs=r;}).catch(function(){}):Promise.resolve();
+ var cP=(window.caches&&caches.keys)?caches.keys().then(function(n){cacheNames=n;}).catch(function(){}):Promise.resolve();
+ Promise.all([swP,cP]).then(function(){
+  log('\nOffline worker: '+(regs.length?regs.map(function(r){return r.scope;}).join(', '):'(none)'));
+  log('Offline caches: '+(cacheNames.length?cacheNames.join(', '):'(none)'));
+  go.hidden=false;
+ });
+
+ go.addEventListener('click',function(){
+  go.disabled=true;
+  keys.forEach(function(k){try{localStorage.removeItem(k);}catch(e){}});
+  try{sessionStorage.removeItem('dsda:bioblocks:safe-reload');}catch(e){}
+  Promise.all(regs.map(function(r){return r.unregister().catch(function(){});})
+   .concat(cacheNames.map(function(n){return caches.delete(n).catch(function(){});})))
+  .then(function(){
+   log('\nCLEARED: '+keys.length+' graphics flag(s), '+regs.length+' offline worker(s), '+cacheNames.length+' cache(s).');
+   log('Now fully close the app (force stop or swipe away), reopen it, and open TappyCat.');
+   go.textContent='Done';
+  });
+ });
+})();
+</script>
+</body>
+</html>
