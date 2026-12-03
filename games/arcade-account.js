@@ -21,7 +21,9 @@
  * difficulties, dragon-slalom_journey) need no per-game wiring. The
  * game_over gtag path (DSDA.account.submitScore) is untouched — the card's
  * recent-games history keeps every run; only the board post is filtered.
- * A 429'd board post is NOT dropped: it is stashed in localStorage
+ * v17: a board post that fails with 429, 403, 5xx or a network error/timeout
+ * is NOT dropped, and the member PB only lifts on a real 200. Before v17 only
+ * 429s were kept: it is stashed in localStorage
  * (`dsda-board-pending`) and retried when a cabinet next loads or after the
  * rate window resets, then cleared on success.
  *
@@ -425,37 +427,83 @@
       if (s > (b[boardId] || 0)) { b[boardId] = s; localStorage.setItem(BESTS_KEY, JSON.stringify(b)); }
     } catch (e) {}
   }
-  function loadPend() { try { return JSON.parse(localStorage.getItem(PEND_KEY) || 'null'); } catch (e) { return null; } }
-  function savePend(p) { try { p ? localStorage.setItem(PEND_KEY, JSON.stringify(p)) : localStorage.removeItem(PEND_KEY); } catch (e) {} }
-
-  var retryTimer = null;
-  function scheduleRetry(ms) {
-    if (retryTimer) return;
-    retryTimer = setTimeout(function () { retryTimer = null; retryPending(); }, Math.max(5000, Math.min(ms, 65 * 60000)));
-  }
-  function stashPending(url, body, r) {
+  /* v17 (2026-12-02, after the BOARD_SECRET outage): pending posts are a small
+     map keyed by board id — one slot per board, the higher score wins — so a
+     failure on one cabinet can't overwrite another's. Retryable failures are
+     429, 403, any 5xx and network errors/timeouts (the cabinets' own 5 s
+     fetchTimeout abort lands here too). Entries expire after 7 days. The old
+     single-slot shape ({url, body, until}) is migrated on read. */
+  function pendKeyOf(body) { try { var j = JSON.parse(body); return (j && typeof j.game === 'string' && j.game) || '_'; } catch (e) { return '_'; } }
+  function pendScoreOf(body) { try { return Math.trunc(+JSON.parse(body).score || 0); } catch (e) { return 0; } }
+  function loadPendMap() {
     try {
-      var ra = r && r.headers && r.headers.get ? r.headers.get('Retry-After') : null;
-      var secs = ra && /^\d+$/.test(ra) ? +ra : 300;
+      var v = JSON.parse(localStorage.getItem(PEND_KEY) || 'null');
+      if (!v || typeof v !== 'object') return {};
+      if (v.url && v.body) { var m = {}; m[pendKeyOf(v.body)] = v; return m; }   // v8 single-slot shape
+      return v;
+    } catch (e) { return {}; }
+  }
+  function savePendMap(m) {
+    try { Object.keys(m).length ? localStorage.setItem(PEND_KEY, JSON.stringify(m)) : localStorage.removeItem(PEND_KEY); } catch (e) {}
+  }
+  // compat: DSDA.account.pending() returns one pending post (or null)
+  function loadPend() { var m = loadPendMap(), k = Object.keys(m); return k.length ? m[k[0]] : null; }
+  function addPend(p) {
+    var m = loadPendMap(), k = pendKeyOf(p.body), cur = m[k];
+    if (!cur || pendScoreOf(p.body) >= pendScoreOf(cur.body)) m[k] = p;
+    else cur.until = Math.max(cur.until || 0, p.until || 0);   // keep the better score, honour the later window
+    savePendMap(m);
+  }
+  function dropPend(k) { var m = loadPendMap(); delete m[k]; savePendMap(m); }
+
+  var retryTimer = null, retryAt = 0;
+  function scheduleRetry(ms) {
+    ms = Math.max(5000, Math.min(ms, 65 * 60000));
+    if (retryTimer && retryAt <= Date.now() + ms) return;   // an earlier retry is already queued
+    if (retryTimer) clearTimeout(retryTimer);
+    retryAt = Date.now() + ms;
+    retryTimer = setTimeout(function () { retryTimer = null; retryAt = 0; retryPending(); }, ms);
+  }
+  // r = the 429 response (Retry-After) or null for 403/5xx/network (backoff by tries)
+  function stashPending(url, body, r, tries) {
+    try {
+      if (!url || typeof body !== 'string') return;
+      var secs;
+      if (r) {
+        var ra = r.headers && r.headers.get ? r.headers.get('Retry-After') : null;
+        secs = ra && /^\d+$/.test(ra) ? +ra : 300;
+      } else {
+        secs = 60 * Math.pow(2, Math.min(tries || 0, 6));   // 1, 2, 4 … 60 min
+      }
       secs = Math.max(60, Math.min(secs, 3600));
-      savePend({ url: url, body: body, until: Date.now() + secs * 1000, ts: Date.now() });
+      var prev = loadPendMap()[pendKeyOf(body)];
+      addPend({ url: url, body: body, until: Date.now() + secs * 1000, ts: (prev && prev.body === body && prev.ts) || Date.now(), tries: tries || 0 });
       scheduleRetry(secs * 1000 + 1500);
     } catch (e) {}
   }
   function retryPending() {
-    var p = loadPend();
-    if (!p) return;
-    var wait = (p.until || 0) - Date.now();
-    if (wait > 1500) { scheduleRetry(wait + 1500); return; }
-    savePend(null);
-    // window.fetch is the wrapper: it re-attaches the session (or, after a 401,
-    // falls back to casual) and re-stashes on another 429.
-    fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: p.body })
-      .then(function (r) {
-        // 429/401 are already re-stashed/handled by the wrapper.
-        if (r && !r.ok && r.status !== 429 && r.status !== 401) savePend(p);
-      })
-      .catch(function () { savePend(p); scheduleRetry(60000); });
+    var m = loadPendMap(), now = Date.now(), soonest = Infinity;
+    Object.keys(m).forEach(function (k) {
+      var p = m[k];
+      if (!p || !p.url || typeof p.body !== 'string' || (p.ts && now - p.ts > 7 * 864e5)) { dropPend(k); return; }
+      var wait = (p.until || 0) - now;
+      if (wait > 1500) { soonest = Math.min(soonest, wait); return; }
+      dropPend(k);
+      // window.fetch is the wrapper: it re-attaches the session (or, after a
+      // 401, falls back to casual) and re-stashes on another retryable failure.
+      fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: p.body, __dsdaRetry: p.tries || 0 })
+        .catch(function () {});
+    });
+    if (soonest < Infinity) scheduleRetry(soonest + 1500);
+  }
+  var offlineToasted = false;
+  function offlineToast() {
+    if (offlineToasted) return;
+    offlineToasted = true;
+    try {
+      if (window.DSDA && typeof window.DSDA.toast === 'function')
+        window.DSDA.toast('\ud83d\udce1', 'BOARD HICCUP', 'Score saved on this device \u2014 it will post itself when the board is back', true, 5200);
+    } catch (e) {}
   }
   function rateToast(r) {
     try {
@@ -474,10 +522,17 @@
         var url = typeof input === 'string' ? input : (input && input.url) || '';
         var method = ((init && init.method) || 'GET').toUpperCase();
         if (method === 'POST' && /\/api\/board\/score(\?|$)/.test(url)) {
+          var body = init && init.body;
+          var tries = init && typeof init.__dsdaRetry === 'number' ? init.__dsdaRetry + 1 : 0;
+          var gateBoard = '', gateScore = 0;
           var watch = function (r) {
-            if (r && r.status === 429) { rateToast(r); stashPending(url, init && init.body, r); }
+            if (r && r.status === 429) { rateToast(r); stashPending(url, body, r, tries); }
+            else if (r && (r.status >= 500 || r.status === 403)) { offlineToast(); stashPending(url, body, null, tries); }
+            // v17: the PB only moves once the board has really taken the round
+            else if (r && r.ok && gateBoard) liftBoardBest(gateBoard, gateScore);
             return r;
           };
+          var fail = function (e) { offlineToast(); stashPending(url, body, null, tries); throw e; };
           var t = tok();
           if (t) {
             // Member board gate: a round that doesn't beat the personal best
@@ -496,11 +551,11 @@
                     { status: 200, headers: { 'Content-Type': 'application/json', 'X-DSDA-Dedup': '1' } }
                   ));
                 }
-                liftBoardBest(g, s);
+                gateBoard = g; gateScore = s;   // lifted in watch() on a real 200 (v17)
               }
             } catch (e) {}
           }
-          if (!t) return orig.call(window, input, init).then(watch);
+          if (!t) return orig.call(window, input, init).then(watch, fail);
           var h = {};
           var src = init.headers;
           if (src && typeof src.forEach === 'function' && !Array.isArray(src)) src.forEach(function (v, k) { h[k] = v; });
@@ -510,8 +565,8 @@
           return orig.call(window, input, authed).then(function (r) {
             if (r.status !== 401) return watch(r);
             logout();
-            return orig.call(window, input, init).then(watch);
-          });
+            return orig.call(window, input, init).then(watch, fail);
+          }, fail);
         }
       } catch (e) {}
       return orig.apply(window, arguments);

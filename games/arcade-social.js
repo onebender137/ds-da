@@ -541,7 +541,7 @@
     if (!document.getElementById('dsda-account-script')) {
       var s = document.createElement('script');
       s.id = 'dsda-account-script';
-      s.src = '/games/arcade-account.js?v=16';
+      s.src = '/games/arcade-account.js?v=17';
       s.async = true;
       (document.head || document.documentElement).appendChild(s);
     }
