@@ -1467,6 +1467,12 @@ function syncFromSim(){
     });
    }
    if(p.px!==s.piece.px||p.py!==s.piece.py){p.px=s.piece.px;p.py=s.piece.py;syncPieceTargets();}
+   // ghost refresh: the pre-sim code recomputed it in afterSuccessfulShift(),
+   // which the bridge no longer calls (lock logic moved to sim.js). Refresh it
+   // here, after px/py/rot/cells are synced, so the landing preview tracks the
+   // piece on every move/rotate/gravity step. Cheap (4 cells) — runs every tick
+   // while a piece is live.
+   computeGhost();
   }
  }
  // countdown DOM (sim owns the sequence; renderer just mirrors the label)
@@ -2407,7 +2413,7 @@ if(DEV)Object.assign(window.__tl,{
    clearInput();
    const bot = window.__tl.__bbBot(seed >>> 0);
    const events = [];
-   let lastBits = -1, ticks = 0;
+   let lastBits = -1, ticks = 0, ghostFails = 0, firstGhostFail = null;
    const cap = maxTicks || 60000;
    for (let i = 0; i < cap; i++) {
      const bits = bot(simState);
@@ -2415,6 +2421,15 @@ if(DEV)Object.assign(window.__tl,{
      BioSim.step(simState, bits);
      if (bits !== lastBits) { events.push([preTick, bits]); lastBits = bits; }
      ticks = simState.tick;
+     // ghost assertion leg: replicate the real rAF loop's per-tick renderer path
+     // (handleSimEvents creates/releases the piece visual on spawn/lock;
+     // syncFromSim updates px/py/rot + refreshes the ghost), then assert the
+     // ghost target matches the sim's own hard-drop landing. Sim state is
+     // untouched by the renderer calls, so score/ticks are unchanged.
+     handleSimEvents();
+     syncFromSim();
+     const gc = window.__tl.ghostCheck();
+     if (!gc.ok) { ghostFails++; if (!firstGhostFail) firstGhostFail = { tick: preTick, gc }; }
      if (simState.mode === 'over') break;
    }
    window.__bbFreeze = false;
@@ -2423,6 +2438,7 @@ if(DEV)Object.assign(window.__tl,{
      seed: lastSeed, events,
      score: BioSim.score(simState), ticks,
      reason: 'over', mode: 'normal',
+     ghostFails, firstGhostFail,
      wallSec: +wallSec.toFixed(3),
      rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
    };
@@ -2466,6 +2482,27 @@ if(DEV)Object.assign(window.__tl,{
      clearN, tetrises, score: simState.score, ticks: simState.tick,
      clearStart, spawnAfter, clearGap: (clearStart >= 0 && spawnAfter > 0) ? (spawnAfter - clearStart) : null,
    };
+ },
+ // ghost regression check (?dev=1): assert the renderer ghost target equals the
+ // sim's OWN hard-drop landing for the live piece (computed independently from
+ // sim state, not from the renderer piece). Catches a stale ghost (the bug
+ // where computeGhost ran only at spawn). Returns {ok, ghost, sim, dropDist}.
+ ghostCheck() {
+   const s = simState;
+   if (!s || !s.piece) return { ok: true, why: 'no live piece' };
+   const d = BioSim.dropDist(s);
+   const shouldShow = d > 0;
+   // the ghost must be visible IFF the piece can still drop
+   if (ghostVisible !== shouldShow) return { ok: false, why: 'visibility', ghostVisible, shouldShow, dropDist: d };
+   // on the ground the ghost is hidden; its target is intentionally stale (not
+   // updated while hidden), so the position is irrelevant there
+   if (!shouldShow) return { ok: true, why: 'on ground, ghost hidden' };
+   // when visible, the ghost target must equal the sim's own hard-drop landing
+   const expX = wx(s.piece.px);
+   const expY = wy(s.piece.py + d);
+   const gx = ghostTarget.x, gy = ghostTarget.y;
+   const ok = Math.abs(gx - expX) < 1e-3 && Math.abs(gy - expY) < 1e-3;
+   return { ok, ghost: [gx, gy], sim: [expX, expY], dropDist: d, ghostVisible };
  },
  // real-time recorder (dropblock pattern) — wraps BioSim.step, records [tick,bits] change events.
  recordStart() {
