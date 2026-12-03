@@ -318,6 +318,15 @@
     refresh();
 
     if (!tok() || !a) {
+      // A phone's plain browser (Brave/Chrome) is usually NOT signed in: the
+      // player's session and wallet live in Fundy. Don't dead-end there, hand
+      // straight to Fundy, where the same link opens signed in.
+      if (opts.fromLink && (isAndroid || isIOS)) {
+        $('.go').textContent = '📱 OPEN IN FUNDY';
+        $('.fine').textContent = 'Not signed in here. Your wallet app sends it.';
+        $('.go').onclick = function () { if (!busy && !done) handoff(sats); };
+        return;
+      }
       setStatus(opts.fromLink ? 'Log in on this device (with your wallet) to send this tip, then scan the code again.' : 'Log in to send tips.', 'bad');
       $('.go').disabled = true; return;
     }
