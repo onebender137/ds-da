@@ -241,6 +241,14 @@
   var HO_KEYS = ['tip_to', 'tip_h', 'tip_sats', 'tip_ch'];
   var isAndroid = /Android/i.test(navigator.userAgent);
   var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  // Already inside Fundy's own browser (any version: react-native-webview
+  // injects ReactNativeWebView; 1.8.8+ also says Fundy/ in the UA). There an
+  // "OPEN IN FUNDY" intent: link can't load — the WebView hands it to Android,
+  // which opens CHROME, and the saved tab re-fires it every time the browser
+  // screen opens (Angel137, Dec 3 2026). Inside Fundy "no wallet" only ever
+  // means "locked", so say that and never build an intent link.
+  var inFundy = !!window.ReactNativeWebView || /\bFundy\//.test(navigator.userAgent);
+  var UNLOCK_MSG = 'You\'re in Fundy — unlock your wallet, then tap again.';
   function handoffUrl(opts, sats) {
     var u = new URL(location.href);
     u.hash = '';
@@ -272,7 +280,10 @@
     css();
     var url = collectUrl();
     var box = document.createElement('div'); box.className = 'dtp-hand';
-    if (isAndroid) {
+    if (inFundy) {
+      box.innerHTML = '<p>' + esc(UNLOCK_MSG) + '</p><button type="button">RELOAD</button>';
+      box.querySelector('button').onclick = function () { location.reload(); };
+    } else if (isAndroid) {
       box.innerHTML = '<p>No wallet in this browser. Collect ' + esc(what) + ' in Fundy.</p><button type="button">📱 OPEN IN FUNDY</button>';
       box.querySelector('button').onclick = function () { location.href = fundyIntent(url); };
     } else if (isIOS) {
@@ -370,6 +381,7 @@
     waitWallet().then(function (w) {
       hasWallet = !!w;
       if (!hasWallet && !busy && !done && document.body.contains(ov)) {
+        if (inFundy) { $('.fine').textContent = UNLOCK_MSG; return; }
         $('.go').textContent = (isAndroid || isIOS) ? '📱 OPEN IN FUNDY' : '📱 SEND FROM PHONE';
         $('.fine').textContent = 'No wallet in this browser. Your phone\'s wallet pays instead.';
       }
@@ -377,6 +389,7 @@
 
     function handoff(amount) {
       var url = handoffUrl(opts, amount);
+      if (inFundy) { setStatus(UNLOCK_MSG); return; }
       if (isAndroid) { location.href = fundyIntent(url); setStatus('Opening Fundy… Already in Fundy? Unlock your wallet, then tap SEND TIP again.'); return; }
       done = true; refresh();
       $('.amts').style.display = 'none'; $('.cust').style.display = 'none'; $('.go').style.display = 'none';

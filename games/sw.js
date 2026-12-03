@@ -42,7 +42,8 @@
 // v28: shared games/gfx.js (AUTO/HIGH/LOW render quality); TappyCat wired first.
 // v30: gfx.js v2 — PowerVR/crash guard (DPR pin + paused-3D overlay), loaded in every cabinet.
 // v31: per-cabinet badges (arcade-social v21 — 32 new badges, cabinets award the in-the-moment ones).
-const CACHE = 'dsda-arcade-v35';
+// v36: arcade-tips v13 — no OPEN IN FUNDY intent link inside Fundy's own browser.
+const CACHE = 'dsda-arcade-v36';
 const CORE = [
   './',
   './manifest.webmanifest',
