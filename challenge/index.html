@@ -194,6 +194,12 @@
     .actions{ display:flex; gap:10px; flex-wrap:wrap; margin-top:18px; }
     .actions:empty{ display:none; }
     .note{ width:100%; text-align:center; color:var(--dim); font-size:13px; }
+    .gg-tips{ width:100%; margin-top:4px; padding:12px; border-radius:13px; border:1px dashed rgba(232,198,90,.45); background:rgba(232,198,90,.05); box-sizing:border-box; }
+    .gg-tips .k{ font-family:ui-monospace,monospace; font-size:10px; letter-spacing:.16em; color:var(--gold); margin-bottom:8px; text-align:center; }
+    .gg-row{ display:flex; gap:8px; flex-wrap:wrap; }
+    .btn.gg{ min-width:120px; padding:11px 12px; font-size:13px; border-color:var(--gold); color:var(--gold); background:linear-gradient(180deg,rgba(232,198,90,.16),rgba(232,198,90,.04)); }
+    .gg-public{ width:100%; margin-top:8px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); box-sizing:border-box; }
+    html[data-theme="light"] .btn.gg{ color:#7a5c14; border-color:#c9a227; }
     .btn{ flex:1; min-width:150px; text-align:center; padding:14px 16px; border-radius:11px; font-family:ui-monospace,monospace; font-weight:700; font-size:14px; letter-spacing:.08em; cursor:pointer; text-decoration:none; border:1px solid var(--green); background:linear-gradient(180deg,rgba(108,255,178,.16),rgba(108,255,178,.05)); color:var(--green); }
     .btn.gold{ border-color:var(--gold); color:#1d1200; background:linear-gradient(180deg,#ffe28a,var(--gold)); box-shadow:0 6px 24px rgba(232,198,90,.3); }
     .btn.big{ font-size:16px; padding:17px; }
@@ -286,11 +292,48 @@
     // Local dev override (prod uses same-origin /api/challenge on ds-da.ca).
     if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
   </script>
-  <script src="/challenge/challenge.js?v=7"></script>
-  <script src="/games/arcade-notify.js?v=4" defer></script>
   <script>
-  (function () {
+    /* If anything throws while the arena is still loading, show the error on the
+       page instead of "LOADING THE ARENA" forever. In-app browsers (Fundy) have no
+       console, so this is the only way a player can tell us what broke. */
+    (function () {
+      function show(msg, where) {
+        try {
+          var st = document.getElementById('stage');
+          if (!st || !/LOADING THE ARENA/.test(st.textContent || '')) return;
+          var d = document.createElement('div');
+          d.style.cssText = 'margin:16px auto;max-width:520px;padding:12px 14px;border:1px solid #ff6b6b;border-radius:12px;background:rgba(255,80,80,.08);color:#ffb3b3;font:600 13px/1.5 ui-monospace,monospace;word-break:break-word';
+          d.textContent = '⚠ The arena hit an error: ' + msg + (where ? ' (' + where + ')' : '') + '. Screenshot this and send it to Bender.';
+          st.appendChild(d);
+        } catch (e) {}
+      }
+      window.addEventListener('error', function (e) {
+        show(e.message || 'script error', (e.filename || '').split('/').pop() + ':' + (e.lineno || '?') + ':' + (e.colno || '?'));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason; show((r && (r.message || String(r))) || 'unhandled rejection', r && r.stack ? String(r.stack).split('\n')[1] : '');
+      });
+      setTimeout(function () { show('still loading after 15 s', 'no data or no render'); }, 15000);
+    })();
+  </script>
+  <script src="/games/challenge-ui.js?v=9"></script>
+  <script src="/games/arcade-notify.js?v=4" defer></script>
+  <script src="/games/arcade-tips.js?v=8"></script>
+  <script>
+  (function main() {
     'use strict';
+    if (!(window.DSDA && window.DSDA.challenge)) {
+      // challenge.js didn't run (failed download or a broken cached copy, seen in
+      // Fundy's in-app browser). Fetch a fresh copy once, then start; else say so.
+      if (main.tried) throw new Error('challenge.js did not load (twice). Check the connection and reload');
+      main.tried = true;
+      var s = document.createElement('script');
+      s.src = '/games/challenge-ui.js?v=9&r=' + Date.now();
+      s.onload = function () { main(); };
+      s.onerror = function () { throw new Error('challenge.js failed to download. Check the connection and reload'); };
+      document.head.appendChild(s);
+      return;
+    }
     var CH = window.DSDA.challenge;
     var stage = document.getElementById('stage');
     var params = new URLSearchParams(location.search);
@@ -593,6 +636,16 @@
       html += '<div class="actions" id="actions">';
       if (over) {
         html += '<div class="note">This challenge is ' + esc(CH.status(st).toLowerCase()) + '.</div>';
+        // 💸 GG: on a settled challenge, members can tip the other players.
+        if (settled && isMember && window.DSDA && window.DSDA.tips) {
+          var others = ps.filter(function (p) { return p.handle !== myHandle && p.pid && p.status === 'accepted'; });
+          if (others.length) {
+            html += '<div class="gg-tips"><div class="k">SAY GG WITH SATS</div><div class="gg-row">' + others.map(function (p) {
+              return '<button type="button" class="btn gg" data-pid="' + esc(p.pid) + '" data-h="' + esc(p.handle) + '">💸 GG ' + esc(p.handle) + '</button>';
+            }).join('') + '</div></div>';
+          }
+        }
+        if (settled) html += '<div class="gg-public" id="gg-public" style="display:none"></div>';
         html += '<a class="btn gold" href="/challenge/new.html' + (ps.length === 2 && isMember ? '?invite=' + encodeURIComponent((ps[0].handle === myHandle ? ps[1] : ps[0]).handle) : '') + '">⚔ ' + (ps.length === 2 && isMember ? 'REMATCH' : 'NEW CHALLENGE') + '</a>';
       } else if (!isMember) {
         if (myHandle) html += '<button class="btn gold big" id="b-join">⚔ JOIN THE FIGHT</button>';
@@ -655,6 +708,14 @@
       };
       var sh = document.getElementById('b-share');
       if (sh) sh.onclick = function () { navigator.share({ title: d.title || 'DSDA challenge', text: 'Think you can beat me? ⚔', url: inp.value }).catch(function () {}); };
+      // 💸 GG tips (settled challenges, members only) + the public GG lines
+      Array.prototype.forEach.call(stage.querySelectorAll('.btn.gg'), function (b) {
+        b.onclick = function () {
+          window.DSDA.tips.open({ to_player_id: b.getAttribute('data-pid'), to_handle: b.getAttribute('data-h'), challenge_id: d.id, label: '💸 GG' });
+        };
+      });
+      var ggp = document.getElementById('gg-public');
+      if (ggp && window.DSDA && window.DSDA.tips) window.DSDA.tips.renderPublic(ggp, { challenge_id: d.id }).catch(function () {});
     }
     // the bounty pot: live → shimmering prize; settled → who won it, and the payout tx once it's on chain.
     // Worker fields used if present: bounty.status, prize_sats, payout_txid (alias paid_txid/txid), paid_at, collected_at, winner_handle.
