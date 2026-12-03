@@ -956,57 +956,19 @@
         window.addEventListener('load', () => { if (document.body.classList.contains('grid-mode')) placeGrid(); });
       }
 
-      function boot() {
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: G.antialias });
-        renderer.setPixelRatio(G.pixelRatio);
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.shadowMap.enabled = G.shadows !== 'off';
-        renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.3;
-
-        scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x04070d);
-        scene.fog = new THREE.Fog(0x04070d, 12, 30);
-
-        camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 60);
-        camera.position.set(0, 1.42, CAM_DIST);
-        camera.lookAt(0, 0.62, 0);
-
-        buildRoom();
-        buildCabinets();
-        buildLights();
-        buildCards();
-        loadBoards();
-
-        // Theme-reactive lighting: apply the current theme now, and re-light
-        // the scene whenever the user flips the light/dark toggle.
-        applySceneTheme(localStorage.getItem('dsda-theme') || 'light');
-        window.addEventListener('dsda-theme-change', (e) => applySceneTheme(e.detail.theme));
-
-        window.addEventListener('resize', onResize);
-        // pointer events on window (not canvas) so mobile touches landing on the
-        // .arcade-hall overlay (z-index 1, above the canvas) still drive the drag
-        window.addEventListener('pointermove', onPointerMove);
-        window.addEventListener('pointerdown', onPointerDown);
-        window.addEventListener('pointerup', onPointerUp);
-        // wheel on window too: the .arcade-hall overlay sits ABOVE the canvas in
-        // the stacking order, so a canvas-only listener never saw the wheel and
-        // the hall couldn't be scrolled with a mouse on desktop
-        window.addEventListener('wheel', onWheel, { passive: false });
-        setTimeout(hideDragHint, 6000);  // fade the hint even if the user never interacts
-
         /* ---- Controller (hall + grid) ----------------------------------------
            D-pad / left stick ← → glides to the next cabinet (hold = keep going),
            A or Start plays the centred cabinet, Y flips hall/grid view. In grid
            view the D-pad moves a focus ring over the cards and A opens one.
            Same reveal-on-first-press rule and toast as games/gamepad.js. */
+        // Lives OUTSIDE boot(): boot() only runs for the 3D view, so a page that
+        // opens in grid view (saved choice / low-end) had no controller at all.
         (function hallPad() {
           if (!navigator.getGamepads) return;
           const BTN = { A: 0, Y: 3, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
           let prev = {}, seen = false, target = null, nextRepeat = 0, gridIdx = -1;
           const pressed = (gp, i) => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
-          const live = () => cabinets.filter(c => !c.game.dark);
+          const live = () => (typeof cabinets !== 'undefined' && cabinets ? cabinets : []).filter(c => !c.game.dark);
           const nearest = () => { let best = null, d = 1e9; live().forEach(c => { const dd = Math.abs(c.x - state.camX); if (dd < d) { d = dd; best = c; } }); return best; };
           function step(dir) {
             const from = target || nearest(); if (!from) return;
@@ -1059,7 +1021,7 @@
               prev = p;
             }
             // glide toward the chosen cabinet (the hall wraps; c.x follows the shift)
-            if (target && state.phase === 'hall' && !state.dragging) {
+            if (target && state.phase === 'hall' && !state.dragging && cabinets.indexOf(target) >= 0) {
               const dx = target.x - state.camX;
               state.camX += dx * 0.16; state.dragVel = 0; state.lastInteract = state.time;
               state.hover = cabinets.indexOf(target);
@@ -1071,6 +1033,47 @@
           }
           requestAnimationFrame(frame);
         })();
+
+
+      function boot() {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: G.antialias });
+        renderer.setPixelRatio(G.pixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = G.shadows !== 'off';
+        renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.3;
+
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x04070d);
+        scene.fog = new THREE.Fog(0x04070d, 12, 30);
+
+        camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 60);
+        camera.position.set(0, 1.42, CAM_DIST);
+        camera.lookAt(0, 0.62, 0);
+
+        buildRoom();
+        buildCabinets();
+        buildLights();
+        buildCards();
+        loadBoards();
+
+        // Theme-reactive lighting: apply the current theme now, and re-light
+        // the scene whenever the user flips the light/dark toggle.
+        applySceneTheme(localStorage.getItem('dsda-theme') || 'light');
+        window.addEventListener('dsda-theme-change', (e) => applySceneTheme(e.detail.theme));
+
+        window.addEventListener('resize', onResize);
+        // pointer events on window (not canvas) so mobile touches landing on the
+        // .arcade-hall overlay (z-index 1, above the canvas) still drive the drag
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('pointerup', onPointerUp);
+        // wheel on window too: the .arcade-hall overlay sits ABOVE the canvas in
+        // the stacking order, so a canvas-only listener never saw the wheel and
+        // the hall couldn't be scrolled with a mouse on desktop
+        window.addEventListener('wheel', onWheel, { passive: false });
+        setTimeout(hideDragHint, 6000);  // fade the hint even if the user never interacts
 
         window.__arcade = {
           pause()  { state.paused = true; },
