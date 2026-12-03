@@ -91,11 +91,11 @@
       confirm: ['#resumeBtn', '#againBtn', '#startBtn']
     },
     'neon-circuit': {
-      menus: ['.screen.show'], keyMenus: true,
+      menus: ['.screen.show'],
       // KEY_ALIAS: up=gas, down=brake, space/shift=drift, e/t=turbo, f/x=fire, q=oil
       stick: 'all', A: 'up', RT: 'up', LT: 'down', B: 'space', X: 'e', Y: 'f', RB: 'q',
       START: 'p', BACK: 'm', LB: 'bl',
-      confirm: [{ sel: '.screen.show', key: 'enter' }]
+      confirm: ['#resumeBtn', '#raceBtn', '#nextBtn', '#ngBtn', '#contBtn', '#startBtn']
     },
 
     /* ---- phase 2 ----
@@ -389,6 +389,7 @@
     if (focusEl && focusEl !== el) focusEl.classList.remove('dsda-pad-focus');
     focusEl = el;
     if (!el) return;
+    boardCss();   // ring styles must exist before the first highlight, not only after ☰
     el.classList.add('dsda-pad-focus');
     try { el.focus({ preventScroll: true }); } catch (e) {}
     try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
@@ -494,7 +495,8 @@
     if (document.getElementById('dsda-pad-css')) return;
     var st = document.createElement('style'); st.id = 'dsda-pad-css';
     st.textContent =
-      '.dsda-pad-focus{outline:3px solid #00e5ff!important;outline-offset:3px!important;box-shadow:0 0 0 6px rgba(0,229,255,.18),0 0 22px rgba(0,229,255,.75)!important;border-radius:10px}' +
+      // outer ring + an inset ring/glow: slanted buttons with clip-path (neon, hustlers, links…) cut the outer one off
+      '.dsda-pad-focus{outline:3px solid #00e5ff!important;outline-offset:3px!important;box-shadow:0 0 0 6px rgba(0,229,255,.18),0 0 22px rgba(0,229,255,.75),inset 0 0 0 2px #00e5ff,inset 0 0 22px rgba(0,229,255,.38)!important;filter:brightness(1.18)!important}' +
       '#dsda-lb{position:fixed;left:50%;top:0;z-index:2147483002;width:min(560px,94vw);max-height:84vh;display:flex;flex-direction:column;' +
       'transform:translate(-50%,-110%);transition:transform .38s cubic-bezier(.2,.9,.25,1.15);font:500 14px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e8eef8;' +
       'background:linear-gradient(180deg,#0e182e,#060a16);border:1px solid rgba(0,229,255,.35);border-top:0;border-radius:0 0 22px 22px;' +

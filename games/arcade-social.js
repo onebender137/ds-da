@@ -167,6 +167,8 @@
     '.dsda-x-bar .s{color:#1d1200;background:linear-gradient(90deg,#ffd54a,#ffb02e)}' +
     '.dsda-x-bar .c{color:#e9fff6;background:#173a30;border:1px solid rgba(108,255,178,.45)}' +
     '.dsda-x-bar .x{color:#9fb3ad;background:transparent;padding:12px 8px}' +
+    '.dsda-x-bar .t{position:absolute;left:12px;right:12px;bottom:3px;height:2px;border-radius:2px;pointer-events:none;background:linear-gradient(90deg,#ffd54a,#6cffb2);transform-origin:left center;opacity:.85;box-shadow:0 0 6px rgba(255,213,74,.6)}' +
+    '@keyframes dsdaBarFuse{from{transform:scaleX(1)}to{transform:scaleX(0)}}' +
     '@media (max-width:420px){.dsda-x-bar button{font-size:12px;padding:11px 10px}}' +
     '.dsda-x-toast.champ{pointer-events:none;font-size:12px;padding:7px 13px;border-radius:999px;gap:8px;max-width:100%;color:#1d1200;background:linear-gradient(90deg,#ffe27a,#ffb02e);box-shadow:0 6px 20px rgba(0,0,0,.4),0 0 18px rgba(255,200,60,.35)}' +
     '.dsda-x-toast.champ .i{font-size:17px}.dsda-x-toast.champ small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
@@ -389,16 +391,29 @@
   hookGtag();
 
   /* ---------------- share bar ---------------- */
-  var bar = null, barTimer = 0;
+  // the bar auto-hides on a visible fuse; it pauses while a finger / mouse is on it
+  var bar = null, barTimer = 0, BAR_MS = 10000, barLeft = 0, barAt = 0;
   function hideBar() { if (bar) bar.classList.remove('on'); clearTimeout(barTimer); }
+  function barFuse() { return bar && bar.querySelector('.t'); }
+  function runBar(ms) {
+    clearTimeout(barTimer); barLeft = ms; barAt = Date.now(); barTimer = setTimeout(hideBar, ms);
+    var t = barFuse(); if (t) t.style.animationPlayState = 'running';
+  }
+  function holdBar() {
+    if (!bar || !bar.classList.contains('on')) return;
+    clearTimeout(barTimer); barLeft = Math.max(0, barLeft - (Date.now() - barAt));
+    var t = barFuse(); if (t) t.style.animationPlayState = 'paused';
+  }
   function showBar(game, score, params) {
     try {
       injectCSS();
       if (!bar) {
         bar = document.createElement('div'); bar.className = 'dsda-x-bar';
-        bar.innerHTML = '<button class="s">📣 SHARE</button><button class="c">🎯 CHALLENGE</button><button class="x" aria-label="Dismiss">✕</button>';
+        bar.innerHTML = '<button class="s">📣 SHARE</button><button class="c">🎯 CHALLENGE</button><button class="x" aria-label="Dismiss">✕</button><i class="t"></i>';
         document.body.appendChild(bar);
         bar.querySelector('.x').onclick = hideBar;
+        bar.addEventListener('pointerenter', holdBar);
+        bar.addEventListener('pointerleave', function () { if (bar.classList.contains('on')) runBar(Math.max(2500, barLeft)); });
         // keep taps on the bar from reaching the game underneath
         ['pointerdown', 'touchstart', 'mousedown', 'click'].forEach(function (ev) { bar.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
       }
@@ -414,7 +429,8 @@
           url: challengeLink(game, score, ex) });
       };
       void bar.offsetWidth; setTimeout(function () { bar.classList.add('on'); }, 20);
-      clearTimeout(barTimer); barTimer = setTimeout(hideBar, 30000);
+      var t = barFuse(); if (t) { t.style.animation = 'none'; void t.offsetWidth; t.style.animation = 'dsdaBarFuse ' + BAR_MS + 'ms linear forwards'; }
+      runBar(BAR_MS);
     } catch (e) {}
   }
 
