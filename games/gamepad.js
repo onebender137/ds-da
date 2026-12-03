@@ -177,7 +177,9 @@
   // ---- toast ----
   function toast(msg) {
     if (!document.body) return;
+    var old = document.getElementById('dsda-pad-toast'); if (old) old.remove();
     var t = document.createElement('div');
+    t.id = 'dsda-pad-toast';
     t.textContent = msg;
     t.setAttribute('role', 'status');
     t.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483001;' +
@@ -318,8 +320,28 @@
     drawCursor();
   }
 
+  /* Select (Back/View) = next DSDA Radio station, on every cabinet. The shared
+     radio is a global (radio/radio.js); tuning a station always starts it playing.
+     Browsers may not count a pad press as a user gesture for audio, so if it
+     can't start we say so instead of failing silently. Falls back to the
+     cabinet's own BACK key if a page has no radio. */
+  function radioNext() {
+    var R = (typeof DSDARadio !== 'undefined') ? DSDARadio : null;
+    if (!R || !R.manifest || !R.nextStation) return false;
+    try { R.nextStation(); } catch (e) { return false; }
+    var st = R.manifest.stations && R.manifest.stations[R.station];
+    var nm = (st && st.name) || 'DSDA Radio', fq = st && st.frequency ? String(st.frequency) : '';
+    toast('📻 ' + nm + (fq && nm.indexOf(fq) < 0 ? ' · ' + fq : ''));
+    setTimeout(function () { if (!R.playing) toast('🔇 Tap the screen once to let the radio play'); }, 1200);
+    return true;
+  }
+
   function onButton(name, down) {
     if (typing()) return;
+    if (name === 'BACK') {
+      if (down && radioNext()) { prev._radio = true; return; }
+      if (!down && prev._radio) { delete prev._radio; return; }
+    }
     if (cab.cursor && name === 'A') { cursorButton(down); return; }
     if (name === 'A' || name === 'START') {
       if (down && confirmMenu()) { prev['_confirmed_' + name] = true; return; }
@@ -340,8 +362,8 @@
     active = true;
     if (!announced) {
       announced = true;
-      toast(cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click / drag'
-                       : '🎮 Controller connected · A = action · Start = play / pause');
+      toast(cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click / drag · Select = radio'
+                       : '🎮 Controller connected · A = action · Start = play / pause · Select = radio');
       // the reveal press is swallowed: mark everything currently down as seen
       Object.keys(BTN).forEach(function (n) { prev[n] = pressed(gp, BTN[n]); });
     }
