@@ -875,6 +875,7 @@ let renderer,scene,camera,composer,bloom;
 const SAFE_KEY='dsda:bioblocks:safe';
 (function(){try{const q=new URLSearchParams(location.search).get('safe');if(q==='1')localStorage.setItem(SAFE_KEY,'1');else if(q==='0')localStorage.removeItem(SAFE_KEY);}catch(e){}})();
 const SAFE=(()=>{try{return localStorage.getItem(SAFE_KEY)==='1';}catch(e){return false;}})();
+const DIAG=new URLSearchParams(location.search).get('diag')==='1';
 const GFX=window.DSDAGfx?DSDAGfx.profile('bioblocks'):null;   /* house graphics tier (games/gfx.js) — AUTO/HIGH/LOW */
 let camBaseZ=30,uScaleP=800,quality=1,baseDPR=GFX?GFX.pixelRatio:Math.min(devicePixelRatio||1,COARSE?1.6:2);
 const atomTexList=[];
@@ -1953,6 +1954,9 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&(G.mode===
 canvas.addEventListener('webglcontextlost',e=>{
  e.preventDefault();
  if(document.visibilityState!=='visible')return;   /* backgrounded/leaving — the browser reclaims GL; not a crash */
+ window.__bbLost=true;
+ if(DIAG){let at='?';try{at=localStorage.getItem('dsda:bioblocks:diag');}catch(e){}
+  $('failMsg').textContent='DIAG: CONTEXT DIED AT STEP '+at;$('bootFail').classList.remove('hidden');return;}
  if(!SAFE){
   /* First loss on the full pipeline: switch this device to SAFE and reload once, automatically. */
   try{localStorage.setItem(SAFE_KEY,'1');}catch(e){}
@@ -2224,6 +2228,36 @@ if(window.DSDAGfx){
  }
 }
 
+/* ================= DIAG (?diag=1) =================
+   One-shot GPU bisect for in-app browsers we can't debug remotely. Starts on a
+   blank clear-colour frame with the menu hidden, then adds the scene back one
+   piece every 2.5s. A lost context reports the step it died on. */
+function startDiag(redrawAtomFaces){
+ const hud=document.createElement('div');
+ hud.style.cssText='position:fixed;left:6px;right:6px;top:6px;z-index:100;font:12px/1.35 monospace;color:#9dff20;background:rgba(0,0,0,.82);border:1px solid #9dff20;border-radius:8px;padding:6px 8px;white-space:pre-wrap;pointer-events:none';
+ document.body.appendChild(hud);
+ const menu=$('menu');menu.style.display='none';
+ const steps=[];
+ const lbl=o=>{const m=o.material;const mt=m?(Array.isArray(m)?m[0].type:m.type):'';
+  const n=o.isPoints&&o.geometry&&o.geometry.attributes.position?' x'+o.geometry.attributes.position.count:'';
+  return (o.name?o.name+' ':'')+o.type+(mt?' / '+mt:'')+n+(m&&m.blending===THREE.AdditiveBlending?' (additive)':'');};
+ const detach=o=>{const p=o.parent;p.remove(o);steps.push({label:lbl(o),run:()=>p.add(o)});};
+ [...bgLayer.children].forEach(detach);
+ scene.children.filter(o=>!o.isLight&&o!==bgLayer&&!o.isGroup).forEach(detach);
+ [atomLayer,bondLayer,pieceLayer,fxLayer,ghostGroup].forEach(g=>{if(g&&g.parent){const p=g.parent;p.remove(g);steps.push({label:'layer group ('+g.children.length+' kids)',run:()=>p.add(g)});}});
+ steps.push({label:'ATOM TEXTURE REDRAW (fonts)',run:redrawAtomFaces});
+ steps.push({label:'MENU OVERLAY ON (CSS blur over canvas)',run:()=>{menu.style.display='';}});
+ const info='GPU: '+(window.DSDAGfx?DSDAGfx.gpu:'?')+'\nDPR '+renderer.getPixelRatio()+'  canvas '+canvas.width+'x'+canvas.height+'  '+(SAFE?'SAFE':'FULL')+'  tier '+(GFX?GFX.tier:'?');
+ let i=-1;
+ const show=t=>{hud.textContent='DIAG step '+(i+1)+'/'+steps.length+': '+t+'\n'+info;try{localStorage.setItem('dsda:bioblocks:diag',(i+1)+'/'+steps.length+': '+t);}catch(e){}};
+ show('BLANK (clear colour only)');
+ const tick=()=>{if(window.__bbLost)return;i++;
+  if(i>=steps.length){hud.textContent='DIAG DONE — survived all '+steps.length+' steps\n'+info;try{localStorage.setItem('dsda:bioblocks:diag','survived all');}catch(e){}return;}
+  try{steps[i].run();}catch(e){show(steps[i].label+' THREW '+e.message);return;}
+  show(steps[i].label);setTimeout(tick,2000);};
+ setTimeout(tick,2000);
+}
+
 /* ================= BOOT ================= */
 try{
  buildGradDefs();
@@ -2235,9 +2269,9 @@ try{
  refreshAll();renderTop3();
  G.level=G.startLevel;refreshStats();
  document.documentElement.style.setProperty('--lvhue',((G.startLevel-1)*9%360)+'deg');
- if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{
-  atomTexList.forEach(({c,tex,def})=>{drawAtomFace(c.getContext('2d'),def);tex.needsUpdate=true;});
- });
+ const redrawAtomFaces=()=>atomTexList.forEach(({c,tex,def})=>{drawAtomFace(c.getContext('2d'),def);tex.needsUpdate=true;});
+ if(DIAG)startDiag(redrawAtomFaces);
+ else if(document.fonts&&document.fonts.ready)document.fonts.ready.then(redrawAtomFaces);
  requestAnimationFrame(loop);
 }catch(err){
  $('failMsg').textContent='INIT ERROR: '+(err&&err.message?err.message:'UNKNOWN').toUpperCase();
