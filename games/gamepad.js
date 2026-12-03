@@ -613,7 +613,7 @@
       return;
     }
     if (inMenu && !cab.keyMenus) {
-      if (name === 'A' && !(cab.cursor && (cur.down || performance.now() - (cur.movedAt || 0) < 3000))) { if (down) selectFocused(); return; }
+      if (name === 'A' && !cur.down) { if (down) selectFocused(); return; }
       if (name === 'B') { if (down) goBack(); return; }
     }
     if (typing()) return;
@@ -659,7 +659,7 @@
     // ---- menu-mode / leaderboard directions (edge + hold-repeat) ----
     var inMenu = !board.open && !cab.keyMenus && menuActive();
     if (board.open || inMenu) {
-      var mx0 = cab.cursor ? 0 : (gp.axes[0] || 0), my0 = cab.cursor ? 0 : (gp.axes[1] || 0);
+      var mx0 = gp.axes[0] || 0, my0 = gp.axes[1] || 0;
       var md = {
         left: pressed(gp, BTN.LEFT) || mx0 < -ON, right: pressed(gp, BTN.RIGHT) || mx0 > ON,
         up: pressed(gp, BTN.UP) || my0 < -ON, down: pressed(gp, BTN.DOWN) || my0 > ON
@@ -673,7 +673,12 @@
         else if (!md[d]) prev[k] = 0;
       });
       if (inMenu) ensureFocus();
-      if (!cab.cursor || board.open) { requestAnimationFrame(frame); return; }
+      // menus are highlight-only: the aimer hides and stays out of the way until gameplay
+      if (cab.cursor) {
+        if (cur.down) cursorButton(false);
+        if (cur.on) { cur.on = false; cur.movedAt = 0; drawCursor(); }
+      }
+      requestAnimationFrame(frame); return;
     } else if (focusEl && !menuActive()) setFocus(null);
     if (cab.cursor) {
       // left stick: fast cursor (squared response), right stick: fine aim
