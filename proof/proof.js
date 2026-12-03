@@ -71,7 +71,7 @@ function loadStatus() {
 // ===================== ANCHOR VIEW =====================
 function initAnchorView() {
     // State: array of files (batch anchoring)
-    const state = { files: [], tier: 'basic', expected_sat: 1 };
+    const state = { files: [], tier: 'basic', expected_sat: 1, priced: false };
 
     // --- lookup a proof by txid ---
     const lookupBtn = document.getElementById('lookupBtn');
@@ -191,6 +191,7 @@ function initAnchorView() {
             el.style.display = 'block';
             // update the payment card (amount + address + QR)
             state.expected_sat = Math.ceil(est.customer_sat);
+            state.priced = true;  // real price known — auto-anchor allowed
             updatePaymentCard();
         }).catch(() => { el.style.display = 'none'; });
     }
@@ -261,58 +262,123 @@ function initAnchorView() {
         if (factsTimer) { clearInterval(factsTimer); factsTimer = null; }
     }
 
-    function startPaymentPolling() {
-        // Clear any existing poll timer
-        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    // Payment watcher.
+    // 0-conf: the backend's /api/tx-status decides whether a mempool tx is safe to
+    // accept (seen on network, no double-spend, final inputs, under the 0-conf cap)
+    // and says so in zero_conf_ok. The page anchors as soon as that's true — no
+    // waiting for a block. Older backends don't send zero_conf_ok, so this falls
+    // back to waiting for a confirmation exactly like before.
+    // Polling: check right away when a txid is pasted, then every 15s; back off
+    // to 30s/60s on errors or 429s so we don't hammer the API (or WOC behind it).
+    const POLL_MS = 15000;
+    const POLL_MAX_MS = 60000;
+    let pollDelay = POLL_MS;
+    let pollGen = 0;           // bumps on restart so stale loops die
+    let anchoredFor = null;    // txid we've already fired the anchor for
+
+    function stopPolling() {
+        pollGen++;
+        if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
         if (blockWatcherTimer) { clearInterval(blockWatcherTimer); blockWatcherTimer = null; }
+    }
+
+    function startPaymentPolling() {
+        stopPolling();
+        const gen = pollGen;
         const statusEl = document.getElementById('payStatus');
         if (statusEl) statusEl.textContent = '⏳ Waiting for payment… paste your txid below to confirm';
-        const sat = state.expected_sat || 1;
         let waitingStarted = false;
-        pollTimer = setInterval(async () => {
+        pollDelay = POLL_MS;
+
+        async function tick() {
+            if (gen !== pollGen) return;
+            const sat = state.expected_sat || 1;
             try {
-                // If the customer entered a txid, watch for confirmation (secure, per-txid)
                 const payTxid = document.getElementById('payTxid').value.trim();
-                if (/^[0-9a-f]{64}$/i.test(payTxid)) {
-                    const { j: txSt } = await apiPost('/api/tx-status', { txid: payTxid });
-                    if (txSt.confirmed && txSt.amount_sat >= sat) {
-                        // Tx is confirmed + pays enough! Stop + anchor
+                // Only watch once the real price is known (the card renders on load
+                // with a 1-sat placeholder before the estimate comes back).
+                if (state.priced && /^[0-9a-f]{64}$/i.test(payTxid)) {
+                    const { ok, j: txSt } = await apiPost('/api/tx-status', { txid: payTxid });
+                    if (gen !== pollGen) return;
+                    if (!ok || !txSt) throw new Error((txSt && txSt.error) || 'tx-status failed');
+                    pollDelay = POLL_MS; // healthy answer — back to normal pace
+
+                    if (txSt.found === false) {
+                        // Backend couldn't find the tx anywhere yet (not broadcast, or still propagating)
+                        if (statusEl) statusEl.textContent =
+                            '🔎 Looking for your payment on the network… (if this sticks for more than a few minutes, check your wallet actually sent it)';
+                        if (gen === pollGen) pollTimer = setTimeout(tick, pollDelay);
+                        return;
+                    }
+                    if (txSt.double_spend) {
                         stopWaitingAnimations();
-                        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-                        if (blockWatcherTimer) { clearInterval(blockWatcherTimer); blockWatcherTimer = null; }
-                        if (statusEl) statusEl.innerHTML = '✅ Payment confirmed! Anchoring…';
+                        stopPolling();
+                        if (statusEl) statusEl.innerHTML =
+                            '⛔ That payment was flagged as a double-spend — it can\'t be used. Send a fresh payment.';
+                        return;
+                    }
+                    const paysEnough = txSt.amount_sat >= sat;
+                    if (paysEnough && (txSt.confirmed || txSt.zero_conf_ok)) {
+                        if (anchoredFor === payTxid) return;
+                        anchoredFor = payTxid;
+                        stopWaitingAnimations();
+                        stopPolling();
+                        const waitSec = document.getElementById('waitingSection');
+                        if (waitSec) waitSec.style.display = 'none';
+                        if (statusEl) statusEl.innerHTML = txSt.confirmed
+                            ? '✅ Payment confirmed! Anchoring…'
+                            : '⚡ Payment seen on the network! Anchoring…';
                         const anchorBtn = document.getElementById('anchorBtn');
                         if (anchorBtn) anchorBtn.click();
+                        return;
                     } else if (txSt.confirmations === 0 && txSt.amount_sat > 0) {
-                        // Tx is in the mempool (unconfirmed) — show block watcher
-                        if (!waitingStarted) {
-                            waitingStarted = true;
-                            startCountdown();
-                            startFacts();
-                            const waitSec = document.getElementById('waitingSection');
-                            if (waitSec) waitSec.style.display = 'block';
-                        }
-                        if (statusEl) {
-                            statusEl.innerHTML =
-                                '🕐 Payment detected — waiting for block confirmation';
+                        // In the mempool but not 0-conf eligible (old backend, over the
+                        // 0-conf cap, non-final inputs, or short) — wait for a block.
+                        if (!paysEnough) {
+                            if (statusEl) statusEl.textContent =
+                                '⚠️ Payment found but it\'s short: ' + txSt.amount_sat + ' of ' + sat + ' sats.';
+                        } else {
+                            if (!waitingStarted) {
+                                waitingStarted = true;
+                                startCountdown();
+                                startFacts();
+                                const waitSec = document.getElementById('waitingSection');
+                                if (waitSec) waitSec.style.display = 'block';
+                            }
+                            if (statusEl) statusEl.innerHTML =
+                                '🕐 Payment detected — waiting for block confirmation' +
+                                (txSt.zero_conf_reason ? ' (' + esc(txSt.zero_conf_reason) + ')' : '');
                         }
                     } else if (txSt.confirmations === 0 && txSt.amount_sat === 0) {
-                        if (statusEl) {
-                            statusEl.textContent =
-                                '🕐 Tx found — waiting for it to pay the notary address…';
-                        }
+                        if (statusEl) statusEl.textContent =
+                            '🕐 Tx found — waiting for it to pay the notary address…';
                     }
-                    return;
-                }
-                // No txid entered — don't auto-detect (avoids cross-user collisions)
-                // Just show a gentle reminder
-                if (statusEl && statusEl.textContent.indexOf('Waiting') === 0) {
+                } else if (statusEl && statusEl.textContent.indexOf('Waiting') === 0) {
+                    // No txid entered — don't auto-detect (avoids cross-user collisions)
                     statusEl.textContent = '⏳ Waiting for payment… paste your txid below to confirm';
                 }
             } catch (e) {
-                // API offline — keep polling (don't spam the user)
+                // API offline / rate-limited — back off quietly
+                pollDelay = Math.min(pollDelay * 2, POLL_MAX_MS);
             }
-        }, 5000);  // poll every 5 seconds
+            if (gen === pollGen) pollTimer = setTimeout(tick, pollDelay);
+        }
+        tick();
+    }
+
+    // Check immediately when a txid is pasted/typed instead of waiting for the next tick
+    const payTxidEl = document.getElementById('payTxid');
+    if (payTxidEl) {
+        let pasteDebounce = null;
+        payTxidEl.addEventListener('input', () => {
+            clearTimeout(pasteDebounce);
+            pasteDebounce = setTimeout(() => {
+                if (/^[0-9a-f]{64}$/i.test(payTxidEl.value.trim())
+                        && document.getElementById('paymentCard').style.display === 'block') {
+                    startPaymentPolling();
+                }
+            }, 400);
+        });
     }
     function renderQR(data, el) {
         if (!el) return;
@@ -345,13 +411,26 @@ function initAnchorView() {
             err.textContent = 'Paste your payment txid first (step 3).'; err.style.display = 'block';
             anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return;
         }
-        apiPost('/api/verify-payment', { payment_txid: payTxid, expected_sat: state.expected_sat || 1 })
+        // A payment txid is verified ONCE. The server consumes it and mints a token;
+        // re-verifying the same txid always fails with "payment already used".
+        // So if we already hold a token for this txid (auto-anchor + a manual
+        // click, a retry after a failed file, a second batch), reuse it — the
+        // server tracks the token's remaining balance.
+        const verified = (state.payment_token && state.payment_txid === payTxid)
+            ? Promise.resolve({ j: { paid: true, payment_token: state.payment_token } })
+            : apiPost('/api/verify-payment', { payment_txid: payTxid, expected_sat: state.expected_sat || 1 });
+        verified
             .then(({ j: pay }) => {
                 if (!pay.paid) {
                     err.textContent = 'Payment not verified: ' + (pay.reason || 'unknown');
                     err.style.display = 'block'; anchorBtn.disabled = false;
                     anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return null;
                 }
+                // The server mints a one-time payment token tied to the txid
+                // + amount paid. Each anchor call spends from its balance
+                // (server-side pricing) — pass it along.
+                state.payment_token = pay.payment_token;
+                state.payment_txid = payTxid;
                 // Step 2: anchor all files (in sequence)
                 const filesToAnchor = state.files.length > 0
                     ? state.files.map(f => ({
@@ -387,7 +466,7 @@ function initAnchorView() {
                 return;
             }
             anchorBtn.textContent = 'ANCHORING ' + (i + 1) + '/' + files.length + '…';
-            const body = files[i];
+            const body = { ...files[i], payment_token: state.payment_token };
             apiPost('/api/anchor', body).then(({ ok, j }) => {
                 if (!ok) {
                     // This file failed — log it + move on

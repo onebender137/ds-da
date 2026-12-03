@@ -670,6 +670,8 @@ setTimeout(function(){
 document.getElementById('btnReload').addEventListener('click',function(){location.reload()});
 </script>
 
+<!-- gameplay sim (pure, deterministic) — shared with replayd at the same git sha -->
+<script src="sim.js?v=1"></script>
 <script type="importmap">
 {"imports":{
   "three":"../three.module.js",
@@ -1617,32 +1619,29 @@ function makePickupMesh(type){
   scene.add(g);
   return g;
 }
-/* ============================== loot ============================== */
-function rollLoot(i,count){
-  const out=i===0?['bomb','flame','boot','shield']:['bomb','flame'];
-  const owned=k=>(k==='kick'&&stats.kick)||(k==='magnet'&&stats.magnet)||(k==='pierce'&&stats.pierce);
-  const table=[['bomb',9],['flame',9],['boot',7],['scrap',13],['shield',7],['freeze',6],['kick',i>=1?5:0],['magnet',i>=1?5:0],['overdrive',i>=2?5:0],['pierce',i>=2?3:0],['heart',i>=1?2:0]];
-  while(out.length<count){
-    let total=0;const pool=[];
-    for(const[k,w]of table){if(w<=0||owned(k))continue;pool.push([k,w]);total+=w}
-    let r=Math.random()*total,chosen='scrap';
-    for(const[k,w]of pool){r-=w;if(r<=0){chosen=k;break}}
-    out.push(chosen);
-    if(chosen==='kick'||chosen==='magnet'||chosen==='pierce'){const e=table.find(x=>x[0]===chosen);if(e)e[1]=0}
-  }
-  return out.sort(()=>Math.random()-.5);
+/* ============================== gameplay = sim.js (PipeSim) ==============================
+   Challenge Phase 0: ALL gameplay state lives in sim.js — deterministic 60 Hz, seeded
+   mulberry32, Fisher-Yates instead of random-comparator sorts, no Math.hypot / Math.sin
+   in state. Everything below is the renderer bridge: it feeds the sim one packed input
+   per tick (stick vector + BOMB + CONTINUE), turns its events into meshes, particles,
+   toasts and SFX, and mirrors its state into the variables the HUD, camera, mocap cast
+   and FX already read (player, enemies, bombs, blasts, pickups, score, lives, stats…).
+   Nothing here may write back into the sim. */
+const Sim=window.PipeSim;          // property lookups each call: the recorder wraps Sim.step
+let simState=null,simAcc=0,pendBomb=false,pendCont=false,lastSeed=0;
+window.__dsdaTick=()=>(simState&&simState.tick!=null)?simState.tick:0;
+const challengeOn=()=>!!window.__dsdaChallengeActive;
+function cryptoSeed(){
+  try{if(window.crypto&&crypto.getRandomValues)return crypto.getRandomValues(new Uint32Array(1))[0]}catch(e){}
+  return (Date.now()^(Math.random()*0xffffffff))>>>0;
 }
-/* ============================== sector ============================== */
-function sectorConfig(i){
-  if(i<SECTORS.length)return SECTORS[i];
-  const n=i-SECTORS.length+1,count=Math.min(10,6+n),en=[];
-  for(let k=0;k<count;k++){const r=Math.random();en.push(r<.5?'valve':r<.8?'wraith':'drip')}
-  return{name:'DEEP LINE '+n,density:Math.min(.58,.5+.01*n),time:200,enemies:en};
-}
+function sectorConfig(i){return{name:Sim.sectorName(i)}}   // display only
+/* ---- visuals: wipe ---- */
 function clearDynamics(){
   for(const b of bombs){scene.remove(b.mesh.g);b.mesh.glowMat.dispose()}
   bombs=[];
   for(const r of [...blasts.values()])blastPool.release(r);
+  blasts.clear();
   for(const e of enemies){scene.remove(e.mesh);scene.remove(e.shadow);if(e.parts&&e.parts.real)releaseChar(e.parts.real)}
   enemies=[];
   for(const k of corpses){scene.remove(k.e.mesh);releaseChar(k.c)}corpses.length=0;
@@ -1653,51 +1652,20 @@ function clearDynamics(){
   portal.mat.uniforms.uActive.value=0;portal.pillar.material.opacity=0;
   freezeEnemiesT=0;overT=0;
 }
-function buildSector(i,attract){
+function addEnemyVis(se){
+  const{g,parts}=makeEnemyMesh(se.type);
+  const e={id:se.id,type:se.type,x:se.x,y:se.y,r:.3,spd:se.spd,dx:0,dy:0,fx:se.fx,fz:se.fz,seed:se.seed,dead:false,mesh:g,parts,
+    shadow:makeShadow(se.type==='wraith'?.5:.75),trailT:rand(0,.4),sleep:se.sleep,scatter:0,turnT:0};
+  g.position.set(gx(e.x),0,gz(e.y));
+  enemies.push(e);
+  return e;
+}
+/* ---- visuals: a fresh sector from the sim's board ---- */
+function buildSectorVisuals(){
+  const s=simState,i=s.sector,attract=s.attract;
   clearDynamics();
   applyTheme(themeFor(i));
-  const cfg=sectorConfig(i);
-  walls.fill(0);blocks.fill(0);
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-    if(x===0||y===0||x===W-1||y===H-1||(x%2===0&&y%2===0))walls[idx(x,y)]=1;
-  }
-  const safe=new Set([idx(1,1),idx(2,1),idx(1,2)]);
-  const cand=[];
-  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
-    if(walls[idx(x,y)])continue;
-    if(Math.abs(x-SPAWN.x)+Math.abs(y-SPAWN.y)>=7)cand.push([x,y]);
-  }
-  cand.sort(()=>Math.random()-.5);
-  const types=[...cfg.enemies];
-  if(!attract)for(let k=0;k<diff.extra;k++)types.push(types[types.length-1]||'drip');
-  const spawns=[];
-  for(const c of cand){
-    if(spawns.length>=types.length)break;
-    if(spawns.every(s=>Math.abs(s[0]-c[0])+Math.abs(s[1]-c[1])>=3))spawns.push(c);
-  }
-  while(spawns.length<types.length&&cand.length>spawns.length)spawns.push(cand[spawns.length]);
-  /* wraiths fly through everything — give them the spawn points farthest from the player */
-  spawns.sort((a,b)=>(Math.abs(a[0]-SPAWN.x)+Math.abs(a[1]-SPAWN.y))-(Math.abs(b[0]-SPAWN.x)+Math.abs(b[1]-SPAWN.y)));
-  types.sort((a,b)=>(a==='wraith')-(b==='wraith'));
-  const reserved=new Set(safe);
-  for(const s of spawns){
-    reserved.add(idx(s[0],s[1]));
-    for(const d of DIRS){const nx=s[0]+d[0],ny=s[1]+d[1];
-      if(inB(nx,ny)&&!walls[idx(nx,ny)]){reserved.add(idx(nx,ny));break}}
-  }
-  const density=clamp(cfg.density+(attract?0:diff.density),.2,.62);
-  const blockCells=[];
-  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
-    const id=idx(x,y);
-    if(walls[id]||reserved.has(id))continue;
-    if(Math.random()<density){blocks[id]=1;blockCells.push(id)}
-  }
-  const far=blockCells.filter(id=>{const x=id%W,y=Math.floor(id/W);return Math.abs(x-SPAWN.x)+Math.abs(y-SPAWN.y)>=6});
-  exitIdx=blockCells.length?pick(far.length?far:blockCells):-1;
-  const shuffled=blockCells.filter(id=>id!==exitIdx).sort(()=>Math.random()-.5);
-  underMap=new Map();
-  const loot=rollLoot(i,6+Math.min(3,Math.floor(i/2)));
-  loot.forEach((type,k)=>{if(k<shuffled.length)underMap.set(shuffled[k],type)});
+  walls.set(s.walls);blocks.set(s.blocks);exitIdx=s.exitIdx;
   const dummy=new THREE.Object3D();let wi=0;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
     if(!walls[idx(x,y)])continue;
@@ -1707,7 +1675,7 @@ function buildSector(i,attract){
   }
   wallInst.count=wi;wallInst.instanceMatrix.needsUpdate=true;
   blockList=[];
-  blockCells.forEach((id,k)=>{
+  s.blockCells.forEach((id,k)=>{
     const x=id%W,y=Math.floor(id/W);
     const rec={cx:x,cy:y,id:k,dying:false,dt:0,rot:pick([0,Math.PI/2,Math.PI,Math.PI*1.5]),sc:rand(.95,1.05),tilt:rand(-1,1)};
     blockList.push(rec);
@@ -1720,155 +1688,303 @@ function buildSector(i,attract){
   if(blockInst.instanceColor)blockInst.instanceColor.needsUpdate=true;
   blockInst.count=blockList.length;blockInst.instanceMatrix.needsUpdate=true;
   redrawAO();
-  const spdMult=(attract?.8:diff.spd)*Math.min(1.15,1+i*.02);
-  types.forEach((type,k)=>{
-    const s=spawns[k]||[W-2,H-2];
-    const{g,parts}=makeEnemyMesh(type);
-    const base={drip:1.35,valve:1.95,wraith:2.25}[type];
-    const e={type,x:s[0],y:s[1],r:.3,spd:base*spdMult,tx:null,ty:null,dx:0,dy:0,fx:0,fz:1,seed:rand(0,10),dead:false,mesh:g,parts,shadow:makeShadow(type==='wraith'?.5:.75),trailT:rand(0,.4),
-      sleep:type==='wraith'&&!attract?WRAITH_SLEEP:0,scatter:0};
-    g.position.set(gx(e.x),0,gz(e.y));
-    enemies.push(e);
-  });
-  enemiesAlive=enemies.length;
-  player.x=SPAWN.x;player.y=SPAWN.y;player.dead=false;player.deathT=0;player.invuln=attract?0:2;player.dir=0;player.walk=0;player.squash=0;
+  for(const se of s.enemies)addEnemyVis(se);
+  enemiesAlive=s.enemiesAlive;
+  player.x=s.player.x;player.y=s.player.y;player.dead=false;player.deathT=0;player.invuln=s.player.invuln;player.dir=0;player.walk=0;player.squash=0;
   player.mesh.visible=true;player.mesh.scale.setScalar(.95);player.mesh.rotation.set(0,0,0);
   player.mesh.position.set(gx(player.x),0,gz(player.y));
-  timeLeft=cfg.time;hurryDone=false;spikeDone=false;killChain=0;chainT=0;cellsBreached=0;hostilesDown=0;
-  clearT=0;clearShown=false;trauma=0;bfsT=0;
+  if(realP){realP.model.rotation.x=0;realP.root.position.y=0}
+  sectorIndex=i;endless=s.endless;
+  clearT=0;clearShown=false;trauma=0;
   if(!attract){
-    snapshot={score,lives,stats:{...stats}};
     $('bannerKicker').textContent='SECTOR '+String(i+1).padStart(2,'0')+(endless&&i>=SECTORS.length?' · DEEP':'');
-    $('bannerName').textContent=cfg.name;
+    $('bannerName').textContent=s.cfgName;
     $('banner').classList.add('show');
   }else $('banner').classList.remove('show');
-  $('sectorLabel').textContent='S'+String(i+1).padStart(2,'0')+' · '+cfg.name;
+  $('sectorLabel').textContent='S'+String(i+1).padStart(2,'0')+' · '+s.cfgName;
+  syncFromSim();
   syncHUD(true);
 }
-/* ============================== physics ============================== */
-function bombAt(cx,cy){return bombs.find(b=>!b.dead&&Math.round(b.cx)===cx&&Math.round(b.cy)===cy)}
-function solidFor(x,y,ent){
-  if(!inB(x,y))return true;
-  const id=idx(x,y);
-  if(walls[id]||blocks[id])return true;
-  const b=bombAt(x,y);
-  if(b&&!(ent&&ent.isPlayer&&b.ghost))return true;
-  return false;
-}
-function collides(px,py,r,e){
-  const x0=Math.round(px-r),x1=Math.round(px+r),y0=Math.round(py-r),y1=Math.round(py+r);
-  for(let cx=x0;cx<=x1;cx++)for(let cy=y0;cy<=y1;cy++)if(solidFor(cx,cy,e))return true;
-  return false;
-}
-function moveEntity(e,dx,dy){
-  const r=e.r;
-  if(dx){
-    const nx=e.x+dx;
-    if(!collides(nx,e.y,r,e))e.x=nx;
-    else{
-      const row=Math.round(e.y),col=Math.round(nx+Math.sign(dx)*r);
-      if(Math.abs(e.y-row)>.02&&Math.abs(e.y-row)<.46&&!solidFor(col,row,e)&&!collides(e.x,row,r*.92,e)){
-        e.y+=Math.sign(row-e.y)*Math.min(Math.abs(row-e.y),Math.abs(dx));
-      }
-    }
-  }
-  if(dy){
-    const ny=e.y+dy;
-    if(!collides(e.x,ny,r,e))e.y=ny;
-    else{
-      const col=Math.round(e.x),row=Math.round(ny+Math.sign(dy)*r);
-      if(Math.abs(e.x-col)>.02&&Math.abs(e.x-col)<.46&&!solidFor(col,row,e)&&!collides(col,e.y,r*.92,e)){
-        e.x+=Math.sign(col-e.x)*Math.min(Math.abs(col-e.x),Math.abs(dy));
-      }
-    }
-  }
-}
-function blastRecAt(cx,cy){return blasts.get(idx(cx,cy))}
-function armedBlastAt(cx,cy){const r=blastRecAt(cx,cy);return r&&r.armed&&r.life>0}
-/* ============================== bombs ============================== */
-function placeBomb(){
-  if(state!=='playing'||player.dead||freezeT>0)return;
-  const cx=Math.round(player.x),cy=Math.round(player.y);
-  const active=bombs.filter(b=>!b.dead).length;
-  const capped=overT<=0&&active>=stats.bombs;
-  if(capped||bombAt(cx,cy)||walls[idx(cx,cy)]||blocks[idx(cx,cy)]){
-    sfx.deny();const bb=$('btnBomb');bb.classList.remove('deny');void bb.offsetWidth;bb.classList.add('deny');return;
-  }
-  const mesh=makeBombMesh();
-  mesh.g.position.set(gx(cx),0,gz(cy));mesh.g.scale.setScalar(0);
-  bombs.push({cx,cy,fuse:FUSE,phase:0,ghost:true,dead:false,mesh,spawnT:0,sparkT:0,slide:null});
-  player.squash=1;plantT=.38;sfx.place();vibrate(12);syncHUD();
-}
-function kickBomb(b,dx,dy){
-  const nx=b.cx+dx,ny=b.cy+dy;
-  if(nx<1||ny<1||nx>W-2||ny>H-2||walls[idx(nx,ny)]||blocks[idx(nx,ny)]||bombAt(nx,ny))return false;
-  b.slide={dx,dy,tx:nx,ty:ny};b.ghost=true;
-  sfx.kick();addShake(.12);vibrate(10);
-  particles.spawn({x:gx(b.cx),y:.3,z:gz(b.cy),count:8,col:[.4,.6,1.6],cj:.2,vs:1.4,vy:.8,size:.6,life:.4,g:-3,spread:.15});
-  return true;
-}
-let blastSeq=0;
-function detonate(b){
-  if(b.dead)return;
-  b.dead=true;
-  scene.remove(b.mesh.g);b.mesh.glowMat.dispose();
-  const bcx=Math.round(b.cx),bcy=Math.round(b.cy);
-  const cells=[{x:bcx,y:bcy,delay:0,center:true,dir:null}];
-  for(const d of DIRS){
-    for(let r=1;r<=stats.range;r++){
-      const nx=bcx+d[0]*r,ny=bcy+d[1]*r;
-      if(!inB(nx,ny)||walls[idx(nx,ny)])break;
-      const id=idx(nx,ny);
-      const other=bombAt(nx,ny);
-      if(other&&!other.dead)other.fuse=Math.min(other.fuse,.06);
-      cells.push({x:nx,y:ny,delay:r*ARM_DELAY,center:false,dir:d,end:r===stats.range});
-      if(blocks[id]){destroyBlock(id);if(!stats.pierce)break}
-    }
-  }
-  for(const c of cells)spawnBlastCell(c);
-  const wx=gx(bcx),wz=gz(bcy);
+/* ---- visuals for the sim's events ---- */
+function fxDetonate(e){
+  const bv=bombs.find(b=>b.id===e.id);
+  if(bv){bv.dead=true;scene.remove(bv.mesh.g);bv.mesh.glowMat.dispose()}
+  bombs=bombs.filter(b=>!b.dead);
+  const bcx=e.x,bcy=e.y,wx=gx(bcx),wz=gz(bcy);
   flashLight.position.set(wx,1.2,wz);flashLight.intensity=440;
   const dist=Math.hypot(player.x-bcx,player.y-bcy);
   addShake(clamp(.85-dist*.045,.32,.9));
-  if(!reducedMotion)zoom=Math.max(.6,zoom-clamp(.07-dist*.005,.02,.07));      // a quick punch-in, eases back
+  if(!reducedMotion)zoom=Math.max(.6,zoom-clamp(.07-dist*.005,.02,.07));
   shock.spawn(wx,wz,Math.min(stats.range+.6,4));
   smoke.spawn(wx,.3,wz,10);
-  for(const c of cells)if(!c.center&&Math.random()<.45)smoke.spawn(gx(c.x),.2,gz(c.y),1,{size:.75,life:.8});
-  particles.spawn({x:wx,y:.5,z:wz,count:22,col:[2.2,1.1,.35],cj:.4,vs:3.6,vy:4.2,size:.45,life:1.1,g:-9,spread:.15,drag:.6});   // embers
+  for(const c of e.cells)if(!c[2]&&Math.random()<.45)smoke.spawn(gx(c[0]),.2,gz(c[1]),1,{size:.75,life:.8});
+  particles.spawn({x:wx,y:.5,z:wz,count:22,col:[2.2,1.1,.35],cj:.4,vs:3.6,vy:4.2,size:.45,life:1.1,g:-9,spread:.15,drag:.6});
   sfx.boom(dist);vibrate(25);
-  flash(stats.pierce?'#b06bff':'#ff8a2a',clamp(.16-dist*.008,.04,.16));
+  flash(e.pierce?'#b06bff':'#ff8a2a',clamp(.16-dist*.008,.04,.16));
   decalPool.spawn(bcx,bcy,1.5);
   particles.spawn({x:wx,y:.4,z:wz,count:16,col:[1.6,.9,.3],cj:.3,vs:2.4,vy:2.2,size:1.1,life:.8,g:-7,spread:.2});
   particles.spawn({x:wx,y:.3,z:wz,count:8,col:[1.5,.35,.2],cj:.2,vs:3,vy:1,size:.8,life:.6,g:-5,spread:.3});
 }
-function spawnBlastCell(c){
-  const key=idx(c.x,c.y);
-  let rec=blasts.get(key);
-  if(rec){rec.life=Math.max(rec.life,BLAST_LIFE);rec.delay=Math.min(rec.delay,c.delay);return}
+function fxBlastCell(e){
+  const sr=simState.blasts.get(e.key);if(!sr)return;
+  if(blasts.get(e.key))return;
   const group=blastPool.acquire();
-  const wx=gx(c.x),wz=gz(c.y);
+  const wx=gx(e.x),wz=gz(e.y);
   group.grp.position.set(wx,.32,wz);
-  const ax=c.dir&&c.dir[0]!==0;
-  group.pillow.userData.base=c.center?[1.05,.6,1.05]:ax?[1,.52,.72]:[.72,.52,1];
-  const heat=c.center?1:.8;
+  group.pillow.userData.base=sr.center?[1.05,.6,1.05]:sr.ax?[1,.52,.72]:[.72,.52,1];
+  const heat=sr.center?1:.8;
   group.pillow.material.color.setRGB(2.6*heat,1.1*heat,.35);
-  if(stats.pierce)group.core.material.color.setRGB(2.6,2.2,3.2);
+  if(sr.pierce)group.core.material.color.setRGB(2.6,2.2,3.2);
   else group.core.material.color.setRGB(3.2*heat,2.6*heat,1.6*heat);
-  group.flare.position.y=.5;group.flare.userData.h=c.center?1.2:.75;
+  group.flare.position.y=.5;group.flare.userData.h=sr.center?1.2:.75;
   group.ring.position.y=-.24;
-  rec={key,cx:c.x,cy:c.y,delay:c.delay,life:BLAST_LIFE,age:0,armed:false,group,spawnSeq:blastSeq++,flick:rand(0,9)};
-  if(rec.delay<=0){rec.armed=true;group.grp.visible=true;}   /* centre cell: live immediately */
-  blasts.set(key,rec);
-  decalPool.spawn(c.x,c.y,.95);
+  group.grp.visible=sr.armed;
+  blasts.set(e.key,{key:e.key,cx:e.x,cy:e.y,delay:sr.delay,life:sr.life,age:sr.age,armed:sr.armed,group,flick:rand(0,9)});
+  decalPool.spawn(e.x,e.y,.95);
   particles.spawn({x:wx,y:.35,z:wz,count:5,col:[1.5,.7,.25],cj:.3,vs:1.6,vy:1.8,size:.85,life:.55,g:-6,spread:.25});
-  for(const p of pickups){if(!p.dead&&p.grace<=0&&Math.round(p.cx)===c.x&&Math.round(p.cy)===c.y)p.burn=.3}
 }
-function updateBlasts(dt,damage){
-  for(const rec of [...blasts.values()]){
-    if(!rec.armed){rec.delay-=dt;if(rec.delay<=0){rec.armed=true;rec.group.grp.visible=true;rec.age=0}else continue}
-    rec.age+=dt;rec.life-=dt;
-    if(rec.life<=0){blastPool.release(rec);continue}
-    const g=rec.group,scIn=Math.min(1,rec.age/.07),fade=rec.life<.18?rec.life/.18:1;
+function fxBlock(e){
+  blocks[e.id]=0;
+  const rec=blockList.find(b=>idx(b.cx,b.cy)===e.id);
+  if(rec){rec.dying=true;rec.dt=0}
+  const x=e.x,y=e.y;
+  const TT=TH[curTheme],dc=TT?TT.debris:[.9,.55,.25],metal=curTheme==='refinery';
+  particles.spawn({x:gx(x),y:.4,z:gz(y),count:10,col:[dc[0]*1.4,dc[1]*1.4,dc[2]*1.4],cj:.2,vs:2,vy:2.4,size:.65,life:.7,g:-8,spread:.3});
+  debris.spawn(gx(x),.45,gz(y),metal?9:12,dc,metal);
+  smoke.spawn(gx(x),.3,gz(y),2,{col:curTheme==='warehouse'?[.42,.36,.3]:[.2,.2,.2],size:.8,life:.8});
+  sfx.crumble(curTheme);aoDirty=true;
+}
+function fxCollect(e){
+  const p=pickups.find(q=>q.id===e.id);
+  if(p){p.dead=true;scene.remove(p.mesh)}
+  pickups=pickups.filter(q=>!q.dead);
+  const def=PUPS[e.ptype];
+  const c=new THREE.Color(def.col);
+  particles.spawn({x:gx(e.x),y:.5,z:gz(e.y),count:14,col:[c.r*1.6,c.g*1.6,c.b*1.6],cj:.2,vs:1.6,vy:2,size:.8,life:.8,g:-3,spread:.2});
+  let label=def.name+' — '+def.desc,pop=def.pop;
+  if(e.dup){label='DUPLICATE SALVAGE +150';pop='+150'}
+  if(e.ptype==='freeze'){announce('HOSTILES FROZEN','',1);flash('#9fd8ff',.16)}
+  if(e.ptype==='overdrive'){announce('OVERDRIVE','molten',1);flash('#ff5a1f',.16)}
+  popScore(e.x,e.y,pop,def.css+(def.rarity==='epic'?' big':''));
+  toast(def.icon,label,def.css);
+  sfx.power();
+  if(e.ptype==='scrap')sfx.scrap();
+  else if(e.ptype==='freeze')sfx.freeze();
+  else if(e.ptype==='overdrive')sfx.overdrive();
+  else if(e.ptype==='pierce')sfx.pierce();
+  else if(e.ptype==='magnet')sfx.magnet();
+  else if(def.rarity==='epic')sfx.epic();
+  else if(def.rarity==='rare')sfx.rare();
+  if(def.rarity==='epic')announce(def.name+' ONLINE','success',1.1);
+  vibrate(15);
+}
+function fxKill(ev){
+  const e=enemies.find(q=>q.id===ev.id);
+  if(e&&!e.dead){
+    e.dead=true;e.x=ev.x;e.y=ev.y;
+    if(!realCorpse(e))scene.remove(e.mesh);
+    scene.remove(e.shadow);
+  }
+  enemies=enemies.filter(q=>!q.dead);
+  const real=e&&e.parts&&e.parts.real;
+  const col=real?[1.7,.7,.25]:ev.etype==='drip'?[.6,1.6,.35]:ev.etype==='valve'?[1.6,.35,1.5]:[.35,1.5,1.8];
+  particles.spawn({x:gx(ev.x),y:.4,z:gz(ev.y),count:18,col,cj:.25,vs:2.4,vy:2.4,size:.85,life:.7,g:-6,spread:.2});
+  popScore(ev.x,ev.y,'+'+ev.val,ev.etype==='drip'?'green':'cyan');
+  if(ev.chain>=2){
+    toast('i-skull','CHAIN ×'+ev.chain+'  +'+ev.bonus,'green');
+    popScore(ev.x,ev.y-.5,'CHAIN +'+ev.bonus,'green big');
+  }
+  sfx.pop(ev.etype);addShake(.2);
+}
+function drainSimEvents(){
+  const s=simState;
+  if(!s||!s.events.length)return;
+  const evs=s.events.splice(0);
+  for(const e of evs){
+    switch(e.type){
+      case 'sector':
+        buildSectorVisuals();
+        if(state==='clear'){setState('playing');showOv(null);setMusicInt(1);sfx.ui()}
+        break;
+      case 'place':{
+        const mesh=makeBombMesh();
+        mesh.g.position.set(gx(e.cx),0,gz(e.cy));mesh.g.scale.setScalar(0);
+        bombs.push({id:e.id,cx:e.cx,cy:e.cy,fuse:FUSE,phase:0,ghost:true,dead:false,mesh,spawnT:0,sparkT:0,slide:null});
+        player.squash=1;plantT=.38;sfx.place();vibrate(12);
+        break;
+      }
+      case 'deny':{sfx.deny();const bb=$('btnBomb');bb.classList.remove('deny');void bb.offsetWidth;bb.classList.add('deny');break}
+      case 'kick':
+        sfx.kick();addShake(.12);vibrate(10);
+        particles.spawn({x:gx(e.cx),y:.3,z:gz(e.cy),count:8,col:[.4,.6,1.6],cj:.2,vs:1.4,vy:.8,size:.6,life:.4,g:-3,spread:.15});
+        break;
+      case 'boom':fxDetonate(e);break;
+      case 'blastcell':fxBlastCell(e);break;
+      case 'block':fxBlock(e);break;
+      case 'exit':
+        exitRevealed=true;portal.pop=0;
+        portal.grp.position.set(gx(e.x),0,gz(e.y));
+        sfx.reveal();toast('i-portal','EXIT HATCH UNCOVERED','cyan');
+        particles.spawn({x:gx(e.x),y:.2,z:gz(e.y),count:14,col:[.3,1.6,1.8],cj:.2,vs:1.4,vy:1.6,size:.8,life:.9,g:-2,spread:.3});
+        break;
+      case 'reveal':{
+        const mesh=makePickupMesh(e.ptype);
+        mesh.position.set(gx(e.x),0,gz(e.y));mesh.scale.setScalar(0);
+        pickups.push({id:e.id,type:e.ptype,cx:e.x,cy:e.y,mesh,t:0,seed:rand(0,9),dead:false,burn:0,grace:.6});
+        const c=new THREE.Color(PUPS[e.ptype].col);
+        particles.spawn({x:gx(e.x),y:.3,z:gz(e.y),count:8,col:[c.r*1.4,c.g*1.4,c.b*1.4],cj:.2,vs:1,vy:1.4,size:.6,life:.6,g:-2,spread:.2});
+        break;
+      }
+      case 'burnt':{
+        const p=pickups.find(q=>q.id===e.id);
+        if(p){p.dead=true;scene.remove(p.mesh)}
+        pickups=pickups.filter(q=>!q.dead);
+        particles.spawn({x:gx(e.x),y:.4,z:gz(e.y),count:8,col:[.6,.6,.6],cj:.1,vs:1,vy:1,size:.9,life:.6,g:-1,a:.5});
+        break;
+      }
+      case 'collect':fxCollect(e);break;
+      case 'kill':fxKill(e);break;
+      case 'turn':{const v=enemies.find(q=>q.id===e.id);if(v)v.turnT=E_TURN_T;break}
+      case 'wraithwake':
+        if(state==='playing'){sfx.wraith();flash('#ff3df0',.14);toast('i-skull','A WRAITH STIRS — IT FLIES THROUGH WALLS','magenta')}
+        break;
+      case 'spawnwraith':{
+        const se=s.enemies.find(q=>q.id===e.id);
+        if(se)addEnemyVis(se);
+        particles.spawn({x:gx(e.x),y:.5,z:gz(e.y),count:14,col:[1.4,.3,1.5],cj:.2,vs:1.6,vy:1.6,size:.9,life:.8,g:-2,spread:.3});
+        break;
+      }
+      case 'spike':
+        announce('PRESSURE SPIKE','danger',1.6);toast('i-skull','WRAITHS RELEASED — PURGE THEM TOO','magenta');
+        sfx.wraith();flash('#ff3df0',.2);addShake(.5);
+        break;
+      case 'hurry':announce('HURRY UP!','warn',1.4);sfx.hurry();setMusicInt(2);break;
+      case 'ready':$('banner').classList.remove('show');announce('READY','warn',.55);sfx.tick();break;
+      case 'go':announce('GO!','success',.5);sfx.spawn();break;
+      case 'thaw':toast('i-snow','CRYO LOCK RELEASED','cyan');break;
+      case 'overvent':toast('i-infinity','OVERDRIVE VENTED','molten');break;
+      case 'shield':
+        particles.spawn({x:gx(e.x),y:.6,z:gz(e.y),count:16,col:[.4,1.8,2],cj:.2,vs:2.4,vy:1.6,size:.8,life:.6,g:-3,spread:.3});
+        sfx.shield();flash('#22e0ff',.16);addShake(.3);vibrate(30);
+        toast('i-shield','SHIELD VENTED — HIT ABSORBED','cyan');
+        break;
+      case 'hurt':
+        player.dead=true;player.deathT=0;
+        particles.spawn({x:gx(e.x),y:.5,z:gz(e.y),count:26,col:[.4,1.7,2],cj:.25,vs:2.8,vy:2.6,size:.9,life:.9,g:-6,spread:.2});
+        particles.spawn({x:gx(e.x),y:.5,z:gz(e.y),count:10,col:[1.6,1.6,1.6],cj:.2,vs:2,vy:2,size:.7,life:.6,g:-5,spread:.2});
+        sfx.hurt();flash('#ff3355',.26);addShake(.85);vibrate(70);
+        break;
+      case 'respawn':
+        player.mesh.visible=true;player.mesh.scale.setScalar(.95);player.mesh.position.set(gx(Sim.SPAWN.x),0,gz(Sim.SPAWN.y));player.mesh.rotation.set(0,0,0);
+        if(realP){realP.model.rotation.x=0;realP.root.position.y=0}
+        sfx.spawn();flash('#22e0ff',.1);
+        toast('i-bolt','UNIT REDEPLOYED','cyan');
+        break;
+      case 'slidestop':
+        sfx.tick();particles.spawn({x:gx(e.x),y:.3,z:gz(e.y),count:5,col:[1,.7,.3],cj:.2,vs:1,vy:.6,size:.5,life:.3,g:-4,spread:.15});
+        break;
+      case 'exitopen':toast('i-portal','EXIT ENERGIZED — GET TO THE PORTAL','cyan');sfx.portal();announce('EXIT OPEN','success',1.2);break;
+      case 'clear':
+        syncFromSim();
+        tallies=e.tallies;
+        clearT=0;clearShown=false;clearAnimT=0;
+        setState('clear');setMusicInt(0);
+        sfx.clear();flash('#22e0ff',.15);
+        track('sector_complete',{sector:e.sector+1});
+        saveBest();syncHUD(true);
+        break;
+      case 'over':syncFromSim();gameOver();break;
+      case 'win':syncFromSim();showWin();break;
+    }
+  }
+}
+/* ---- mirror the sim into the renderer's variables (read-only copy) ---- */
+function syncFromSim(){
+  const s=simState;
+  if(!s)return;
+  score=s.score;lives=s.lives;stats=Object.assign({},s.stats);
+  timeLeft=s.timeLeft;hurryDone=s.hurryDone;spikeDone=s.spikeDone;freezeT=s.freezeT;
+  freezeEnemiesT=s.freezeEnemiesT;overT=s.overT;killChain=s.killChain;enemiesAlive=s.enemiesAlive;
+  exitIdx=s.exitIdx;exitRevealed=s.exitRevealed;exitArmed=s.exitArmed;sectorIndex=s.sector;endless=s.endless;
+  if(s.phase==='play'||s.phase==='title'){
+    const sp=s.player;
+    player.x=sp.x;player.y=sp.y;player.dead=sp.dead;player.deathT=sp.deathT;player.invuln=sp.invuln;
+  }
+  const byId=new Map();for(const se of s.enemies)byId.set(se.id,se);
+  for(const e of enemies){
+    const se=byId.get(e.id);
+    if(!se)continue;
+    const wasTurning=e.turnT>0;
+    e.x=se.x;e.y=se.y;e.fx=se.fx;e.fz=se.fz;e.dx=se.dx;e.dy=se.dy;e.sleep=se.sleep;e.spd=se.spd;e.turnT=se.turnT;
+    if(wasTurning&&!(e.turnT>0)&&e.parts&&e.parts.real){         // about-face done: face the new way, walk on
+      e.mesh.rotation.y=Math.atan2(e.dx,e.dy);const rc=e.parts.real;
+      if(rc.acts&&rc.acts.turn)rc.acts.turn.stop();rc.cur=null;charPlay(rc,'walk',0,1);
+    }
+  }
+  const bById=new Map();for(const b of s.bombs)bById.set(b.id,b);
+  for(const b of bombs){const sb=bById.get(b.id);if(sb){b.cx=sb.cx;b.cy=sb.cy;b.fuse=sb.fuse;b.slide=sb.slide;b.ghost=sb.ghost}}
+  for(const r of [...blasts.values()]){
+    const sr=s.blasts.get(r.key);
+    if(!sr){blastPool.release(r);blasts.delete(r.key);continue}
+    if(sr.armed&&!r.armed){r.group.grp.visible=true}
+    r.delay=sr.delay;r.life=sr.life;r.age=sr.age;r.armed=sr.armed;
+  }
+  const pById=new Map();for(const p of s.pickups)pById.set(p.id,p);
+  for(const p of pickups){const sp=pById.get(p.id);if(sp){p.cx=sp.cx;p.cy=sp.cy;p.t=sp.t;p.burn=sp.burn;p.grace=sp.grace}}
+}
+/* ---- fixed 60 Hz stepping (6-step backlog cap; paused while the tab is hidden) ---- */
+function stepSim(rawDt){
+  if(!simState||document.hidden)return;
+  simAcc+=rawDt;
+  let n=0;
+  while(simAcc>=Sim.DT&&n<6){
+    let bits=0;
+    if(simState.phase==='play'||simState.phase==='clear'){
+      const iv=inputVector();
+      bits=Sim.packInput(iv.x,iv.y,pendBomb,pendCont);
+      pendBomb=false;               // BOMB: consumed by the FIRST step
+    }
+    Sim.step(simState,bits);
+    simAcc-=Sim.DT;n++;
+    if(simState.phase!=='clear')pendCont=false;   // CONTINUE stays latched until the sim leaves the clear card
+    if(Sim.done(simState)||(simState.events.length&&simState.events.some(e=>e.type==='clear')))break;
+  }
+  if(n===6)simAcc=0;
+  drainSimEvents();
+  syncFromSim();
+}
+/* ---- input → sim ---- */
+function placeBomb(){
+  if(state!=='playing'||!simState||player.dead)return;
+  pendBomb=true;
+}
+/* ---- per-frame visuals (read the mirrors, never the other way round) ---- */
+function updateBombVisuals(dt){
+  for(const b of bombs){
+    if(b.dead)continue;
+    b.spawnT+=dt;
+    b.mesh.g.position.set(gx(b.cx),0,gz(b.cy));
+    if(b.slide&&Math.random()<dt*20)particles.spawn({x:gx(b.cx),y:.2,z:gz(b.cy),count:1,col:[1.2,.8,.3],cj:.2,vs:.3,vy:.3,size:.5,life:.3,g:-2,spread:.1});
+    const u=1-clamp(b.fuse/FUSE,0,1);
+    const freq=lerp(3,14,u);
+    const prevPhase=b.phase;b.phase+=dt*freq;
+    if(Math.floor(b.phase)>Math.floor(prevPhase))sfx.tick();
+    const pulse=Math.max(0,Math.sin(b.phase*Math.PI*2));
+    const pop=Math.min(1,b.spawnT/.18);
+    b.mesh.g.scale.setScalar(easeOutBack(pop)*(1+.1*pulse));
+    const od=overT>0;
+    b.mesh.glowMat.color.setRGB(od?2.4:lerp(2,2.6,u),od?.4:lerp(.9,.3,u),od?2.2:lerp(.2,.15,u));
+    b.mesh.glowMat.opacity=.5+.5*pulse;
+    b.mesh.spark.scale.setScalar(.6+pulse*.7);
+    b.sparkT-=dt;
+    if(b.sparkT<=0){b.sparkT=.06;
+      particles.spawn({x:gx(b.cx),y:.78*BOMB_S,z:gz(b.cy),count:1,col:od?[1.6,.4,1.4]:[1.6,1,.3],cj:.2,vs:.5,vy:1.2,size:.4,life:.35,g:-3,spread:.04})}
+  }
+}
+function updateBlasts(dt){
+  for(const rec of blasts.values()){
+    if(!rec.armed)continue;
+    const g=rec.group,scIn=Math.min(1,rec.age/.07),fade=rec.life<.18?Math.max(0,rec.life)/.18:1;
     const fl=1+.07*Math.sin(t*40+rec.flick);
     const b=g.pillow.userData.base;
     g.pillow.scale.set(b[0]*scIn*fl,b[1]*scIn*fl,b[2]*scIn*fl);
@@ -1878,102 +1994,22 @@ function updateBlasts(dt,damage){
     g.ring.scale.set(rs,rs,rs);g.ring.material.opacity=Math.max(0,.8-rec.age*2.6);
     g.flare.scale.set(scIn,g.flare.userData.h*scIn*fl,scIn);g.flare.material.opacity=.8*fade;
   }
-  if(!damage)return;
-  if(!player.dead&&player.invuln<=0&&armedBlastAt(Math.round(player.x),Math.round(player.y)))hitPlayer();
-  for(const e of enemies){if(!e.dead&&armedBlastAt(Math.round(e.x),Math.round(e.y)))killEnemy(e)}
-  for(const p of pickups){if(!p.dead&&p.grace<=0&&armedBlastAt(Math.round(p.cx),Math.round(p.cy)))p.burn=.3}
-}
-/* ============================== blocks & pickups ============================== */
-function destroyBlock(id){
-  if(!blocks[id])return;
-  blocks[id]=0;
-  const rec=blockList.find(b=>idx(b.cx,b.cy)===id);
-  if(rec){rec.dying=true;rec.dt=0}
-  cellsBreached++;score+=10;
-  const x=id%W,y=Math.floor(id/W);
-  const TT=TH[curTheme],dc=TT?TT.debris:[.9,.55,.25],metal=curTheme==='refinery';
-  particles.spawn({x:gx(x),y:.4,z:gz(y),count:10,col:[dc[0]*1.4,dc[1]*1.4,dc[2]*1.4],cj:.2,vs:2,vy:2.4,size:.65,life:.7,g:-8,spread:.3});
-  debris.spawn(gx(x),.45,gz(y),metal?9:12,dc,metal);
-  smoke.spawn(gx(x),.3,gz(y),2,{col:curTheme==='warehouse'?[.42,.36,.3]:[.2,.2,.2],size:.8,life:.8});   // sawdust / grime
-  sfx.crumble(curTheme);aoDirty=true;
-  revealUnder(id,x,y);
-}
-function revealUnder(id,x,y){
-  if(id===exitIdx){
-    exitRevealed=true;portal.pop=0;
-    portal.grp.position.set(gx(x),0,gz(y));
-    sfx.reveal();toast('i-portal','EXIT HATCH UNCOVERED','cyan');
-    particles.spawn({x:gx(x),y:.2,z:gz(y),count:14,col:[.3,1.6,1.8],cj:.2,vs:1.4,vy:1.6,size:.8,life:.9,g:-2,spread:.3});
-    return;
-  }
-  const type=underMap.get(id);
-  if(!type)return;
-  const mesh=makePickupMesh(type);
-  mesh.position.set(gx(x),0,gz(y));mesh.scale.setScalar(0);
-  pickups.push({type,cx:x,cy:y,mesh,t:0,seed:rand(0,9),dead:false,burn:0,grace:.6});
-  const c=new THREE.Color(PUPS[type].col);
-  particles.spawn({x:gx(x),y:.3,z:gz(y),count:8,col:[c.r*1.4,c.g*1.4,c.b*1.4],cj:.2,vs:1,vy:1.4,size:.6,life:.6,g:-2,spread:.2});
 }
 function updatePickups(dt){
   for(const p of pickups){
     if(p.dead)continue;
-    p.t+=dt;p.grace=Math.max(0,p.grace-dt);
     const pop=Math.min(1,p.t/.3);
-    if(p.burn>0){
-      p.burn-=dt;
-      p.mesh.scale.setScalar(Math.max(0,p.burn/.3));
-      if(p.burn<=0){p.dead=true;scene.remove(p.mesh);
-        particles.spawn({x:gx(p.cx),y:.4,z:gz(p.cy),count:8,col:[.6,.6,.6],cj:.1,vs:1,vy:1,size:.9,life:.6,g:-1,a:.5})}
-      continue;
-    }
+    if(p.burn>0){p.mesh.scale.setScalar(Math.max(0,p.burn/.3));continue}
     if(stats.magnet&&state==='playing'&&!player.dead&&freezeT<=0){
-      const dx=player.x-p.cx,dy=player.y-p.cy,d=Math.hypot(dx,dy);
-      if(d<3.4&&d>.05){
-        const pull=1.5+(3.4-d)*1.4;
-        p.cx+=dx/d*pull*dt;p.cy+=dy/d*pull*dt;
-        if(Math.random()<dt*6)particles.spawn({x:gx(p.cx),y:.4,z:gz(p.cy),count:1,col:[.2,1.6,1.3],cj:.1,vs:.2,vy:.2,size:.5,life:.4,g:0,drag:2,a:.6,spread:.05});
-      }
+      const d=Math.hypot(player.x-p.cx,player.y-p.cy);
+      if(d<3.4&&d>.05&&Math.random()<dt*6)particles.spawn({x:gx(p.cx),y:.4,z:gz(p.cy),count:1,col:[.2,1.6,1.3],cj:.1,vs:.2,vy:.2,size:.5,life:.4,g:0,drag:2,a:.6,spread:.05});
     }
     const epic=PUPS[p.type].rarity==='epic';
     p.mesh.scale.setScalar(easeOutBack(pop)*(epic?1.05:1));
     p.mesh.position.set(gx(p.cx),0,gz(p.cy));
     p.mesh.rotation.y+=dt*(epic?2:1.2);
     p.mesh.children[0].position.y=.38+Math.sin(t*3+p.seed)*.06;
-    if(state==='playing'&&!player.dead&&Math.hypot(player.x-p.cx,player.y-p.cy)<.55)collectPickup(p);
   }
-  pickups=pickups.filter(p=>!p.dead);
-}
-function collectPickup(p){
-  p.dead=true;scene.remove(p.mesh);
-  const def=PUPS[p.type];
-  const c=new THREE.Color(def.col);
-  particles.spawn({x:gx(p.cx),y:.5,z:gz(p.cy),count:14,col:[c.r*1.6,c.g*1.6,c.b*1.6],cj:.2,vs:1.6,vy:2,size:.8,life:.8,g:-3,spread:.2});
-  let label=def.name+' — '+def.desc,pop=def.pop;
-  switch(p.type){
-    case 'bomb':stats.bombs=Math.min(MAX_BOMBS,stats.bombs+1);score+=50;break;
-    case 'flame':stats.range=Math.min(MAX_RANGE,stats.range+1);score+=50;break;
-    case 'boot':stats.boots=Math.min(MAX_BOOTS,stats.boots+1);score+=50;break;
-    case 'scrap':score+=250;break;
-    case 'shield':stats.shield=1;score+=50;break;
-    case 'heart':lives=Math.min(6,lives+1);score+=50;break;
-    case 'kick':if(stats.kick){score+=150;label='DUPLICATE SALVAGE +150';pop='+150'}else{stats.kick=true;score+=100}break;
-    case 'magnet':if(stats.magnet){score+=150;label='DUPLICATE SALVAGE +150';pop='+150'}else{stats.magnet=true;score+=100}break;
-    case 'pierce':if(stats.pierce){score+=150;label='DUPLICATE SALVAGE +150';pop='+150'}else{stats.pierce=true;score+=100}break;
-    case 'freeze':freezeEnemiesT=Math.min(10,freezeEnemiesT+6);score+=50;announce('HOSTILES FROZEN','',1);flash('#9fd8ff',.16);break;
-    case 'overdrive':overT=Math.min(12,overT+8);score+=50;announce('OVERDRIVE','molten',1);flash('#ff5a1f',.16);break;
-  }
-  popScore(p.cx,p.cy,pop,def.css+(def.rarity==='epic'?' big':''));
-  toast(def.icon,label,def.css);
-  sfx.power();
-  if(p.type==='scrap')sfx.scrap();
-  else if(p.type==='freeze')sfx.freeze();
-  else if(p.type==='overdrive')sfx.overdrive();
-  else if(p.type==='pierce')sfx.pierce();
-  else if(p.type==='magnet')sfx.magnet();
-  else if(def.rarity==='epic')sfx.epic();
-  else if(def.rarity==='rare')sfx.rare();
-  if(def.rarity==='epic')announce(def.name+' ONLINE','success',1.1);
-  vibrate(15);syncHUD(true);
 }
 const _tint=new THREE.Color();
 function updateBlockAnims(dt){
@@ -1990,79 +2026,14 @@ function updateBlockAnims(dt){
   }
   if(any)blockInst.instanceMatrix.needsUpdate=true;
 }
-/* ============================== enemies ============================== */
-function computeBFS(){
-  bfs.fill(-1);
-  const sx=Math.round(player.x),sy=Math.round(player.y);
-  if(!inB(sx,sy))return;
-  bfs[idx(sx,sy)]=0;
-  const q=[[sx,sy]];let h=0;
-  while(h<q.length){
-    const[x,y]=q[h++],d=bfs[idx(x,y)];
-    for(const dir of DIRS){
-      const nx=x+dir[0],ny=y+dir[1];
-      if(!inB(nx,ny)||bfs[idx(nx,ny)]>=0||solidFor(nx,ny,null))continue;
-      bfs[idx(nx,ny)]=d+1;q.push([nx,ny]);
-    }
-  }
-}
-function chooseDir(e){
-  const cx=Math.round(e.x),cy=Math.round(e.y);
-  const attract=state==='title';
-  const chase=e.type==='valve'&&!attract&&Math.random()<.68;
-  const opts=[];
-  for(const d of DIRS){
-    const nx=cx+d[0],ny=cy+d[1];
-    if(nx<1||ny<1||nx>W-2||ny>H-2)continue;
-    if(solidFor(nx,ny,e))continue;
-    let w=1+Math.random()*1.4;
-    if(e.dx===-d[0]&&e.dy===-d[1])w-=.9;
-    if(blastRecAt(nx,ny))w-=8;
-    if(chase){const di=bfs[idx(nx,ny)];if(di>=0)w+=(14-di)*.55}
-    opts.push({d,w});
-  }
-  if(!opts.length){e.tx=cx;e.ty=cy;e.dx=0;e.dy=0;return}
-  opts.sort((a,b)=>b.w-a.w);
-  const d=opts[0].d;
-  if(e.parts&&e.parts.real&&(e.dx||e.dy)&&d[0]===-e.dx&&d[1]===-e.dy)e.turnT=E_TURN_T;   // trooper about-faces (Walking Turn 180)
-  e.dx=d[0];e.dy=d[1];e.tx=cx+d[0];e.ty=cy+d[1];
-}
 function updateEnemies(dt){
-  const attract=state==='title',frozen=freezeEnemiesT>0;
-  bfsT-=dt;
-  if(bfsT<=0&&!attract&&!frozen){computeBFS();bfsT=.35}
+  const frozen=freezeEnemiesT>0;
   for(const e of enemies){
     if(e.dead)continue;
-    if(!frozen){
-      if(e.type==='wraith'){
-        if(e.sleep>0){
-          e.sleep-=dt;
-          if(e.sleep<=0&&state==='playing'){sfx.wraith();flash('#ff3df0',.14);toast('i-skull','A WRAITH STIRS — IT FLIES THROUGH WALLS','magenta');}
-          const m0=e.mesh;m0.position.set(gx(e.x),Math.sin(t*1.6+e.seed)*.08,gz(e.y));e.shadow.position.set(gx(e.x),.02,gz(e.y));if(e.parts.real)animGhost(e,dt);continue;
-        }
-        const far={x:SPAWN.x<W/2?W-2:1,y:SPAWN.y<H/2?H-2:1};
-        if(e.scatter>0)e.scatter-=dt;
-        const tgt=attract?{x:SPAWN.x,y:SPAWN.y}:(player.dead||e.scatter>0)?far:player;
-        const dx=tgt.x-e.x,dy=tgt.y-e.y,d=Math.hypot(dx,dy)||1;
-        const wob=Math.sin(t*2.1+e.seed)*.55,px=-dy/d,py=dx/d;
-        const vx=(dx/d+px*wob)*e.spd,vy=(dy/d+py*wob)*e.spd;
-        e.x=clamp(e.x+vx*dt,1,W-2);e.y=clamp(e.y+vy*dt,1,H-2);
-        e.fx=vx;e.fz=vy;
-      }else if(e.turnT>0){
-        e.turnT-=dt;                                   // mid about-face: plants his feet
-        if(e.turnT<=0){e.turnT=0;e.fx=e.dx;e.fz=e.dy;e.mesh.rotation.y=Math.atan2(e.dx,e.dy);const rc=e.parts.real;rc.acts.turn.stop();rc.cur=null;charPlay(rc,'walk',0,1)}
-      }else{
-        if(e.tx===null||solidFor(e.tx,e.ty,e))chooseDir(e);
-        const dx=e.tx-e.x,dy=e.ty-e.y,dist=Math.hypot(dx,dy);
-        if(dist<1e-4)chooseDir(e);
-        else{
-          const step=e.spd*dt;
-          if(dist<=step){e.x=e.tx;e.y=e.ty;chooseDir(e)}
-          else{e.x+=dx/dist*step;e.y+=dy/dist*step;e.fx=dx;e.fz=dy}
-        }
-      }
-    }
     const m=e.mesh;
+    if(e.type==='wraith'&&e.sleep>0){
+      m.position.set(gx(e.x),Math.sin(t*1.6+e.seed)*.08,gz(e.y));e.shadow.position.set(gx(e.x),.02,gz(e.y));if(e.parts.real)animGhost(e,dt);continue;
+    }
     m.position.set(gx(e.x),0,gz(e.y));
     if(frozen)m.position.x+=Math.sin(t*40+e.seed)*.02;
     if((e.fx||e.fz)&&!(e.turnT>0)){
@@ -2081,54 +2052,20 @@ function updateEnemies(dt){
       e.parts.wheel.rotation.y+=dt*(frozen?.4:4+e.spd*2);
     }else{
       m.position.y=Math.sin(t*3+e.seed)*.12+.1;
-      if(e.parts.real){animGhost(e,dt);if(Math.random()<dt*14)smoke.spawn(m.position.x,.35,m.position.z,1,{col:[.05,.18,.22],size:.45,life:.5,a:.5,lift:.4})}   // trailing wisps
+      if(e.parts.real){animGhost(e,dt);if(Math.random()<dt*14)smoke.spawn(m.position.x,.35,m.position.z,1,{col:[.05,.18,.22],size:.45,life:.5,a:.5,lift:.4})}
       else e.parts.tail.scale.x=e.parts.tail.scale.z=1+Math.sin(t*5+e.seed)*.15;
     }
     e.shadow.position.set(gx(e.x),.02,gz(e.y));
     e.trailT-=dt;
     if(e.trailT<=0){
       e.trailT=rand(.25,.6);
-      const col=frozen?[.6,1.2,1.6]:e.parts.real?[.35,.32,.3]:e.type==='drip'?[.5,1.4,.3]:e.type==='valve'?[1.4,.3,1.3]:[.3,1.4,1.6];   // troopers kick up boot dust, not slime
+      const col=frozen?[.6,1.2,1.6]:e.parts.real?[.35,.32,.3]:e.type==='drip'?[.5,1.4,.3]:e.type==='valve'?[1.4,.3,1.3]:[.3,1.4,1.6];
       particles.spawn({x:gx(e.x),y:.15,z:gz(e.y),count:1,col,cj:.15,vs:.3,vy:.4,size:.6,life:.7,g:-1,a:.6,spread:.15});
     }
     if(frozen&&Math.random()<dt*2)particles.spawn({x:gx(e.x),y:.5,z:gz(e.y),count:1,col:[.7,1.3,1.7],cj:.1,vs:.3,vy:.3,size:.5,life:.6,g:-1,a:.7,spread:.25});
-    if(!attract&&!frozen&&!player.dead&&player.invuln<=0&&freezeT<=0&&Math.hypot(player.x-e.x,player.y-e.y)<.58)hitPlayer();
   }
-  enemies=enemies.filter(e=>!e.dead);
 }
-function killEnemy(e){
-  if(e.dead)return;
-  e.dead=true;enemiesAlive--;hostilesDown++;
-  if(!realCorpse(e))scene.remove(e.mesh);
-  scene.remove(e.shadow);
-  const col=e.parts&&e.parts.real?[1.7,.7,.25]:e.type==='drip'?[.6,1.6,.35]:e.type==='valve'?[1.6,.35,1.5]:[.35,1.5,1.8];
-  particles.spawn({x:gx(e.x),y:.4,z:gz(e.y),count:18,col,cj:.25,vs:2.4,vy:2.4,size:.85,life:.7,g:-6,spread:.2});
-  const val=ENEMY_SCORE[e.type];
-  score+=val;
-  killChain++;chainT=.7;
-  popScore(e.x,e.y,'+'+val,e.type==='drip'?'green':'cyan');
-  if(killChain>=2){
-    const bonus=100*killChain;score+=bonus;
-    toast('i-skull','CHAIN ×'+killChain+'  +'+bonus,'green');
-    popScore(e.x,e.y-.5,'CHAIN +'+bonus,'green big');
-  }
-  sfx.pop(e.type);addShake(.2);
-  syncHUD();
-}
-function spawnWraiths(){
-  const corners=[[1,1],[W-2,1],[1,H-2],[W-2,H-2]];
-  corners.sort((a,b)=>Math.hypot(b[0]-player.x,b[1]-player.y)-Math.hypot(a[0]-player.x,a[1]-player.y));
-  for(let k=0;k<3;k++){
-    const s=corners[k],{g,parts}=makeEnemyMesh('wraith');
-    const e={type:'wraith',x:s[0],y:s[1],r:.3,spd:2.45*diff.spd,tx:null,ty:null,dx:0,dy:0,fx:0,fz:1,seed:rand(0,10),dead:false,mesh:g,parts,shadow:makeShadow(.5),trailT:0,sleep:1.5,scatter:0};
-    g.position.set(gx(e.x),0,gz(e.y));
-    enemies.push(e);enemiesAlive++;
-    particles.spawn({x:gx(e.x),y:.5,z:gz(e.y),count:14,col:[1.4,.3,1.5],cj:.2,vs:1.6,vy:1.6,size:.9,life:.8,g:-2,spread:.3});
-  }
-  sfx.wraith();flash('#ff3df0',.2);addShake(.5);
-  syncHUD();
-}
-/* ============================== player ============================== */
+/* ============================== player (input + visuals) ============================== */
 const keys=new Set();
 const stick={active:false,id:null,ox:0,oy:0,vx:0,vy:0};
 function inputVector(){
@@ -2145,12 +2082,9 @@ function inputVector(){
 function updatePlayer(dt){
   const m=player.mesh;
   if(player.dead){
-    player.deathT+=dt;
-    if(realP){                                             // mocap: knocked down instead of the cartoon spin
+    if(realP){
       animRealPlayer(dt,false,0);
       if(player.deathT>.95)m.visible=false;
-      if(player.deathT>1.35){if(lives<=0){gameOver();return}
-        if(!collides(SPAWN.x,SPAWN.y,player.r,null)&&!armedBlastAt(SPAWN.x,SPAWN.y))respawn();}
       return;
     }
     if(player.deathT<.5){
@@ -2159,32 +2093,15 @@ function updatePlayer(dt){
       m.scale.setScalar(.95*s);
       m.position.y=player.deathT*1.4;
     }else m.visible=false;
-    if(player.deathT>1.35){
-      if(lives<=0){gameOver();return}
-      if(!collides(SPAWN.x,SPAWN.y,player.r,null)&&!armedBlastAt(SPAWN.x,SPAWN.y))respawn();
-    }
     return;
   }
-  player.invuln=Math.max(0,player.invuln-dt);
   player.squash=Math.max(0,player.squash-dt*5);
-  const iv=inputVector();
-  const spd=BASE_SPEED+stats.boots*BOOT_STEP;
-  if(iv.l>.01&&freezeT<=0){
-    if(stats.kick){
-      const horiz=Math.abs(iv.x)>=Math.abs(iv.y);
-      const sx=horiz?Math.sign(iv.x):0,sy=horiz?0:Math.sign(iv.y);
-      if(sx||sy){
-        const ax=Math.round(player.x+sx*(PLAYER_R+.5)),ay=Math.round(player.y+sy*(PLAYER_R+.5));
-        const b=bombAt(ax,ay);
-        if(b&&!b.slide&&!b.ghost){
-          const aligned=horiz?Math.abs(player.y-ay)<.32:Math.abs(player.x-ax)<.32;
-          if(aligned)kickBomb(b,sx,sy);
-        }
-      }
-    }
-    moveEntity(player,iv.x*spd*dt,iv.y*spd*dt);
+  const sp=simState?simState.player:null;
+  const moving=!!(sp&&sp.moving&&freezeT<=0);
+  const ivl=moving?sp.ivl:0,spd=sp?sp.spd:BASE_SPEED;
+  if(moving){
     player.walk+=dt*spd*2.4;
-    const target=Math.atan2(iv.x,iv.y);
+    const target=Math.atan2(sp.ivx,sp.ivy);
     let da=target-player.dir;
     while(da>Math.PI)da-=Math.PI*2;while(da<-Math.PI)da+=Math.PI*2;
     player.dir+=da*Math.min(1,dt*12);
@@ -2192,11 +2109,11 @@ function updatePlayer(dt){
   const bob=realP?0:Math.abs(Math.sin(player.walk))*.06;
   m.position.set(gx(player.x),bob,gz(player.y));
   m.rotation.y=player.dir;
-  if(realP){m.scale.setScalar(.95);m.rotation.z=0;animRealPlayer(dt,iv.l>.01&&freezeT<=0,spd*iv.l)}
+  if(realP){m.scale.setScalar(.95);m.rotation.z=0;animRealPlayer(dt,moving,spd*ivl)}
   else{
   const sq=1-player.squash*.18;
   m.scale.set(.95*(1+player.squash*.1),.95*sq,.95*(1+player.squash*.1));
-  m.rotation.z=iv.l*Math.sin(player.walk)*.05;
+  m.rotation.z=ivl*Math.sin(player.walk)*.05;
   }
   player.parts.footL.position.z=.02+Math.sin(player.walk)*.12;
   player.parts.footR.position.z=.02-Math.sin(player.walk)*.12;
@@ -2207,22 +2124,6 @@ function updatePlayer(dt){
   player.shadow.position.set(gx(player.x),.02,gz(player.y));
   player.shadow.scale.setScalar(.85-bob*1.5);
   playerLight.position.set(gx(player.x),1.4,gz(player.y));
-  if(exitRevealed&&exitArmed&&Math.hypot(player.x-(exitIdx%W),player.y-Math.floor(exitIdx/W))<.5)startClear();
-}
-function hitPlayer(){
-  if(state!=='playing'||player.dead||player.invuln>0||freezeT>0)return;
-  if(stats.shield>0){
-    stats.shield=0;player.invuln=1.2;
-    particles.spawn({x:gx(player.x),y:.6,z:gz(player.y),count:16,col:[.4,1.8,2],cj:.2,vs:2.4,vy:1.6,size:.8,life:.6,g:-3,spread:.3});
-    sfx.shield();flash('#22e0ff',.16);addShake(.3);vibrate(30);
-    toast('i-shield','SHIELD VENTED — HIT ABSORBED','cyan');syncHUD(true);return;
-  }
-  player.dead=true;player.deathT=0;lives--;
-  for(const e of enemies)if(e.type==='wraith'&&!e.dead)e.scatter=WRAITH_SCATTER;   /* no spawn-camping */
-  particles.spawn({x:gx(player.x),y:.5,z:gz(player.y),count:26,col:[.4,1.7,2],cj:.25,vs:2.8,vy:2.6,size:.9,life:.9,g:-6,spread:.2});
-  particles.spawn({x:gx(player.x),y:.5,z:gz(player.y),count:10,col:[1.6,1.6,1.6],cj:.2,vs:2,vy:2,size:.7,life:.6,g:-5,spread:.2});
-  sfx.hurt();flash('#ff3355',.26);addShake(.85);vibrate(70);
-  syncHUD(true);
 }
 /* ============================== mocap characters (2026-11-27) ==============================
    Mixamo construction worker (player) + gas-mask trooper (replaces the drip), converted to
@@ -2375,13 +2276,6 @@ function releaseChar(c){
   if(c.root.parent)c.root.parent.remove(c.root);
   if(!c.ghost&&charPool.length<10)charPool.push(c);
 }
-function respawn(){
-  player.x=SPAWN.x;player.y=SPAWN.y;player.dead=false;player.deathT=0;player.invuln=2.2;
-  player.mesh.visible=true;player.mesh.scale.setScalar(.95);player.mesh.position.set(gx(player.x),0,gz(player.y));player.mesh.rotation.set(0,0,0);
-  if(realP){realP.model.rotation.x=0;realP.root.position.y=0}
-  sfx.spawn();flash('#22e0ff',.1);
-  toast('i-bolt','UNIT REDEPLOYED','cyan');
-}
 /* ============================== DSDA ARCADE BOARD ==============================
    Same contract as every other cabinet at ds-da.ca/games:
      GET  /api/board/leaderboard?game=pipebombs  -> {updated, top:[{n,s,d,h}], stats}
@@ -2454,6 +2348,7 @@ function renderBoardList(el,top,me,max){
    lifts dsda-board-bests, and stashes + retries 429'd posts in
    dsda-board-pending. submitScore below just posts and reads the result. */
 async function submitScore(initials,sc){
+  if(window.__dsdaChallengeActive)return 'challenge';   // challenge runs never post to the public board
   if(!sc||sc<=0)return 'local';
   if(sc<=(lastPosted||0))return 'ok';
   const inits=cleanInits(initials||getInits());
@@ -2558,26 +2453,28 @@ function showScores(){
   });
 }
 /* ============================== flow ============================== */
-function startRun(){
-  diff=DIFFS[prefs.diff]||DIFFS.standard;
-  score=0;uiScore=0;lives=diff.lives;stats={bombs:1,range:2,boots:0,shield:0,kick:false,magnet:false,pierce:false};
-  sectorIndex=0;endless=false;runBaseline=best.score;
-  buildSector(0,false);
-  freezeT=1.6;prevFreeze=1.6;
+async function startRun(){
+  // Seed source: challenge runs await the provider (burns an attempt on the Worker,
+  // returns the per-attempt seed — every player gets the same yards, loot and
+  // hostiles). Normal play seeds from crypto per run, as random as before.
+  let seed,blocked=false;
+  if(typeof window.__dsdaGetChallengeSeed==='function'){
+    const cs=await window.__dsdaGetChallengeSeed('pipebombs');
+    if(cs&&cs.blocked)blocked=true;
+    else if(cs!=null)seed=cs>>>0;
+    else seed=cryptoSeed();
+  }else seed=cryptoSeed();
+  if(blocked)return;                               // run/start failed — modal is showing
+  const dkey=challengeOn()?'standard':(DIFFS[prefs.diff]?prefs.diff:'standard');   // challenges: STANDARD rules
+  diff=DIFFS[dkey];
+  uiScore=0;runBaseline=best.score;
+  lastSeed=seed;
+  simState=Sim.init(seed,{diff:dkey});
+  simAcc=0;pendBomb=false;pendCont=false;
+  drainSimEvents();                                // 'sector' -> builds the yard
   setState('playing');showOv(null);
   setMusicInt(1);sfx.ui();
   track('game_start',{diff:diff.label.toLowerCase()});
-}
-function startClear(){
-  if(state!=='playing')return;
-  const tb=Math.ceil(timeLeft)*5;
-  tallies={hostiles:hostilesDown,cells:cellsBreached,time:tb,bonus:500};
-  score+=tb+500;
-  clearT=0;clearShown=false;clearAnimT=0;
-  setState('clear');setMusicInt(0);
-  sfx.clear();flash('#22e0ff',.15);
-  track('sector_complete',{sector:sectorIndex+1});
-  saveBest();syncHUD(true);
 }
 function updateClearAnim(dt){
   clearT=Math.min(1,clearT+dt/.95);
@@ -2612,12 +2509,11 @@ function showClearOverlay(){
   for(const id of['tr1','tr2','tr3','tr4'])$(id).classList.remove('in');
   showOv('ovClear');
 }
+// NEXT on the clear card: a CONTINUE press for the sim (it stays latched until the
+// sim leaves the card). The sim answers with 'sector' (next yard) or 'win'.
 function continueNext(){
-  if(!endless&&sectorIndex===SECTORS.length-1){showWin();return}
-  sectorIndex++;
-  buildSector(sectorIndex,false);
-  freezeT=1.6;prevFreeze=1.6;
-  setState('playing');showOv(null);setMusicInt(1);sfx.ui();
+  if(state!=='clear'||!simState)return;
+  pendCont=true;
 }
 function showWin(){
   setState('win');saveBest();
@@ -2628,7 +2524,7 @@ function showWin(){
   track('game_win',{final_score:score});
   // passport + account history only listen to game_over — a win must fire it too
   track('game_over',{final_score:score,level_reached:SECTORS.length,win:true});
-  savePanels.W.prep(true);
+  if(!challengeUI('W'))savePanels.W.prep(true);
 }
 function gameOver(){
   if(state!=='playing')return;
@@ -2639,7 +2535,38 @@ function gameOver(){
   $('overRecord').classList.toggle('show',score>runBaseline&&score>0);
   showOv('ovOver');sfx.over();setMusicInt(0);
   track('game_over',{final_score:score,level_reached:sectorIndex+1});
-  savePanels.O.prep(true);
+  if(!challengeUI('O'))savePanels.O.prep(true);
+}
+// Challenge run over (meltdown O / purge W): the score already went to run/finish
+// (arcade-challenge.js hooks game_over) — no board post, no endless, no retry once
+// the attempts are spent; a way back to the challenge instead.
+function challengeUI(p){
+  const ov=$(p==='O'?'ovOver':'ovWin'),panel=ov.querySelector('.save-panel');
+  let back=$('dsdaBackCh'+p);
+  const cr=challengeOn()&&window.DSDA&&window.DSDA.challengeRun;
+  if(!cr){
+    if(panel)panel.style.display='';
+    if(back)back.style.display='none';
+    $('btnRetry').style.display='';$('btnEndless').style.display='';
+    return false;
+  }
+  if(panel)panel.style.display='none';
+  const rec=$(p==='O'?'overRecord':'winRecord');if(rec)rec.classList.remove('show');   // a device PB isn't the point here
+  const maxAtt=(cr.data&&cr.data.attempts)||1;
+  // attempts_used lives on standings[] (players[] doesn't carry it); players[] kept as a fallback
+  const me=(cr.data&&cr.data.standings&&cr.data.standings.find(q=>q.handle===memberHandle()))||(cr.data&&cr.data.players&&cr.data.players.find(q=>q.handle===memberHandle()));
+  const used=(me&&me.attempts_used&&me.attempts_used.pipebombs)||0;
+  const attNo=(cr.current&&cr.current.attempt_no)||used||1;
+  if(!back){
+    back=document.createElement('a');back.id='dsdaBackCh'+p;back.className='btn';
+    back.style.cssText='text-decoration:none;display:flex;justify-content:center;margin:10px auto 0;max-width:320px;color:#6cffb2;border-color:rgba(108,255,178,.5)';
+    ov.querySelector('.btn-row').insertAdjacentElement('beforebegin',back);
+  }
+  back.textContent='🎯 RUN IN · ATTEMPT '+attNo+' OF '+maxAtt+' · BACK TO CHALLENGE';
+  back.href='/challenge/?c='+cr.id;back.style.display='';
+  $('btnRetry').style.display=attNo>=maxAtt?'none':'';
+  $('btnEndless').style.display='none';
+  return true;
 }
 function saveBest(){
   let changed=false;
@@ -2668,13 +2595,20 @@ function resumeGame(){
   setState('playing');showOv(null);sfx.ui();
 }
 function restartSector(){
-  if(snapshot){score=snapshot.score;lives=snapshot.lives;stats={...snapshot.stats}}
-  buildSector(sectorIndex,false);
-  freezeT=1.3;prevFreeze=1.3;
+  if(challengeOn()||!simState)return;              // a challenge run has no do-overs
+  Sim.restartSector(simState);                     // normal play only — never part of a replay
+  simAcc=0;pendBomb=false;pendCont=false;
+  drainSimEvents();
   setState('playing');showOv(null);setMusicInt(1);sfx.ui();
 }
+// the title-screen demo is a sim too (attract: enemies wander, no player)
+function startAttract(){
+  simState=Sim.init(cryptoSeed(),{attract:true});
+  simAcc=0;pendBomb=false;pendCont=false;
+  drainSimEvents();
+}
 function quitToTitle(){
-  buildSector(0,true);
+  startAttract();
   setState('title');showOv('ovTitle');setMusicInt(0);refreshBestLine();sfx.ui();
 }
 /* ============================== camera & fx ============================== */
@@ -2948,9 +2882,10 @@ function bindUI(){
   $('btnNewRun').addEventListener('click',startRun);
   $('btnWinTitle').addEventListener('click',quitToTitle);
   $('btnEndless').addEventListener('click',()=>{
-    endless=true;sectorIndex++;
-    buildSector(sectorIndex,false);
-    freezeT=1.6;prevFreeze=1.6;
+    if(challengeOn()||!simState)return;            // the challenge run ended at the purge
+    Sim.continueEndless(simState);
+    simAcc=0;pendBomb=false;pendCont=false;
+    drainSimEvents();
     setState('playing');showOv(null);setMusicInt(1);sfx.ui();
   });
   $('diffRow').querySelectorAll('.diff').forEach(b=>{
@@ -3000,64 +2935,11 @@ function perfTick(dt){
 }
 /* ============================== loop ============================== */
 function updateGame(dt){
-  if(freezeT>0){
-    prevFreeze=freezeT;freezeT-=dt;
-    if(prevFreeze>1.05&&freezeT<=1.05){$('banner').classList.remove('show');announce('READY','warn',.55);sfx.tick()}
-    if(prevFreeze>.15&&freezeT<=.15){announce('GO!','success',.5);sfx.spawn()}
-    updatePlayer(dt);updateBlasts(dt,false);return;
-  }
-  const prevFr=freezeEnemiesT;freezeEnemiesT=Math.max(0,freezeEnemiesT-dt);
-  if(prevFr>0&&freezeEnemiesT<=0)toast('i-snow','CRYO LOCK RELEASED','cyan');
-  const prevOv=overT;overT=Math.max(0,overT-dt);
-  if(prevOv>0&&overT<=0)toast('i-infinity','OVERDRIVE VENTED','molten');
-  timeLeft-=dt;
-  if(timeLeft<=30&&!hurryDone){hurryDone=true;announce('HURRY UP!','warn',1.4);sfx.hurry();setMusicInt(2)}
-  if(timeLeft<=0&&!spikeDone){spikeDone=true;timeLeft=0;announce('PRESSURE SPIKE','danger',1.6);toast('i-skull','WRAITHS RELEASED — PURGE THEM TOO','magenta');spawnWraiths()}
-  chainT-=dt;if(chainT<=0)killChain=0;
   updatePlayer(dt);
-  if(state!=='playing')return;
-  for(const b of bombs){
-    if(b.dead)continue;
-    b.spawnT+=dt;
-    if(b.ghost&&(player.dead||Math.abs(player.x-b.cx)>.86||Math.abs(player.y-b.cy)>.86))b.ghost=false;
-    if(b.slide){
-      const dx=b.slide.tx-b.cx,dy=b.slide.ty-b.cy,d=Math.hypot(dx,dy),step=6.5*dt;
-      if(d<=step){
-        b.cx=b.slide.tx;b.cy=b.slide.ty;
-        const nx=b.cx+b.slide.dx,ny=b.cy+b.slide.dy;
-        if(nx>=1&&ny>=1&&nx<=W-2&&ny<=H-2&&!walls[idx(nx,ny)]&&!blocks[idx(nx,ny)]&&!bombAt(nx,ny)){b.slide.tx=nx;b.slide.ty=ny}
-        else{b.slide=null;sfx.tick();particles.spawn({x:gx(b.cx),y:.3,z:gz(b.cy),count:5,col:[1,.7,.3],cj:.2,vs:1,vy:.6,size:.5,life:.3,g:-4,spread:.15})}
-      }else{
-        b.cx+=dx/d*step;b.cy+=dy/d*step;
-        if(Math.random()<dt*20)particles.spawn({x:gx(b.cx),y:.2,z:gz(b.cy),count:1,col:[1.2,.8,.3],cj:.2,vs:.3,vy:.3,size:.5,life:.3,g:-2,spread:.1});
-      }
-    }
-    b.mesh.g.position.set(gx(b.cx),0,gz(b.cy));
-    b.fuse-=dt;
-    const u=1-clamp(b.fuse/FUSE,0,1);
-    const freq=lerp(3,14,u);
-    const prevPhase=b.phase;b.phase+=dt*freq;
-    if(Math.floor(b.phase)>Math.floor(prevPhase))sfx.tick();
-    const pulse=Math.max(0,Math.sin(b.phase*Math.PI*2));
-    const pop=Math.min(1,b.spawnT/.18);
-    b.mesh.g.scale.setScalar(easeOutBack(pop)*(1+.1*pulse));
-    const od=overT>0;
-    b.mesh.glowMat.color.setRGB(od?2.4:lerp(2,2.6,u),od?.4:lerp(.9,.3,u),od?2.2:lerp(.2,.15,u));
-    b.mesh.glowMat.opacity=.5+.5*pulse;
-    b.mesh.spark.scale.setScalar(.6+pulse*.7);
-    b.sparkT-=dt;
-    if(b.sparkT<=0){b.sparkT=.06;
-      particles.spawn({x:gx(b.cx),y:.78*BOMB_S,z:gz(b.cy),count:1,col:od?[1.6,.4,1.4]:[1.6,1,.3],cj:.2,vs:.5,vy:1.2,size:.4,life:.35,g:-3,spread:.04})}
-    if(b.fuse<=0)detonate(b);
-  }
-  bombs=bombs.filter(b=>!b.dead);
-  updateBlasts(dt,true);
-  if(state!=='playing')return;
+  updateBombVisuals(dt);
+  updateBlasts(dt);
   updateEnemies(dt);
   updatePickups(dt);
-  const armed=exitRevealed&&enemiesAlive===0;
-  if(armed&&!exitArmed){exitArmed=true;toast('i-portal','EXIT ENERGIZED — GET TO THE PORTAL','cyan');sfx.portal();announce('EXIT OPEN','success',1.2)}
-  if(!armed)exitArmed=false;
 }
 function updateFX(dt){
   particles.update(dt);
@@ -3097,8 +2979,12 @@ function updateFX(dt){
 let last=performance.now();
 function frame(now){
   requestAnimationFrame(frame);
-  const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+  const raw=(now-last)/1000;
+  const dt=Math.min(.05,raw);last=now;t+=dt;
   perfTick(dt);
+  // the sim runs on real frame time (0.1 s cap + 6-step backlog) so slow devices
+  // don't play in slow motion; visuals keep the 0.05 s clamp
+  if(state==='playing'||state==='title'||state==='clear')stepSim(Math.min(.1,raw));
   if(state==='playing')updateGame(dt);
   else if(state==='title'){
     updateEnemies(dt);
@@ -3108,7 +2994,7 @@ function frame(now){
     if(realP){player.mesh.position.y=0;animRealPlayer(dt,false,0)}
     playerLight.position.set(gx(player.x),1.4,gz(player.y));
   }
-  else if(state==='clear'){updateClearAnim(dt);updateBlasts(dt,false);updatePickups(dt)}
+  else if(state==='clear'){updateClearAnim(dt);updateBlasts(dt);updatePickups(dt)}
   updateFX(dt);
   updateCamera(dt);
   uiScore+=(score-uiScore)*Math.min(1,dt*8);
@@ -3121,7 +3007,7 @@ function boot(){
     initThree();
     initAssets();
     applyQuality();
-    buildSector(0,true);
+    startAttract();
     bindInput();bindUI();buildCodex();
     applyMute();refreshBestLine();
     setState('title');showOv('ovTitle');
@@ -3142,8 +3028,7 @@ window.__tl={
   state:()=>({state,sector:sectorIndex,score,lives,best:best.score,diff:diff.label,endless,enemiesAlive,exitArmed:exitRevealed&&exitArmed}),
   start:()=>{startRun();return 'started';},
   next:()=>{continueNext();return 'next';},
-  gameOver:()=>{gameOver();return 'gameover';},
-  win:()=>{showWin();return 'win';},
+  gameOver:()=>{if(simState&&!Sim.done(simState)){simState.phase='over';simState.reason='over'}gameOver();return 'gameover';},
   toMenu:()=>{quitToTitle();return 'menu';},
   showScores:()=>{showScores();return 'scores';},
   saveScore:(init,sc)=>submitScore(init||getInits(),sc!=null?sc:score),
@@ -3155,22 +3040,56 @@ window.__tl={
   musicBus:()=>A.musicBus?A.musicBus.gain.value:null,
   radio:()=>{try{return typeof DSDARadio!=='undefined'&&(DSDARadio.manifest?'ready':'no-manifest');}catch(e){return 'absent';}},
   real:()=>({player:!!realP,enemy:!!REAL.enemy,troopers:enemies.filter(e=>e.parts&&e.parts.real).length,corpses:corpses.length}),
-  sector:i=>{sectorIndex=i;buildSector(i,false);return sectorIndex},
-  place:(x,y)=>{player.x=x;player.y=y;player.invuln=99;return 'ok'},
+  // (sector/place/kill/spot used to poke the board directly — gone: gameplay lives in
+  // sim.js and poking it would break replay. Drive inputs, or run headless.)
   bomb:()=>{placeBomb();return bombs.length},
+  // DEV ONLY (breaks replay, like the old place/kill hooks): clear the hostiles, uncover
+  // the hatch and stand the unit on it, to exercise the clear card -> NEXT -> next yard flow
+  rigClear:()=>{const s=simState;if(!s||s.phase!=='play')return 'no';for(const e of s.enemies)e.dead=true;s.enemies=[];s.enemiesAlive=0;
+    s.blocks[s.exitIdx]=0;s.exitRevealed=true;s.player.x=s.exitIdx%W;s.player.y=Math.floor(s.exitIdx/W);s.player.invuln=0;return 'rigged'},
   enemies:()=>enemies.map(e=>({type:e.type,x:+e.x.toFixed(2),y:+e.y.toFixed(2),turn:+(e.turnT||0).toFixed(2),real:!!(e.parts&&e.parts.real)})),
-  kill:i=>{const e=enemies.filter(e=>!e.dead)[i||0];if(e)killEnemy(e);return !!e},
   ready:()=>state==='playing'&&freezeT<=0,
-  spot:()=>{for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const id=idx(x,y);if(walls[id]||blocks[id])continue;
-    let n=0;for(const d of DIRS){const j=idx(x+d[0],y+d[1]);if(inB(x+d[0],y+d[1])&&blocks[j])n++}
-    if(n>=2&&Math.abs(x-3)+Math.abs(y-3)<6){player.x=x;player.y=y;player.invuln=99;return [x,y]}}return null},
+  // hold a direction like the keyboard does: hold(dx,dy) / hold(0,0) to release
+  hold:(dx,dy)=>{for(const k of['arrowleft','arrowright','arrowup','arrowdown'])keys.delete(k);
+    if(dx<0)keys.add('arrowleft');if(dx>0)keys.add('arrowright');if(dy<0)keys.add('arrowup');if(dy>0)keys.add('arrowdown');return 'ok'},
+  sim:()=>simState?{phase:simState.phase,score:simState.score,tick:simState.tick,sector:simState.sector,lives:simState.lives,seed:simState.seed,bombs:simState.bombs.length,enemies:simState.enemies.length}:null,
+  // Phase 0 gate: input log recorder — wraps PipeSim.step and records [tick, bits]
+  // change-events: exactly what step() consumed.
+  recordStart:()=>{
+    const L={events:[],bits:0,steps:0,t0:null,tEnd:null};
+    const orig=Sim.step;
+    Sim.step=(st,b)=>{const now=performance.now();if(L.t0===null)L.t0=now;L.tEnd=now;L.steps++;
+      if(b!==L.bits){L.events.push([st.tick,b]);L.bits=b}return orig(st,b)};
+    L.restore=()=>{Sim.step=orig};
+    window.__rec=L;return 'recording';
+  },
+  recordStop:()=>{
+    const L=window.__rec;if(L&&L.restore)L.restore();window.__rec=null;
+    const st=simState,wallSec=(L&&L.t0!==null)?((L.tEnd-L.t0)/1000+1/60):0;
+    return{seed:st?st.seed:lastSeed,events:L?L.events:[],score:st?st.score:0,ticks:st?st.tick:0,reason:st?st.reason:null,
+      sector:st?st.sector:0,diff:st?st.diffKey:null,wallSec:+wallSec.toFixed(3),rate:(L&&wallSec>0)?+(L.steps/wallSec).toFixed(4):null};
+  },
+  headless:(seed,events,diff)=>{
+    const st=window.PipeSim.init((seed>>>0)||1,{diff:diff||'standard'});
+    let bits=0,ei=0;
+    for(let tick=0;tick<432000&&!window.PipeSim.done(st);tick++){
+      while(ei<(events||[]).length&&events[ei][0]===tick){bits=events[ei][1];ei++}
+      window.PipeSim.step(st,bits);st.events.length=0;
+    }
+    return{score:st.score,ticks:st.tick,reason:st.reason,sector:st.sector};
+  },
   fx:()=>({blasts:blasts.size,bombs:bombs.filter(b=>!b.dead).length,t:+t.toFixed(2)})
 };
+// DSDA challenges: expose the Phase-0 recorder to arcade-challenge.js. The
+// [tick, bits] change-events are EXACTLY what PipeSim.step() consumed.
+window.__dsdaStartRunLog=()=>window.__tl.recordStart();
+window.__dsdaGetRunLog=()=>window.__tl.recordStop();
 </script>
 
   <!-- DSDA Radio network widget (shared cross-game dial) -->
   <div id="radioBox"></div>
   <script src="../arcade-social.js?v=21"></script>
+  <script src="../arcade-challenge.js?v=8"></script>
   <script src="../../radio/radio.js?v=11"></script>
   <script>
     // DSDA Radio is the music source for this cabinet; the game's own

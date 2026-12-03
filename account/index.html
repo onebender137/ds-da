@@ -240,8 +240,20 @@
   .ch-item .st.open { color:var(--gold-bright); border-color:rgba(201,162,39,0.4); }
   .ch-item .st.won { color:#4ade80; border-color:rgba(74,222,128,0.4); }
   .ch-item .st.lost { color:#f87171; border-color:rgba(248,113,113,0.4); }
+  .cstack { display:inline-flex; align-items:center; }
+  .cstack .cav + .cav { margin-left:-12px; }
+  .cstack .cav { box-shadow:0 0 0 2px #0b1018; }
+  .cav.more { font-size:10px; font-weight:800; color:var(--ink); border-color:rgba(255,255,255,.25); background:rgba(255,255,255,.08); }
+  html[data-theme="light"] .cstack .cav { box-shadow:0 0 0 2px #fff; }
+  html[data-theme="light"] .cav.more { color:#2a2418; border-color:rgba(0,0,0,.2); background:rgba(0,0,0,.05); }
+  .ch-item .st.join { color:#04140c; background:linear-gradient(180deg,#8dffc6,#6cffb2); border-color:transparent; font-weight:700; }
+  .ch-item.open-ch { border-style:dashed; border-color:rgba(53,230,255,.35); }
   html[data-theme="light"] .ch-item .st.won { color:#16a34a; border-color:rgba(22,163,74,0.4); }
   html[data-theme="light"] .ch-item .st.lost { color:#dc2626; border-color:rgba(220,38,38,0.4); }
+  html[data-theme="light"] .ch-item .st.join { color:#fff; background:linear-gradient(180deg,#22c55e,#16a34a); }
+  html[data-theme="light"] .ch-item.open-ch { border-color:rgba(8,145,178,.4); }
+  html[data-theme="light"] .cav.open { border-color:rgba(8,145,178,.55); color:#0e7490; }
+  .cav.open { border-color:rgba(53,230,255,.5); color:#35e6ff; }
   html[data-theme="light"] .ch-item .st.live, html[data-theme="light"] .ch-item .st.open { color:#7a5c14; border-color:rgba(154,123,26,0.45); }
   .ch-item .arrow { color:var(--muted); flex-shrink:0; }
   .ch-empty { font-size:10px; color:var(--muted); padding:6px 2px; }
@@ -684,6 +696,7 @@
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
 </script>
 <script src="/games/arcade-account.js?v=15"></script>
+<script src="/games/arcade-notify.js?v=4" defer></script>
 <!-- Cabinet names, emoji and badges come from the arcade's own list (data-only:
      no champ polling, toasts or game hooks on this page). -->
 <script>window.DSDA_SOCIAL_DATA_ONLY = true;</script>
@@ -1389,6 +1402,7 @@
 
         var wrap = $('c-chal-list');
         wrap.innerHTML = '';
+        if (isOwner) loadOpenChallenges(account, list, wrap);
         if (!list.length) {
           wrap.appendChild(chEl('div', 'ch-empty', isOwner ? 'No challenges yet — hit ＋ NEW to start one.' : 'No challenges yet.'));
           box.style.display = 'block';
@@ -1413,6 +1427,80 @@
         box.style.display = 'block';
       })
       .catch(function () { box.style.display = 'none'; });
+  }
+  // Everyone in a challenge, for rows where /mine only named one opponent. One public detail
+  // fetch per active challenge (cached per page load); 2-player challenges are left as they are.
+  var CROWD = {};
+  function enrichCrowd(row, c, account) {
+    var me = String(account.handle || '').toLowerCase();
+    if (!CROWD[c.id]) CROWD[c.id] = fetch((window.DSDA_API_BASE || '') + '/api/challenge/' + encodeURIComponent(c.id))
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    CROWD[c.id].then(function (d) {
+      if (!d || !d.players) return;
+      var others = d.players.filter(function (p) {
+        return (p.status === 'accepted' || p.status === 'invited') && String(p.handle || '').toLowerCase() !== me;
+      });
+      if (others.length < 2) return;
+      var duel = row.querySelector('.duel'), t = row.querySelector('.title b');
+      if (duel) {
+        Array.prototype.forEach.call(duel.querySelectorAll('.cav.them'), function (n) { n.remove(); });
+        var stack = chEl('span', 'cstack');
+        others.slice(0, 3).forEach(function (p) { stack.appendChild(chipAv(p.avatar, p.player_id || p.id || '', p.handle, 'them')); });
+        if (others.length > 3) stack.appendChild(chEl('span', 'cav more', '+' + (others.length - 3)));
+        duel.appendChild(stack);
+      }
+      if (t) t.textContent = others[0].handle + ' +' + (others.length - 1);
+      row.title = 'vs ' + others.map(function (p) { return p.handle; }).join(', ');
+    });
+  }
+  // OPEN · ANYONE CAN JOIN: live open-link challenges this player isn't in yet (owner's card only).
+  // GET /api/challenge/open (public). Until the Worker serves it, this quietly renders nothing.
+  function loadOpenChallenges(account, mine, wrap) {
+    var inIt = {}; (mine || []).forEach(function (c) { if (c && c.id) inIt[c.id] = 1; });
+    var me = String(account.handle || '').toLowerCase();
+    fetch((window.DSDA_API_BASE || '') + '/api/challenge/open', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var now = Date.now();
+        var open = ((j && j.challenges) || []).filter(function (c) {
+          return c && c.id && !inIt[c.id] && String(c.creator || '').toLowerCase() !== me &&
+                 (!c.closes_at || c.closes_at > now) && (c.status === 'open' || c.status === 'live');
+        }).slice(0, 6);
+        if (!open.length) return;
+        var frag = document.createDocumentFragment();
+        frag.appendChild(chSection('OPEN · ANYONE CAN JOIN', open.length));
+        open.forEach(function (c) { frag.appendChild(openItem(c)); });
+        wrap.insertBefore(frag, wrap.firstChild);
+        $('c-challenges').style.display = 'block';
+      })
+      .catch(function () {});
+  }
+  function openItem(c) {
+    var a = document.createElement('a');
+    a.className = 'ch-item open-ch';
+    a.href = '/challenge/?c=' + encodeURIComponent(c.id);
+    var duel = chEl('span', 'duel');
+    duel.appendChild(chipAv(c.creator_avatar, c.creator_id || '', c.creator || '?', 'them'));
+    duel.appendChild(chEl('span', 'x', 'VS'));
+    duel.appendChild(chipAv('', '', '', 'open'));
+    a.appendChild(duel);
+    var meta = chEl('span', 'meta');
+    var t = chEl('span', 'title');
+    t.appendChild(chEl('b', null, c.creator || 'someone'));
+    t.appendChild(chEl('span', 'vsw', c.bounty ? ' · 🏆 bounty' : ' · open to all'));
+    meta.appendChild(t);
+    var games = (c.games || []).map(gameEmoji).join(' ') + ' ' + (c.games || []).map(gameName).join(' & ');
+    var bits = [];
+    if (c.attempts) bits.push(c.attempts + (c.attempts > 1 ? ' tries' : ' try'));
+    if (c.players_n) bits.push(c.players_n + ' in');
+    var ms = (c.closes_at || 0) - Date.now();
+    if (ms > 0) bits.push(ms > 36e5 ? Math.round(ms / 36e5) + 'h left' : Math.max(1, Math.round(ms / 6e4)) + 'm left');
+    meta.appendChild(chEl('span', 'sub', games + (bits.length ? '  ·  ' + bits.join(' · ') : '')));
+    a.appendChild(meta);
+    a.appendChild(chEl('span', 'st join', 'JOIN'));
+    a.appendChild(chEl('span', 'arrow', '→'));
+    a.title = (c.creator || 'Someone') + '\'s open challenge — anyone with the link can join';
+    return a;
   }
   // Tiny DOM helper (safer than innerHTML for the dynamic bits).
   function chEl(tag, cls, text) {
@@ -1497,6 +1585,8 @@
     duel.appendChild(chEl('span', 'x', 'VS'));
     duel.appendChild(chipAv(oppAv, oppId, opp, 'them'));
     a.appendChild(duel);
+    // /mine names one opponent; 3+ player challenges (open links, brawls) get the full roster from the detail
+    if (isActive && !(c.players_n <= 2)) enrichCrowd(a, c, account);
     // short line next to the chip (the full sentence stays as the hover title)
     a.title = role;
     var meta = chEl('span', 'meta');

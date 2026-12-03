@@ -34,7 +34,9 @@
   var CABS = {
     tappycat:  { label: '🐱 TappyCat',      path: '/games/tappycat/' },
     dropblock: { label: '🧱 DropBlock',     path: '/games/dropblock/' },
-    popper:    { label: '🍄 Machine Elves', path: '/games/popper/machine-elves.html' }
+    popper:    { label: '🍄 Machine Elves', path: '/games/popper/machine-elves.html' },
+    pipebombs: { label: '💣 Pipebombs',     path: '/games/pipebombs/' },
+    slipstream:{ label: '🏎️ Slipstream',    path: '/games/slipstream/' }
   };
   function gameLabel(g) { return CABS[g] ? CABS[g].label : g; }
   function gamesLabel(gs) { return (gs || []).map(gameLabel).join('  ·  '); }

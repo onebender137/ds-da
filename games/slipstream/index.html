@@ -444,6 +444,8 @@ window.addEventListener('error', e => {
 });
 </script>
 
+<!-- race sim (pure, deterministic) — shared with replayd at the same git sha -->
+<script src="sim.js?v=1"></script>
 <script type="module">
 // three.js is vendored next to the game (self-contained, offline-capable, instant boot)
 const THREE = await import('./three.module.js').catch(() => import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'));
@@ -2014,49 +2016,36 @@ function blockedLanes(p, lane) {
   for (const d of dirt) if (d.lane !== lane && p > d.pStart - 14 && p < d.pEnd + 14) s.add(d.lane);
   return s.size;
 }
-function genTrack() {
-  dirt = []; walls = []; peds = [];
-  if (isEndless()) { genUpTo = 150; streamHazards(0); return; }   // endless: hazards stream in chunks ahead of the car
-  const C = MC();
-  const used = new Set(); // "lane:pBucket" to keep spacing
-  const near = p => Math.floor(p / 40);
-  // dirt patches (single lane)
-  for (let i = 0; i < C.dirt; i++) {
-    let lane, p, tries = 0;
-    do { lane = randi(0, 3); p = rand(160, TRACK_LEN - 80); tries++; }
-    while (tries < 40 && (near(p) === 0 || used.has('d' + lane + ':' + near(p)) || dirt.filter(d => d.lane !== lane && p < d.pEnd + 20 && p + 46 > d.pStart - 20).length >= 2));
-    const len = rand(24, 46);
-    dirt.push({ lane, pStart: p, pEnd: p + len, mesh: null });
-    used.add('d' + lane + ':' + near(p));
-    used.add('w' + lane + ':' + near(p));
-  }
-  // walls (single lane, barrier)
-  for (let i = 0; i < C.walls; i++) {
-    let lane, p, tries = 0;
-    do { lane = randi(0, 3); p = rand(150, TRACK_LEN - 60); tries++; }
-    while (tries < 60 && (near(p) === 0 || used.has('w' + lane + ':' + near(p)) || blockedLanes(p, lane) >= 2));
-    walls.push({ lane, p, mesh: null, cd: 0, kt: -1, kx: 0 });
-    used.add('w' + lane + ':' + near(p));
-    used.add('d' + lane + ':' + near(p));
-  }
-  // pedestrians (seldom, crossing)
-  for (let i = 0; i < C.peds; i++) {
-    const p = 300 + i * ((TRACK_LEN - 500) / C.peds) + rand(0, 120);
-    const dir = Math.random() < 0.5 ? 1 : -1;
-    // every mode: the crew waits at the shoulder and steps out as you approach (normalPedsWait = false restores the old Normal behaviour)
-    peds.push({ p, x: dir > 0 ? -(ROAD_HALF + 1) : (ROAD_HALF + 1), dir, speed: rand(1.4, 2.2), alive: true, mesh: null, t: 0, kt: -1, kx: 0, wait: mode !== 'normal' || normalPedsWait });
-  }
-  // speed pads: spread along the track, kept clear of dirt and barriers
-  for (let i = 0; i < C.boosts; i++) {
-    let lane, p, tries = 0, bad;
-    do {
-      lane = randi(0, 3); p = 220 + i * ((TRACK_LEN - 420) / C.boosts) + rand(0, 140); tries++;
-      bad = dirt.some(d => d.lane === lane && p > d.pStart - 6 && p < d.pEnd + 6) || walls.some(w => w.lane === lane && Math.abs(w.p - p) < 10);
-    } while (bad && tries < 30);
-    const b = buildBoost(); scene.add(b.group);
-    boosts.push({ lane, p, mesh: b.group, gem: b.gem, glow: b.glow, taken: false });
-  }
+// ---- hazards now come from sim.js (SlipSim). The renderer keeps one record per sim
+// hazard (matched by sid) carrying its mesh; dynamic fields are copied every frame.
+function syncHazards() {
+  const S = simState;
+  if (!S) return;
+  const mirror = (list, simList, make, drop) => {
+    const want = new Set(simList.map(h => h.id));
+    const keep = list.filter(h => { if (want.has(h.sid)) return true; drop(h); return false; });
+    const have = new Set(keep.map(h => h.sid));
+    for (const h of simList) if (!have.has(h.id)) keep.push(make(h));
+    return keep;
+  };
+  dirt = mirror(dirt, S.dirt, h => ({ sid: h.id, lane: h.lane, pStart: h.pStart, pEnd: h.pEnd, mesh: null }),
+    d => { if (d.mesh) { scene.remove(d.mesh); d.mesh.geometry.dispose(); } });
+  walls = mirror(walls, S.walls, h => ({ sid: h.id, lane: h.lane, p: h.p, mesh: null, cd: 0, kt: -1, kx: 0 }),
+    w => { if (w.mesh) scene.remove(w.mesh); });
+  peds = mirror(peds, S.peds, h => ({ sid: h.id, p: h.p, x: h.x, dir: h.dir, speed: h.speed, alive: true, mesh: null, t: 0, kt: -1, kx: 0, wait: true }),
+    pd => { if (pd.mesh) { scene.remove(pd.mesh); if (pd.real) releasePed(pd.real); else pd.mesh.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } });
+  boosts = mirror(boosts, S.boosts, h => { const bm = buildBoost(); scene.add(bm.group); return { sid: h.id, lane: h.lane, p: h.p, mesh: bm.group, gem: bm.gem, glow: bm.glow, taken: false }; },
+    bo => { if (bo.mesh) scene.remove(bo.mesh); });
   buildHazardMeshes();
+  copyHazards();
+}
+function copyHazards() {
+  const S = simState;
+  const byId = list => { const m = new Map(); for (const h of list) m.set(h.id, h); return m; };
+  const W = byId(S.walls), P = byId(S.peds), B = byId(S.boosts);
+  for (const w of walls) { const h = W.get(w.sid); if (h) { w.p = h.p; w.cd = h.cd; w.kt = h.kt; w.kx = h.kx; } }
+  for (const pd of peds) { const h = P.get(pd.sid); if (h) { pd.p = h.p; pd.x = h.x; pd.alive = h.alive; pd.t = h.t; pd.kt = h.kt; pd.kx = h.kx; pd.wait = h.wait; pd.evT = h.evT; } }
+  for (const bo of boosts) { const h = B.get(bo.sid); if (h) bo.taken = h.taken; }
 }
 // give every hazard that doesn't have one yet its mesh (fixed tracks: all at once; endless: each new chunk)
 const PED_COLS = [0x3a6ea5, 0xa5443a, 0x4a8a5a, 0x8a6aa0, 0xc0a040];
@@ -2086,55 +2075,6 @@ function buildHazardMeshes() {
     scene.add(b.group); pd.mesh = b.group; pd.rig = b;
   }
 }
-// ---- endless: generate hazards chunk by chunk ahead of the car, drop them once they're behind ----
-// Same placement rules as the fixed track (spacing buckets, never more than two lanes pinched), density scaled by stage.
-const CHUNK = 100, GEN_AHEAD = 280;
-function stochN(x) { const n = Math.floor(x); return n + (Math.random() < x - n ? 1 : 0); }
-function genChunk(p0, p1) {
-  const k = endlessDensity(stage), L = p1 - p0, near = p => Math.floor(p / 40);
-  const taken = (lane, p) => walls.some(w => w.lane === lane && near(w.p) === near(p)) || dirt.some(d => d.lane === lane && near(d.pStart) === near(p));
-  // normal-mode densities per unit: dirt 16 / 22 walls / 6 peds / 7 boosts over ~2240 units
-  for (let i = stochN(16 / 2240 * L * k); i > 0; i--) {
-    let lane, p, tries = 0;
-    do { lane = randi(0, 3); p = rand(p0, p1); tries++; }
-    while (tries < 40 && (taken(lane, p) || dirt.filter(d => d.lane !== lane && p < d.pEnd + 20 && p + 46 > d.pStart - 20).length >= 2));
-    if (tries >= 40) continue;
-    dirt.push({ lane, pStart: p, pEnd: p + rand(24, 46), mesh: null });
-  }
-  for (let i = stochN(22 / 2240 * L * k); i > 0; i--) {
-    let lane, p, tries = 0;
-    do { lane = randi(0, 3); p = rand(p0, p1); tries++; }
-    while (tries < 60 && (taken(lane, p) || blockedLanes(p, lane) >= 2));
-    if (tries >= 60) continue;
-    walls.push({ lane, p, mesh: null, cd: 0, kt: -1, kx: 0 });
-  }
-  for (let i = stochN(6 / 2240 * L * Math.min(1.3, k)); i > 0; i--) {
-    const dir = Math.random() < 0.5 ? 1 : -1;
-    peds.push({ p: rand(p0, p1), x: dir > 0 ? -(ROAD_HALF + 1) : (ROAD_HALF + 1), dir, speed: rand(1.4, 2.2), alive: true, mesh: null, t: 0, kt: -1, kx: 0, wait: true });
-  }
-  for (let i = stochN(8 / 2240 * L); i > 0; i--) {     // boost pads stay steady as it gets harder: they're your lifeline
-    let lane, p, tries = 0, bad;
-    do {
-      lane = randi(0, 3); p = rand(p0, p1); tries++;
-      bad = dirt.some(d => d.lane === lane && p > d.pStart - 6 && p < d.pEnd + 6) || walls.some(w => w.lane === lane && Math.abs(w.p - p) < 10);
-    } while (bad && tries < 30);
-    const b = buildBoost(); scene.add(b.group);
-    boosts.push({ lane, p, mesh: b.group, gem: b.gem, glow: b.glow, taken: false });
-  }
-}
-function streamHazards(dist) {
-  let made = false;
-  while (genUpTo < dist + GEN_AHEAD) { genChunk(genUpTo, genUpTo + CHUNK); genUpTo += CHUNK; made = true; }
-  if (made) buildHazardMeshes();
-  // cull what's well behind the car (knocked barricades / flying peds have had their moment by then)
-  const behind = dist - 40;
-  if (dirt.some(d => d.pEnd < behind) || walls.some(w => w.p < behind) || peds.some(p => p.p < behind) || boosts.some(b => b.p < behind)) {
-    dirt = dirt.filter(d => { if (d.pEnd >= behind) return true; if (d.mesh) { scene.remove(d.mesh); d.mesh.geometry.dispose(); } return false; });
-    walls = walls.filter(w => { if (w.p >= behind) return true; if (w.mesh) scene.remove(w.mesh); return false; });
-    peds = peds.filter(p => { if (p.p >= behind) return true; if (p.mesh) { scene.remove(p.mesh); if (p.real) releasePed(p.real); else p.mesh.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } return false; });
-    boosts = boosts.filter(b => { if (b.p >= behind) return true; if (b.mesh) scene.remove(b.mesh); return false; });
-  }
-}
 const trafficPool = [];      // cars are built once and re-dealt every race
 function poolCar(i) {
   const car = trafficPool[i] || (trafficPool[i] = buildCar(pick(TRAFFIC_COLS), { type: TRAFFIC_TYPES[i % TRAFFIC_TYPES.length] }));
@@ -2143,26 +2083,15 @@ function poolCar(i) {
   scene.add(car.group);
   return car;
 }
+// one renderer record per sim car (same index): the mesh + cosmetic wobble/brake lights
+function trafficVis(i) {
+  const c = simState.traffic[i], car = poolCar(i);
+  car.group.position.set(LANE_X[c.lane], 0, 0);
+  return { lane: c.lane, p: c.p, speed: c.speed, mesh: car.group, car, wheels: car.wheels, cd: c.cd, brake: 0, wob: 0, prevGap: c.prevGap };
+}
 function buildTraffic() {
   traffic = [];
-  const C = MC();
-  for (let i = 0; i < C.traffic; i++) {
-    const lane = i % LANES;
-    const p = 40 + i * rand(18, 34) + rand(0, 12);
-    const car = poolCar(i);
-    car.group.position.set(LANE_X[lane], 0, 0);
-    traffic.push({ lane, p, speed: rand(C.tSpeed[0], C.tSpeed[1]), mesh: car.group, car, wheels: car.wheels, cd: 0, brake: 0, wob: 0, prevGap: 1 });
-  }
-}
-// endless: one more car joins, well up the road in the lane with the most room
-function addTrafficCar() {
-  if (traffic.length >= TRAFFIC_MAX) return;
-  const C = MC(), car = poolCar(traffic.length);
-  const p = playerDist + rand(110, 140);
-  let bestL = 0, bestS = -1;
-  for (let l = 0; l < LANES; l++) { let nr = 1e9; for (const o of traffic) if (o.lane === l) nr = Math.min(nr, Math.abs(o.p - p)); if (nr > bestS) { bestS = nr; bestL = l; } }
-  car.group.position.set(LANE_X[bestL], 0, 0);
-  traffic.push({ lane: bestL, p, speed: rand(C.tSpeed[0], C.tSpeed[1]), mesh: car.group, car, wheels: car.wheels, cd: 0.4, brake: 0, wob: 0, prevGap: 1 });
+  for (let i = 0; i < simState.traffic.length; i++) traffic.push(trafficVis(i));
 }
 
 // ---------------- particles: soft smoke / dust puffs (one Points draw) + spark streaks (one LineSegments draw) ----------------
@@ -2242,61 +2171,36 @@ function crashFx(yawKick, pan) {
   spawnTyreSmoke(carX, 8, 0.4);
   drive.cut = 0.25;
 }
-let cleanRun = true; // badge: Clean Run (no cars, walls or pedestrians hit)
-function hitRear(c) {
-  cleanRun = false;
-  boostTimer = 0;
-  speed = 9;
-  recoverTimer = 1.0;
-  collisionCooldown = 0.7;
-  const gap = c.p - playerDist, cx = LANE_X[c.lane];
-  if (gap < 1.2) {
-    // you turned in on a car that was alongside: bounce back out of its lane rather than merging through it
-    const side = carX >= cx ? 1 : -1;
-    carX = clamp(cx + side * (CAR_LANE_TOL + 0.06), CAR_MIN_X, CAR_MAX_X);
-    carVX = side * 3.5; steerTargetX = steerTargetX === null ? null : carX;
-    spawnSparks(carX - side * 0.6, 0.5, -gap * 0.5, 16);
-    crashFx(-side * 1.6);
-    c.wob = -side * 0.5;
+let finishAttempt = 0;
+let cleanRun = true; // badge: Clean Run (no cars, walls or pedestrians hit) — mirrored from the sim
+function fxHitRear(e) {
+  const c = traffic[e.i]; if (!c) return;
+  if (e.side) {
+    spawnSparks(carX - e.side * 0.6, 0.5, -e.gap * 0.5, 16);
+    crashFx(-e.side * 1.6);
+    c.wob = -e.side * 0.5;
   } else {
-    c.p = Math.max(c.p + 0.6, playerDist + COL_DIST + 0.5);   // shunted up the road
     spawnSparks(carX, 0.5, -1.5, 16);
     crashFx((Math.random() < 0.5 ? -1 : 1) * 1.1);
     c.wob = (Math.random() - 0.5) * 0.8;
   }
-  c.speed = Math.max(c.speed, 24);
   c.brake = 0.9;
   shake = Math.min(1, shake + 0.6);
   sfx.crash();
   setTimeout(() => sfx.carHitVoice(), 90);
-  if (Math.random() < 0.6) sfx.horn(clamp((cx - carX) * 0.4, -0.8, 0.8));
+  if (Math.random() < 0.6) sfx.horn(clamp((e.cx - carX) * 0.4, -0.8, 0.8));
   buzz(40);
 }
-function hitWall(w) {
-  if (w.cd > 0) return;
-  cleanRun = false;
-  w.cd = 0.8;
-  boostTimer = 0;
-  speed = 10;
-  recoverTimer = 1.0;
+function fxHitWall(e) {
   shake = Math.min(1, shake + 0.7);
-  w.kt = 0; w.kx = (carX - LANE_X[w.lane]) < 0 ? 1 : -1; w.kv = 20;     // punt the barricade down the road
-  spawnSparks(LANE_X[w.lane], 0.7, -1.4, 10);
-  crashFx(w.kx * -0.9);
+  spawnSparks(LANE_X[e.lane], 0.7, -1.4, 10);
+  crashFx(e.kx * -0.9);
   sfx.barrier();
   buzz(50);
 }
-function hitPed(p) {
-  if (pedCooldown > 0) return;
-  cleanRun = false;
-  pedCooldown = 0.9;
-  p.alive = false;
-  p.kt = 0; p.kx = p.x >= carX ? 1 : -1;                               // they dive for the shoulder
-  boostTimer = 0;
-  speed = 12;
-  recoverTimer = 0.8;
+function fxHitPed(e) {
   shake = Math.min(1, shake + 0.4);
-  crashFx(-p.kx * 0.6);
+  crashFx(-e.kx * 0.6);
   sfx.ped();
   setTimeout(() => sfx.carHitVoice(), 60);
   buzz(30);
@@ -2380,12 +2284,16 @@ const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} };
 let tId = null, tLastX = 0;
 const TOUCH_SENS = 0.0135;   // world units per screen px
+// The steer target itself lives in the sim (it starts at the car on touch-down and
+// snaps to it on a side-swipe). The renderer only reports "finger down" + how far it
+// dragged, in world units, carried to the next tick when it doesn't fit one step.
+let touchHeld = false, pendDrag = 0;
 function touchStart(e) {
   if (inputFrozen || tId !== null || !e.isPrimary) return;
   if (phase !== 'play') return;
   tId = e.pointerId;
   tLastX = e.clientX;
-  steerTargetX = carX;
+  touchHeld = true; pendDrag = 0;
   sfx.ensure();
   buzz(5);
 }
@@ -2393,9 +2301,9 @@ function touchMove(e) {
   if (inputFrozen || e.pointerId !== tId) return;
   const dx = e.clientX - tLastX;
   tLastX = e.clientX;
-  steerTargetX = clamp((steerTargetX === null ? carX : steerTargetX) + dx * TOUCH_SENS, CAR_MIN_X, CAR_MAX_X);
+  pendDrag += dx * TOUCH_SENS;
 }
-function touchEnd(e) { if (e.pointerId === tId) { tId = null; steerTargetX = null; } }
+function touchEnd(e) { if (e.pointerId === tId) { tId = null; touchHeld = false; pendDrag = 0; } }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------------- game flow ----------------
@@ -2406,7 +2314,23 @@ function startGameFromMenu() {
   document.body.classList.remove('menu-mode');
   startRace();
 }
-function startRace() {
+async function startRace() {
+  // Seed source: challenge runs await the provider (burns an attempt on the Worker,
+  // returns the per-attempt seed — same road, traffic and crew for every player).
+  // Normal play seeds from crypto per race, as random as before.
+  let seed, blocked = false;
+  if (typeof window.__dsdaGetChallengeSeed === 'function') {
+    const cs = await window.__dsdaGetChallengeSeed('slipstream');
+    if (cs && cs.blocked) blocked = true;
+    else if (cs != null) seed = cs >>> 0;
+    else seed = cryptoSeed();
+  } else seed = cryptoSeed();
+  if (blocked) { backToMenu(); return; }
+  if (window.__dsdaChallengeActive && mode !== 'normal') setMode('normal');   // challenges race NORMAL
+  lastSeed = seed;
+  simState = SlipSim.init(seed, { mode });
+  simAcc = 0; touchHeld = false; pendDrag = 0;
+  simState.events.length = 0;
   cleanRun = true;
   // reset world
   playerDist = 0; speed = 0; carX = 0; prevCarX = 0; roll = 0; rollTarget = 0;
@@ -2416,9 +2340,9 @@ function startRace() {
   carVX = 0; prevVX = 0; latAcc = 0; steerTargetX = null; steerVis = 0; yawVis = 0; yawVel = 0; rollV = 0; pitch = 0; pitchV = 0; heave = 0; heaveV = 0;
   prevSpeed = 0; longAcc = 0; camX = 0; camKick = 0; lastTile = 0; flame = 0;
   drive.gear = 1; drive.rpm = 900; drive.load = 0; drive.spool = 0; drive.shiftT = 0; drive.cut = 0; drive.blip = 0; drive.prevWant = 0;
-  // rebuild track + traffic
+  // rebuild track + traffic from the sim
   clearWorld();
-  genTrack();
+  syncHazards();
   buildTraffic();
   buildFinishGate();
   // reset player car
@@ -2452,13 +2376,8 @@ function clearWorld() {
   dirt = []; walls = []; peds = []; traffic = []; boosts = [];
 }
 // what this run is worth on its board: timed modes store POINTS_MAX - ms, endless stores metres
-const runPoints = () => MC().timed ? toPoints(finishTime) : finishDist;
-function passCheckpoint() {
-  const bonus = cpBonus(stage);
-  clockLeft += bonus;
-  stage++;
-  nextCp += CP_LEN;
-  while (traffic.length < endlessTraffic(stage)) addTrafficCar();
+const runPoints = () => simState ? SlipSim.score(simState) : (MC().timed ? Math.round(toPoints(finishTime)) : finishDist);
+function passCheckpoint(bonus) {
   showBanner('CHECKPOINT', '+' + bonus.toFixed(1) + 's · STAGE ' + stage);
   sfx.go(); buzz(25);
   lastTick = 0;
@@ -2467,12 +2386,12 @@ function passCheckpoint() {
 function finish() {
   if (phase !== 'play') return;
   phase = 'finish';
-  finishTime = elapsed * 1000;
+  finishTime = simState ? simState.finishTime : elapsed * 1000;   // the sim's tick count, not wall time
+  if (simState && isEndless()) finishDist = simState.finishDist;
   speed = Math.max(speed, 8);
   sfx.finish();
   sfx.stopEngine(2.2);       // lift off and coast through the gate
   if (isEndless()) {
-    finishDist = runMetres();
     showBanner('TIME UP!', fmtDist(finishDist) + ' · stage ' + stage);
     if (bests.endless === null || finishDist > bests.endless) bests.endless = finishDist;
   } else {
@@ -2480,6 +2399,8 @@ function finish() {
     if (cleanRun && mode === 'normal') try{window.DSDA&&window.DSDA.badge&&window.DSDA.badge('slip-clean')}catch(e){};
     if (bests[mode] === null || finishTime < bests[mode]) bests[mode] = finishTime;
   }
+  // the challenge attempt this run burned (arcade-challenge.js clears it once run/finish lands)
+  try { const cr = window.DSDA && window.DSDA.challengeRun; finishAttempt = (cr && cr.current && cr.current.attempt_no) || 0; } catch (e) { finishAttempt = 0; }
   track('race_finish', { mode, time_ms: Math.round(finishTime), dist_m: runMetres() });
   track('game_over', { mode, time_ms: Math.round(finishTime), final_score: runPoints(), no_share: true }); // arcade passport + analytics; Slipstream has its own share
   updateHud();
@@ -2502,11 +2423,36 @@ function showFinish() {
   elShareMsg.textContent = '';
   renderTopList(elTopList, top.slice(0, 10));
   elOverlay.classList.remove('hidden');
+  const lbl = document.querySelector('label[for="initials"]');
+  // challenge run: the time already went to run/finish (arcade-challenge.js hooks
+  // game_over) — no board save; the attempt + a way back to the challenge instead
+  const cr = window.__dsdaChallengeActive && window.DSDA && window.DSDA.challengeRun;
+  let btCh = $('dsda-back-ch');
+  if (cr) {
+    const maxAtt = (cr.data && cr.data.attempts) || 1;
+    // attempts_used lives on standings[] (players[] doesn't carry it); players[] kept as a fallback
+    const me = (cr.data && cr.data.standings && cr.data.standings.find(q => q.handle === memberHandle())) || (cr.data && cr.data.players && cr.data.players.find(q => q.handle === memberHandle()));
+    const used = (me && me.attempts_used && me.attempts_used.slipstream) || 0;
+    const attNo = finishAttempt || used || 1;
+    elNewHigh.classList.remove('hidden');
+    elNewHigh.textContent = '🎯 CHALLENGE RUN IN · ATTEMPT ' + attNo + ' OF ' + maxAtt;
+    elInitials.style.display = elSave.style.display = 'none';
+    if (lbl) lbl.style.display = 'none';
+    elPlayAgain.style.display = attNo >= maxAtt ? 'none' : '';
+    if (!btCh) {
+      btCh = document.createElement('a'); btCh.id = 'dsda-back-ch'; btCh.textContent = '← BACK TO CHALLENGE';
+      btCh.style.cssText = 'display:block;text-align:center;margin:10px 0 4px;padding:10px;border-radius:10px;text-decoration:none;font-weight:700;letter-spacing:.06em;color:#6cffb2;border:1px solid rgba(108,255,178,.5);background:rgba(108,255,178,.08);';
+      elPlayAgain.parentNode.insertBefore(btCh, elPlayAgain);
+    }
+    btCh.href = '/challenge/?c=' + cr.id; btCh.style.display = '';
+    return;
+  }
+  if (btCh) btCh.style.display = 'none';
+  elPlayAgain.style.display = '';
   // Logged-in members: no initials prompt — auto-save through the normal board
   // post; arcade-account.js attaches the session so the Worker files it under
   // the account handle.
   const member = memberHandle();
-  const lbl = document.querySelector('label[for="initials"]');
   elInitials.style.display = elSave.style.display = member ? 'none' : '';
   if (lbl) lbl.style.display = member ? 'none' : '';
   if (member) { if (runPoints() > 0) { elSave.disabled = false; saveScore(); } }
@@ -2551,7 +2497,10 @@ function backToMenu() {
 
 // ---------------- menu & high scores ----------------
 function setMenuSel(i) {
-  menuSel = (i + menuButtons.length) % menuButtons.length;
+  const n = menuButtons.length, dir = i < menuSel ? -1 : 1;
+  let k = (i + n) % n;
+  for (let t = 0; t < n && menuButtons[k] && menuButtons[k].disabled; t++) k = (k + dir + n) % n;   // skip modes locked by a challenge
+  menuSel = k;
   menuButtons.forEach((b, k) => b.classList.toggle('sel', k === menuSel));
   const m = menuButtons[menuSel] && menuButtons[menuSel].dataset.mode;
   if (m) menuMood = MODES[m].mood === 'cycle' ? 'day' : MODES[m].mood;   // the sky behind the menu previews the mode
@@ -2783,6 +2732,7 @@ function renderTopList(el, top, m) {
   });
 }
 function submitGlobal(name, points) {
+  if (window.__dsdaChallengeActive) return Promise.resolve('challenge');   // challenge runs never post to the public board
   // Worker only: arcade-account.js attaches the session token when logged in (and
   // retries once as casual on a 401). Honest result for the save line: 'ok',
   // 'http-<status>' (http-429 = rate limited), or 'board-offline'.
@@ -3067,128 +3017,14 @@ function update(dt) {
   }
 
   if (phase === 'play') {
-    elapsed += dt;
-    // steering: keys aim for a lateral speed with only a hair of lag (~35 ms) so dodging is as sharp as it ever was —
-    // the sense of weight comes from the body (yaw / roll springs) and the camera, not from slowing your inputs down
-    let steer = 0;
-    if (keys.left) steer -= 1;
-    if (keys.right) steer += 1;
-    if (steerTargetX !== null && steer === 0) carVX = clamp((steerTargetX - carX) * 20, -13, 13);
-    else { if (steer !== 0) steerTargetX = null; carVX += (steer * STEER_SPEED - carVX) * (1 - Math.exp(-dt * (steer !== 0 ? 30 : 24))); }
-    const nx = carX + carVX * dt;
-    carX = clamp(nx, CAR_MIN_X, CAR_MAX_X);
-    if (carX !== nx) carVX = 0;
-    prevCarX = carX;
-
-    // slipstream + rear collision: take the strongest wake we're sitting in
-    let wake = 0;
-    for (const c of traffic) {
-      const gap = c.p - playerDist;   // >0 ahead (centre to centre)
-      const dxl = Math.abs(LANE_X[c.lane] - carX);
-      const w = wakeAt(gap, dxl);
-      if (w > wake) wake = w;
-      if (dxl < CAR_LANE_TOL && gap < COL_DIST && gap > -2.3 && collisionCooldown <= 0) hitRear(c);
-      if (c.cd > 0) c.cd -= dt;
-    }
-    // inside the wake the tow tracks promptly (so the bumper cushion actually bites); once you
-    // break clear of it the tow bleeds away slowly, which is the slingshot out of the pocket
-    draftPull += (wake - draftPull) * (1 - Math.exp(-dt / (wake > 0.05 ? DRAFT_IN : DRAFT_OUT)));
-    drafting = draftPull > 0.12;
-    // target speed: the tow is proportional, so the surge swells instead of snapping on
-    let target = BASE_SPEED + (DRAFT_SPEED - BASE_SPEED) * draftPull;
-    if (recoverTimer > 0) target = Math.min(target, BASE_SPEED * 0.72);
-    if (boostTimer > 0) target = BOOST_SPEED;
-    speed += (target - speed) * (1 - Math.exp(-(boostTimer > 0 ? 5.0 : 3.0) * dt));
-    // move forward
-    playerDist += speed * dt;
-
-    // dirt
-    onDirt = false;
-    for (const d of dirt) {
-      if (Math.abs(LANE_X[d.lane] - carX) < DIRT_TOL && playerDist >= d.pStart && playerDist <= d.pEnd) { onDirt = true; break; }
-    }
-    if (onDirt) { speed = Math.min(speed, DIRT_SPEED + 4); spawnDust(carX, playerDist); if (Math.random() < 0.45) sfx.gravel(); }
-    // walls
-    for (let i = 0; i < walls.length; i++) {
-      const w = walls[i];
-      if (w.cd > 0) w.cd -= dt;
-      if (w.kt >= 0) { w.kt += dt; w.kv *= 1 - 2.2 * dt; w.p += w.kv * dt; continue; }
-      if (Math.abs(LANE_X[w.lane] - carX) < WALL_TOL && Math.abs(playerDist - w.p) < WALL_DEPTH) hitWall(w);
-    }
-    // pedestrians
-    if (pedCooldown > 0) pedCooldown -= dt;
-    for (const p of peds) {
-      if (p.kt >= 0) { p.kt += dt; p.x += p.kx * 5 * dt; p.p += Math.max(0, 9 - p.kt * 8) * dt; }
-      if (!p.alive) continue;
-      if (p.wait) { if (p.p - playerDist < Math.max(45, speed * (p.real ? 5.0 / p.speed : 3.1))) p.wait = false; else continue; }   // step out so they're mid-road as you arrive
-      if (p.real && p.evT >= 0) {                     // mid-dodge: he's not walking anywhere
-        p.evT += dt; if (p.evT > 2.5) p.evT = -2;
-        if (Math.abs(carX - p.x) < PED_TOL_X && Math.abs(playerDist - p.p) < PED_TOL_Z) hitPed(p);
-        continue;
-      }
-      // near miss: you're about to blow past within a car-width -> he corkscrews out of the way
-      if (p.real && p.evT === -1) {
-        const ahead = p.p - playerDist, dx = Math.abs(carX - p.x);
-        if (ahead > 0 && ahead < Math.max(2.5, speed * 0.32) && dx >= PED_TOL_X && dx < 2.6) { p.evT = 0; sfx.whoosh(clamp((p.x - carX) * 0.4, -1, 1), 0.5, speed); }
-      }
-      p.x += p.dir * p.speed * dt;
-      p.t += dt;
-      if (p.x < -(ROAD_HALF + 1.2) || p.x > ROAD_HALF + 1.2) { p.alive = false; continue; }
-      if (Math.abs(carX - p.x) < PED_TOL_X && Math.abs(playerDist - p.p) < PED_TOL_Z) hitPed(p);
-    }
-    // speed pads
-    for (const b of boosts) {
-      if (b.taken) continue;
-      if (Math.abs(LANE_X[b.lane] - carX) < 1.0 && Math.abs(playerDist - b.p) < 1.6) {
-        b.taken = true; boostTimer = BOOST_TIME;
-        shake = Math.min(1, shake + 0.15); spawnSparks(carX, 0.3, 1.2, 12); flame = 1;
-        sfx.boost(); buzz(20); showBanner('BOOST!'); bannerTimer = 0.7;
-      }
-    }
-    // traffic movement + recycle
-    for (const c of traffic) {
-      // no rolling roadblocks: a car closing on two others that are already side by side holds station behind them
-      let ahead = 0, slow = c.speed;
-      for (const o of traffic) if (o !== c) { const d = o.p - c.p; if (d > 0 && d < 15) { ahead++; slow = Math.min(slow, o.speed); } }
-      c.p += (ahead >= 2 ? Math.min(c.speed, slow) : c.speed) * dt;
-      const gap = c.p - playerDist;
-      if (c.prevGap > 0 && gap <= 0) {         // just went past it: air + its engine note falling away
-        const dx = LANE_X[c.lane] - carX;
-        if (Math.abs(dx) < 4.5) sfx.whoosh(clamp(dx * 0.45, -1, 1), 0.9 / (1 + Math.abs(dx) * 0.35), speed - c.speed);
-      }
-      c.prevGap = gap;
-      if (-gap > 14) {
-        // re-deal it up the road, in whichever lane leaves the most room: never a rolling roadblock across all four
-        c.p = playerDist + rand(45, 110);
-        let bestL = 0, bestS = -1;
-        for (let l = 0; l < LANES; l++) {
-          let near = 1e9, row = 0;
-          for (const o of traffic) if (o !== c) { const d = Math.abs(o.p - c.p); if (o.lane === l) near = Math.min(near, d); if (d < 16) row++; }
-          const sc = Math.min(near, 60) + Math.random() * 25 - (row >= 2 && near > 16 ? 0 : 0);
-          if (sc > bestS) { bestS = sc; bestL = l; }
-        }
-        c.lane = bestL;
-        let crowd = 0; for (const o of traffic) if (o !== c && Math.abs(o.p - c.p) < 14) crowd++;
-        if (crowd >= 2) c.p += 22;        // at most two abreast: there's always a gap to thread
-        c.speed = rand(MC().tSpeed[0], MC().tSpeed[1]);
-        c.cd = 0.4; c.prevGap = 1; c.wob = 0;
-        c.car.paint.color.setHex(pick(TRAFFIC_COLS));
-      }
-    }
-    if (recoverTimer > 0) recoverTimer -= dt;
-    if (boostTimer > 0) boostTimer -= dt;
-    if (collisionCooldown > 0) collisionCooldown -= dt;
-
-    // finish (timed modes) / clock, checkpoints and streaming (endless)
-    if (isEndless()) {
-      streamHazards(playerDist);
-      clockLeft -= dt;
-      if (playerDist >= nextCp) passCheckpoint();
+    // the race itself is sim.js: fixed 60 Hz steps on real frame time, then mirror + effects
+    stepSim(simFrameDt != null ? simFrameDt : dt);
+    const target = simState ? simState.target : BASE_SPEED;
+    if (onDirt) { spawnDust(carX, playerDist); if (Math.random() < 0.45) sfx.gravel(); }
+    if (isEndless() && phase === 'play') {
       const sec = Math.ceil(clockLeft);
       if (clockLeft > 0 && clockLeft < 5.5 && sec !== lastTick) { lastTick = sec; sfx.count(); }
-      if (clockLeft <= 0) { clockLeft = 0; finish(); }
-    } else if (playerDist >= TRACK_LEN) finish();
-
+    }
     scrollFeatures(playerDist);
     updateHazardPositions(playerDist);
     updateOncoming(dt, playerDist, speed);
@@ -3212,6 +3048,68 @@ function update(dt) {
     updateCameraPlay(dt);
   }
   updateHud();
+  simFrameDt = null;
+}
+// ---------------- the sim bridge ----------------
+let simState = null, simAcc = 0, lastSeed = 0, simFrameDt = null;
+window.__dsdaTick = () => (simState && simState.tick != null) ? simState.tick : 0;
+function cryptoSeed() {
+  try { if (window.crypto && crypto.getRandomValues) return crypto.getRandomValues(new Uint32Array(1))[0]; } catch (e) {}
+  return ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
+}
+function stepSim(rawDt) {
+  const S = simState;
+  if (!S || document.hidden) return;
+  simAcc += rawDt;
+  let n = 0;
+  while (simAcc >= SlipSim.DT && n < 6 && !SlipSim.done(S)) {
+    const q = clamp(Math.round(pendDrag * SlipSim.DRAG_Q), -2047, 2047);
+    pendDrag -= q / SlipSim.DRAG_Q;
+    SlipSim.step(S, SlipSim.packInput(keys.left, keys.right, touchHeld, q));
+    simAcc -= SlipSim.DT; n++;
+  }
+  if (n === 6) simAcc = 0;
+  mirrorSim();
+  drainSimEvents();
+}
+function mirrorSim() {
+  const S = simState;
+  prevCarX = carX;
+  playerDist = S.playerDist; speed = S.speed; carX = S.carX; carVX = S.carVX;
+  elapsed = S.elapsedTicks / SlipSim.HZ;
+  drafting = S.drafting; draftPull = S.draftPull; onDirt = S.onDirt;
+  recoverTimer = S.recoverTimer; boostTimer = S.boostTimer; collisionCooldown = S.collisionCooldown; pedCooldown = S.pedCooldown;
+  clockLeft = S.clockLeft; stage = S.stage; nextCp = S.nextCp; cleanRun = S.cleanRun;
+  steerTargetX = S.steerTarget;
+  for (let i = 0; i < S.traffic.length; i++) {
+    const c = S.traffic[i], v = traffic[i];
+    if (!v) continue;
+    v.lane = c.lane; v.p = c.p; v.speed = c.speed; v.cd = c.cd; v.prevGap = c.prevGap;
+  }
+  copyHazards();
+}
+function drainSimEvents() {
+  const S = simState;
+  if (!S.events.length) return;
+  const evs = S.events.splice(0);
+  for (const e of evs) {
+    switch (e.type) {
+      case 'hazards': syncHazards(); break;
+      case 'addcar': traffic[e.i] = trafficVis(e.i); break;
+      case 'redeal': { const v = traffic[e.i]; if (v) { v.wob = 0; v.car.paint.color.setHex(pick(TRAFFIC_COLS)); } break; }
+      case 'pass': if (Math.abs(e.dx) < 4.5) sfx.whoosh(clamp(e.dx * 0.45, -1, 1), 0.9 / (1 + Math.abs(e.dx) * 0.35), e.rel); break;
+      case 'hitrear': fxHitRear(e); break;
+      case 'hitwall': fxHitWall(e); break;
+      case 'hitped': fxHitPed(e); break;
+      case 'pedevade': sfx.whoosh(clamp((e.x - carX) * 0.4, -1, 1), 0.5, speed); break;
+      case 'boost':
+        shake = Math.min(1, shake + 0.15); spawnSparks(carX, 0.3, 1.2, 12); flame = 1;
+        sfx.boost(); buzz(20); showBanner('BOOST!'); bannerTimer = 0.7;
+        break;
+      case 'checkpoint': passCheckpoint(e.bonus); break;
+      case 'finish': finish(); break;
+    }
+  }
 }
 function placeTraffic(dt) {
   dt = dt || 0;
@@ -3624,7 +3522,9 @@ function adaptQuality(now) {
 }
 function animate(now) {
   rafId = requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const raw = clock.getDelta();
+  const dt = Math.min(raw, 0.05);
+  simFrameDt = Math.min(raw, 0.1);   // the sim runs on real time (6-step backlog cap); visuals keep the 0.05 s clamp
   update(dt);
   renderFrame();
   adaptQuality(now || performance.now());
@@ -3707,8 +3607,10 @@ function boot() {
   pc.flames = [-0.245, 0.245].map(x => { const s = new THREE.Sprite(flameMat); s.position.set(x, pc.T.yb + 0.09, pc.T.L / 2 + 0.12); s.visible = false; pc.chassis.add(s); return s; });
   scene.add(playerCar.group);
 
-  // pre-build a track so the menu has a world behind it
-  genTrack();
+  // pre-build a track so the menu has a world behind it (a throwaway sim — the race gets its own)
+  simState = SlipSim.init(cryptoSeed(), { mode });
+  simState.events.length = 0;
+  syncHazards();
   buildTraffic();
   buildFinishGate();
   applyGfxTier(GFX.tier);
@@ -3797,8 +3699,8 @@ window.__tl = {
   stepMany(n, dt) { dt = dt || 1 / 60; for (let i = 0; i < n; i++) { update(Math.min(dt, 0.05)); if (phase === 'finish') break; } return this.state(); },
   start() { if (phase === 'menu') startGameFromMenu(); return 'ok'; },
   menu() { backToMenu(); return 'ok'; },
-  boost(t) { boostTimer = t || BOOST_TIME; return 'ok'; },
-  pedsWait(v) { normalPedsWait = !!v; return normalPedsWait; },
+  // (boost/pedsWait/setX/setClock/setDist/setTime/finish poked race state directly — gone:
+  // the race lives in sim.js now and poking it would break replay. Drive inputs instead.)
   peds() { return { real: !!realPed, list: peds.map(p => ({ p: +p.p.toFixed(1), x: +p.x.toFixed(2), wait: !!p.wait, alive: p.alive, real: !!p.real, evT: p.evT, kt: +p.kt.toFixed(2), state: p.real && p.real.cur })) }; },
   starter() { return { real: !!realStarter, useReal, introLen, clips: realStarter ? Object.keys(realStarter.acts) : [], flag: !!(realStarter && realStarter.hand) }; },
   getPhase() { return phase; },
@@ -3810,7 +3712,7 @@ window.__tl = {
       best: bests[mode], finishTime: finishTime, mode, clock: +clockLeft.toFixed(2), stage, nextCp, finishDist, metres: runMetres(),
     };
   },
-  setX(x) { carX = clamp(x, CAR_MIN_X, CAR_MAX_X); carVX = 0; steerTargetX = null; return 'ok'; },
+
   gfx(p) { if (p) setGfxPref(p); return { pref: GFX.pref, tier: GFX.tier, scale: GFX.scale, post: Post.ok }; },
   info() { const i = renderer.info; i.autoReset = false; i.reset(); renderFrame(); const o = { calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures }; i.autoReset = true; return o; },
   intro() { playTitleIntro(); return 'ok'; },
@@ -3820,11 +3722,34 @@ window.__tl = {
   steer(d) { keys.left = d < 0; keys.right = d > 0; return 'ok'; },
   getBest() { return bests[mode]; },
   mode(m) { if (m) setMode(m); return mode; },
-  setClock(t) { clockLeft = t; return 'ok'; },
-  setDist(d) { playerDist = d; if (isEndless()) { while (nextCp < d) nextCp += CP_LEN; streamHazards(d); } return 'ok'; },
+
   mood() { return { ...moodNow, sky: undefined }; },
-  setTime(t) { elapsed = t; return 'ok'; },
-  finish() { finish(); return 'ok'; },
+  sim() { return simState ? { phase: simState.phase, tick: simState.tick, score: SlipSim.score(simState), dist: +simState.playerDist.toFixed(1), carX: +simState.carX.toFixed(2), mode: simState.mode, seed: simState.seed, done: SlipSim.done(simState) } : null; },
+  // Phase 0 gate: input log recorder — wraps SlipSim.step and records [tick, bits]
+  // change-events: exactly what step() consumed.
+  recordStart() {
+    const L = { events: [], bits: 0, steps: 0, t0: null, tEnd: null };
+    const orig = SlipSim.step;
+    SlipSim.step = (st, b) => { const now = performance.now(); if (L.t0 === null) L.t0 = now; L.tEnd = now; L.steps++;
+      if (b !== L.bits) { L.events.push([st.tick, b]); L.bits = b; } return orig(st, b); };
+    L.restore = () => { SlipSim.step = orig; };
+    window.__rec = L; return 'recording';
+  },
+  recordStop() {
+    const L = window.__rec; if (L && L.restore) L.restore(); window.__rec = null;
+    const st = simState, wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + 1 / 60) : 0;
+    return { seed: st ? st.seed : lastSeed, events: L ? L.events : [], score: st ? SlipSim.score(st) : 0, ticks: st ? st.tick : 0,
+      reason: st ? SlipSim.done(st) : null, mode: st ? st.mode : mode, wallSec: +wallSec.toFixed(3), rate: (L && wallSec > 0) ? +(L.steps / wallSec).toFixed(4) : null };
+  },
+  headless(seed, events, m) {
+    const st = SlipSim.init((seed >>> 0) || 1, { mode: m || 'normal' });
+    let bits = 0, ei = 0;
+    for (let tick = 0; tick < 432000 && !SlipSim.done(st); tick++) {
+      while (ei < (events || []).length && events[ei][0] === tick) { bits = events[ei][1]; ei++; }
+      SlipSim.step(st, bits); st.events.length = 0;
+    }
+    return { score: SlipSim.score(st), ticks: st.tick, reason: SlipSim.done(st), mode: st.mode };
+  },
   reset: startRace,
   async shareCard(tMs){
     const t = (tMs === undefined) ? finishTime : tMs;
@@ -3833,6 +3758,10 @@ window.__tl = {
   },
   shareText: () => shareText(finishTime),
 };
+// DSDA challenges: expose the Phase-0 recorder to arcade-challenge.js. The
+// [tick, bits] change-events are EXACTLY what SlipSim.step() consumed.
+window.__dsdaStartRunLog = () => window.__tl.recordStart();
+window.__dsdaGetRunLog = () => window.__tl.recordStop();
 
 try {
   boot();
@@ -3846,6 +3775,7 @@ try {
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
   <script src="../arcade-social.js?v=21"></script>
+  <script src="../arcade-challenge.js?v=8"></script>
   <script src="../../radio/radio.js?v=11"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;

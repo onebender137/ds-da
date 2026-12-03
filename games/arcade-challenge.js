@@ -1,7 +1,7 @@
 /* DSDA Arcade — AUTHORITATIVE challenges (Phase 2, shadow verification).
  *
  * Drop-in for eligible cabinets (TappyCat, DropBlock, Machine Elves):
- *   <script src="../arcade-challenge.js?v=7"></script>
+ *   <script src="../arcade-challenge.js?v=8"></script>
  *
  * A no-op unless the URL has ?c=<challengeId>. When it does:
  *   - Loads the challenge (GET /api/challenge/<id>, session-authed) and shows a
@@ -90,6 +90,57 @@
   };
   var bootPromise = null; // set by boot() — provider awaits it to avoid a race
   window.__dsdaChallengeActive = true;   // gates public board + account posts
+
+  /* ---------------- mode lock ----------------
+     Each challenge cabinet replays ONE mode (the one its sim + replay gate are
+     pinned to), and the cabinet already forces that mode at run start. This
+     makes the menu say so instead of silently overriding the player's pick:
+     the other modes are greyed out + unclickable with a lock tag, the
+     challenge mode shows as selected, and a note sits above the picker.
+     Cabinets with a single mode (TappyCat, DropBlock) need no entry.
+     Visual only: never writes the player's saved mode/difficulty pref. */
+  var MODE_RULES = {
+    slipstream: { label: 'NORMAL RUN', keep: '#menuStart', lock: ['#menuSunday', '#menuEndless'], anchor: '#menu .menu-btns' },
+    popper:     { label: 'INITIATE',   keep: '#diffInitiate', lock: ['#diffMaster'], anchor: '.diff-sel' },
+    pipebombs:  { label: 'STANDARD',   keep: '#diffRow [data-d="standard"]', lock: ['#diffRow [data-d="casual"]', '#diffRow [data-d="over"]'], anchor: '#diffRow' }
+  };
+  var MODE_RULE = MODE_RULES[GAME] || null;
+  var lockedBtns = [], modeNote = null;
+  function lockModes() {
+    if (!MODE_RULE || lockedBtns.length) return;
+    try {
+      injectCSS();
+      MODE_RULE.lock.forEach(function (sel) {
+        var b = document.querySelector(sel); if (!b) return;
+        var tag = document.createElement('span'); tag.className = 'dsda-ch-lockt'; tag.textContent = '🔒 not in this challenge';
+        b.appendChild(tag);
+        b.disabled = true; b.setAttribute('aria-disabled', 'true'); b.classList.add('dsda-ch-locked'); b.classList.remove('sel');
+        if (b.getAttribute('role') === 'radio') b.setAttribute('aria-checked', 'false');
+        b.title = 'Locked: this challenge is played on ' + MODE_RULE.label;
+        lockedBtns.push({ b: b, tag: tag });
+      });
+      var keep = document.querySelector(MODE_RULE.keep);
+      if (keep) { keep.classList.add('sel'); if (keep.getAttribute('role') === 'radio') keep.setAttribute('aria-checked', 'true'); }
+      var anchor = document.querySelector(MODE_RULE.anchor);
+      if (anchor && anchor.parentNode) {
+        modeNote = document.createElement('div'); modeNote.className = 'dsda-ch-note';
+        modeNote.innerHTML = '🎯 CHALLENGE RUN · <b>' + esc(MODE_RULE.label) + '</b> ONLY' +
+          '<small>everyone in the challenge plays the same mode, so the scores compare fairly</small>';
+        anchor.parentNode.insertBefore(modeNote, anchor);
+      }
+    } catch (e) {}
+  }
+  function unlockModes() {
+    try {
+      lockedBtns.forEach(function (x) {
+        x.b.disabled = false; x.b.removeAttribute('aria-disabled'); x.b.classList.remove('dsda-ch-locked'); x.b.removeAttribute('title');
+        if (x.tag.parentNode) x.tag.parentNode.removeChild(x.tag);
+      });
+      lockedBtns = [];
+      if (modeNote && modeNote.parentNode) modeNote.parentNode.removeChild(modeNote);
+      modeNote = null;
+    } catch (e) {}
+  }
 
   /* ---------------- run log (from the cabinet's Phase-0 recorder) --------
      The cabinet exposes window.__dsdaStartRunLog() / window.__dsdaGetRunLog()
@@ -234,6 +285,10 @@
       '.dsda-ch .st.open{color:#0d2b3d;background:#6cffb2}.dsda-ch .st.live{color:#1d1200;background:#ffd54a}.dsda-ch .st.settled{color:#eaf6ff;background:#22384a}' +
       '.dsda-ch .pl{color:#9fb3ad;font-size:10px}.dsda-ch .sb{color:#eaf6ff;font-size:10px}.dsda-ch .sb b{color:#6cffb2}' +
       '.dsda-ch .me{color:#ffd54a}' +
+      '.dsda-ch-locked{opacity:.38!important;filter:grayscale(1)!important;pointer-events:none!important;cursor:not-allowed!important;box-shadow:none!important;transform:none!important}' +
+      '.dsda-ch-lockt{display:block;font:800 9px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;margin-top:4px;color:#ffd54a;text-transform:uppercase;opacity:1}' +
+      '.dsda-ch-note{margin:0 0 8px;padding:7px 10px;border:1px solid rgba(255,213,74,.5);border-radius:10px;background:rgba(36,26,4,.72);color:#ffd54a;font:800 11px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-align:center;width:100%;box-sizing:border-box}' +
+      '.dsda-ch-note b{color:#fff}.dsda-ch-note small{display:block;font-weight:600;font-size:9.5px;color:#cfd8dc;letter-spacing:.03em;margin-top:2px;text-transform:none}' +
       '.dsda-ch .nrun{color:#5a6b6e;font-style:italic}.dsda-ch .vfy{color:#6cffb2;font-style:italic;animation:dsdachpulse 1.2s ease-in-out infinite}@keyframes dsdachpulse{0%,100%{opacity:1}50%{opacity:.35}}';
     var st = document.createElement('style'); st.id = 'dsda-ch-css'; st.textContent = css;
     (document.head || document.documentElement).appendChild(st);
@@ -295,6 +350,7 @@
       hud.innerHTML =
         '<div class="row"><span class="t">🎯 ' + esc((d.title || 'CHALLENGE').slice(0, 40)) + '</span>' +
         '<span class="st ' + st + '">' + stDisp + '</span></div>' +
+        (MODE_RULE ? '<div class="pl">MODE: <b style="color:#ffd54a">' + esc(MODE_RULE.label) + '</b> only</div>' : '') +
         (players ? '<div class="pl">' + players + '</div>' : '') +
         (stand ? '<div class="sb">▸ ' + stand + '</div>' : '');
     }
@@ -310,6 +366,7 @@
       if (!r.ok) {
         toast('⚠️', 'CHALLENGE', (r.j && r.j.error) || 'Not found — is the link right?', 5200);
         window.__dsdaChallengeActive = false;
+        unlockModes();
         return;
       }
       state.data = r.j;
@@ -319,9 +376,9 @@
       renderHUD();
       // refresh live standings while the tab is visible
       setInterval(function () { if (document.visibilityState === 'visible' && state.active) refreshStandings(); }, 30000);
-    }).catch(function () { window.__dsdaChallengeActive = false; });
+    }).catch(function () { window.__dsdaChallengeActive = false; unlockModes(); });
   }
   window.DSDA = Object.assign(window.DSDA || {}, { __challenge: true, challengeRun: state });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { lockModes(); boot(); });
+  else { lockModes(); boot(); }
 })();
