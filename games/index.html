@@ -996,6 +996,78 @@
         window.addEventListener('wheel', onWheel, { passive: false });
         setTimeout(hideDragHint, 6000);  // fade the hint even if the user never interacts
 
+        /* ---- Controller (hall + grid) ----------------------------------------
+           D-pad / left stick ← → glides to the next cabinet (hold = keep going),
+           A or Start plays the centred cabinet, Y flips hall/grid view. In grid
+           view the D-pad moves a focus ring over the cards and A opens one.
+           Same reveal-on-first-press rule and toast as games/gamepad.js. */
+        (function hallPad() {
+          if (!navigator.getGamepads) return;
+          const BTN = { A: 0, Y: 3, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+          let prev = {}, seen = false, target = null, nextRepeat = 0, gridIdx = -1;
+          const pressed = (gp, i) => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
+          const live = () => cabinets.filter(c => !c.game.dark);
+          const nearest = () => { let best = null, d = 1e9; live().forEach(c => { const dd = Math.abs(c.x - state.camX); if (dd < d) { d = dd; best = c; } }); return best; };
+          function step(dir) {
+            const from = target || nearest(); if (!from) return;
+            const list = live().slice().sort((a, b) => a.x - b.x);
+            let best = null, bd = 1e9;
+            list.forEach(c => { const dx = (c.x - from.x) * dir; if (dx > 0.01 && dx < bd) { bd = dx; best = c; } });
+            target = best || from;
+          }
+          function gridMove(dir) {
+            const cards = Array.from(document.querySelectorAll('#grid a'));
+            if (!cards.length) return;
+            const cols = Math.max(1, Math.round(document.getElementById('grid').clientWidth / Math.max(1, cards[0].offsetWidth)));
+            if (gridIdx < 0) gridIdx = 0;
+            else gridIdx = Math.max(0, Math.min(cards.length - 1, gridIdx + (dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -cols : cols)));
+            cards[gridIdx].focus({ preventScroll: false });
+            cards[gridIdx].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+          function toast() {
+            const t = document.createElement('div');
+            t.textContent = '🎮 Controller connected · ← → browse · A = play · Y = grid';
+            t.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483001;background:rgba(8,14,28,.92);color:#e8eef8;border:1px solid #2a4370;border-radius:12px;padding:8px 14px;font:600 13px/1.3 system-ui,sans-serif;pointer-events:none;transition:opacity .4s';
+            document.body.appendChild(t);
+            setTimeout(() => { t.style.opacity = '0'; }, 2800); setTimeout(() => t.remove(), 3300);
+          }
+          function frame(now) {
+            const pads = navigator.getGamepads(); let gp = null;
+            for (let i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) { gp = pads[i]; break; }
+            if (gp) {
+              const p = {}; Object.keys(BTN).forEach(n => { p[n] = pressed(gp, BTN[n]); });
+              const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+              p.L = p.LEFT || ax < -0.55; p.R = p.RIGHT || ax > 0.55;
+              p.U = p.UP || ay < -0.55; p.D = p.DOWN || ay > 0.55;
+              if (!seen) { seen = true; prev = p; toast(); requestAnimationFrame(frame); return; }   // reveal press swallowed
+              const edge = n => p[n] && !prev[n];
+              const grid = document.body.classList.contains('grid-mode');
+              if (edge('Y')) setView(grid ? 'hall' : 'grid', true);
+              else if (grid) {
+                if (edge('L')) gridMove('left'); if (edge('R')) gridMove('right');
+                if (edge('U')) gridMove('up'); if (edge('D')) gridMove('down');
+                if (edge('A') || edge('START')) { const a = document.activeElement; if (a && a.closest && a.closest('#grid')) a.click(); }
+              } else if (state.phase === 'hall') {
+                const dir = p.L ? -1 : p.R ? 1 : 0;
+                if (dir && (edge(dir < 0 ? 'L' : 'R') || now >= nextRepeat)) { step(dir); nextRepeat = now + (edge(dir < 0 ? 'L' : 'R') ? 420 : 260); }
+                if (edge('A') || edge('START')) { const c = target || nearest(); if (c) startZoom(cabinets.indexOf(c)); }
+              }
+              prev = p;
+            }
+            // glide toward the chosen cabinet (the hall wraps; c.x follows the shift)
+            if (target && state.phase === 'hall' && !state.dragging) {
+              const dx = target.x - state.camX;
+              state.camX += dx * 0.16; state.dragVel = 0; state.lastInteract = state.time;
+              state.hover = cabinets.indexOf(target);
+              hideDragHint();
+              if (Math.abs(dx) < 0.002) state.camX = target.x;
+            }
+            if (state.dragging) target = null;   // a finger/mouse takes over
+            requestAnimationFrame(frame);
+          }
+          requestAnimationFrame(frame);
+        })();
+
         window.__arcade = {
           pause()  { state.paused = true; },
           resume() { state.paused = false; },
