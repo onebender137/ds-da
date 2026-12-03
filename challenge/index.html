@@ -529,6 +529,9 @@
       var st = d.status || 'open';
       var games = d.games || [];
       var ps = order(d, people(d));
+      // A bounty's host (the house account that created + funds it) can't win it, so it
+      // never shows as a competitor: drop it from the arena unless it somehow has runs.
+      if (d.bounty) ps = ps.filter(function (p) { return !(p.creator && !p.played); });
       var mine = ps.filter(function (p) { return p.handle === myHandle; })[0] || null;
       var isMember = !!mine, isCreator = d.creator === myHandle;
       var settled = st === 'settled', over = settled || st === 'expired' || st === 'cancelled' || st === 'void';
@@ -551,7 +554,7 @@
       // ---- header ----
       html += '<div class="head">';
       html += '<p class="eyebrow">' + (d.bounty ? '🏆 BOUNTY' : (isCreator ? 'YOUR ' : '') + (d.open_link === 1 ? 'OPEN CHALLENGE' : 'CHALLENGE')) + ' · ' + games.map(function (g) { return gMeta(g).em; }).join(' ') + '</p>';
-      html += '<h1>' + esc(d.title || 'Challenge') + '</h1>';
+      html += '<h1>' + esc(d.title || (d.bounty ? games.map(function (g) { return gMeta(g).name; }).join(' + ') + ' Bounty' : 'Challenge')) + '</h1>';
       html += '<div class="status-line"><span class="pill' + pillCls + '">' + (d.pending_runs > 0 && !settled ? (over || allDone || (d.closes_at && Date.now() >= d.closes_at) ? 'SETTLING' : 'VERIFYING') : CH.status(st)) + '</span>' +
         (isOpen ? '<span class="pill open">🔓 OPEN</span>' : '') +
         '<span class="timeleft' + ((willSettleEarly || d.settle_reason === 'all_done') ? ' early' : '') + '" id="cd">' + (over ? (settled ? settledLine(d) : '') : (allDone ? doneLine : esc(CH.timeLeft(d)))) + '</span></div>';
@@ -565,11 +568,11 @@
       html += '<div class="arena' + (winner ? ' done' : '') + (ps.length > 2 ? ' many' : '') + '">';
       if (ps.length <= 1) {
         // one player in: the creator vs an empty slot
-        var solo = ps[0] || { handle: d.creator || '?', used: {}, best: {} };
+        var solo = ps[0] || { handle: d.bounty ? 'first challenger' : (d.creator || '?'), used: {}, best: {} };
         html += '<div class="vs1">' + side(d, solo, 'a', false, solo.handle === myHandle) +
           '<div class="vs"><span>VS</span></div>' +
           '<div class="side b open">' + '<div class="av ghost">?</div>' +
-          '<div class="nm">' + (st === 'open' && !over ? 'WAITING FOR A CHALLENGER' : 'NO ONE JOINED') + '</div>' +
+          '<div class="nm">' + (!over ? 'WAITING FOR A CHALLENGER' : 'NO ONE JOINED') + '</div>' +
           '<div class="sc"><span class="nil">' + (over ? '' : (isMember ? 'send them the link ↓' : 'this could be you')) + '</span></div></div></div>';
       } else if (ps.length === 2) {
         // pfp vs pfp — keep the creator on the left so the layout doesn't flip as the lead changes
@@ -664,7 +667,7 @@
         (navigator.share ? '<button id="b-share">SHARE</button>' : '') + '</div></div>';
 
       // ---- small print ----
-      html += '<div class="meta"><span>BY <b>' + esc(d.creator || '—') + '</b></span><span>' + (d.attempts || 1) + ' ' + ((d.attempts || 1) > 1 ? 'TRIES' : 'TRY') + ' EACH</span><span>CREATED ' + esc(fmtTime(d.created_at)) + '</span>' +
+      html += '<div class="meta"><span>' + (d.bounty ? 'HOSTED BY <b>DSDA ARCADE</b>' : 'BY <b>' + esc(d.creator || '—') + '</b>') + '</span><span>' + (d.attempts || 1) + ' ' + ((d.attempts || 1) > 1 ? 'TRIES' : 'TRY') + ' EACH</span><span>CREATED ' + esc(fmtTime(d.created_at)) + '</span>' +
         '<span>REPLAY-VERIFIED SCORES</span></div>';
 
       card(html);
