@@ -698,7 +698,7 @@
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') window.DSDA_API_BASE = 'http://127.0.0.1:8787';
 </script>
 <script src="/games/arcade-account.js?v=18"></script>
-<script src="/games/arcade-tips.js?v=11"></script>
+<script src="/games/arcade-tips.js?v=12"></script>
 <script src="/games/arcade-notify.js?v=4" defer></script>
 <!-- Cabinet names, emoji and badges come from the arcade's own list (data-only:
      no champ polling, toasts or game hooks on this page). -->
@@ -1309,10 +1309,26 @@
     var payoutAddr = info.payout_address || b.payout_address;
     q('c-bounty-b').textContent = 'Bounty prize: ' + b.prize_sats + ' sats';
     q('c-bounty-s').textContent = payoutAddr;
-    if (!window.CWI || typeof window.CWI.getPublicKey !== 'function') { say('⚠ Fundy wallet not detected (open this page in Fundy)'); return; }
-    var cwi = window.CWI;
-    var wantIdentity = info.prepare_identity_pubkey || account.identity_pubkey;
-    return cwi.getPublicKey({ identityKey: true }).then(function (idr) {
+    // Wait for the wallet (Fundy injects it a moment after load). None at all
+    // (desktop signed in by QR, phone in a plain browser) → hand off to the
+    // phone: Fundy opens this card and the COLLECT below runs there.
+    var T = window.DSDA && window.DSDA.tips;
+    var waitW = (T && T.waitWallet) ? T.waitWallet()
+      : Promise.resolve(window.CWI && typeof window.CWI.getPublicKey === 'function' ? window.CWI : null);
+    say('<small>Checking your wallet…</small>');
+    var cwi, wantIdentity = info.prepare_identity_pubkey || account.identity_pubkey;
+    return waitW.then(function (w) {
+      if (!w) {
+        if (b.status !== 'paid' || !(info.payout_txid || b.payout_txid)) { say('<small>Waiting for the payout to be sent. You\'ll collect it with your wallet (Fundy).</small>'); return null; }
+        if (!(T && T.phoneHandoff)) { say('⚠ Fundy wallet not detected (open this page in Fundy)'); return null; }
+        say('<button class="btn btn-sm" data-k="collect-phone" style="margin-top:6px">📱 COLLECT ' + b.prize_sats + ' SATS ON PHONE</button><div data-k="collect-hand"></div>');
+        q('collect-phone').onclick = function () { this.style.display = 'none'; T.phoneHandoff(q('collect-hand'), b.prize_sats + ' sats'); };
+        return null;
+      }
+      cwi = w;
+      return cwi.getPublicKey({ identityKey: true });
+    }).then(function (idr) {
+      if (!cwi) return;
       if (wantIdentity && idr && idr.publicKey && idr.publicKey !== wantIdentity) {
         say('<span style="color:#f87171">✗ Wrong wallet open. Switch Fundy to the wallet that won this bounty, then reload.</span>');
         return;

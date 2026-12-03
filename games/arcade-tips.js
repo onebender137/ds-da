@@ -164,6 +164,10 @@
       '.dtp .st.bad{color:#ff8a8a}.dtp .st.ok{color:#6cffb2}' +
       '.dtp .ho{text-align:center}.dtp .ho .dtp-qr{display:inline-block;width:auto;height:auto;flex-shrink:0;background:#fff;padding:10px;border-radius:10px;margin:10px 0 4px}.dtp .ho .dtp-qr img,.dtp .ho .dtp-qr canvas{width:200px;height:200px;max-width:none}' +
       '.dtp .ho p{margin:8px 0;color:#c9d2e0;font-size:13px;line-height:1.45}' +
+      '.dtp-hand{margin-top:8px;text-align:center}.dtp-hand p{margin:6px 0;color:#c9d2e0;font-size:12.5px;line-height:1.45}' +
+      '.dtp-hand .dtp-qr{display:inline-block;width:auto;height:auto;background:#fff;padding:8px;border-radius:10px;margin:6px 0}' +
+      '.dtp-hand .dtp-qr img,.dtp-hand .dtp-qr canvas{width:160px;height:160px;max-width:none}' +
+      '.dtp-hand button{padding:10px 14px;border-radius:10px;border:1px solid #ffd54a;background:rgba(255,213,74,.12);color:#ffd54a;font:inherit;font-weight:700;cursor:pointer}' +
       '.dtp .warnlink{margin:0 0 10px;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,213,74,.35);background:rgba(255,213,74,.08);color:#ffe08a;font-size:12px;text-align:center}' +
       'html[data-theme="light"] .dtp{background:#fff;color:#14202e;border-color:#e0b100}' +
       'html[data-theme="light"] .dtp .amt{background:#f6f7fa;color:#14202e;border-color:rgba(0,0,0,.12)}' +
@@ -257,6 +261,33 @@
       var sc = document.createElement('script'); sc.src = '/account/vendor/qrcode.min.js';
       sc.onload = ok; sc.onerror = function () { bad(new Error('could not load the QR library')); }; document.head.appendChild(sc);
     });
+  }
+
+  // Collect needs the wallet too. The prizes live on the player's OWN card,
+  // so the handoff is just a link to it: Fundy opens the card (signed in) and
+  // the normal COLLECT runs there. el gets: desktop → QR, Android → OPEN IN
+  // FUNDY, iOS → COPY LINK.
+  function collectUrl() { return location.origin + '/account/?collect=1'; }
+  function phoneHandoff(el, what) {
+    css();
+    var url = collectUrl();
+    var box = document.createElement('div'); box.className = 'dtp-hand';
+    if (isAndroid) {
+      box.innerHTML = '<p>No wallet in this browser. Collect ' + esc(what) + ' in Fundy.</p><button type="button">📱 OPEN IN FUNDY</button>';
+      box.querySelector('button').onclick = function () { location.href = fundyIntent(url); };
+    } else if (isIOS) {
+      box.innerHTML = '<p>No wallet in this browser. Open your card in <b>Fundy</b> (or any BRC-100 wallet) to collect ' + esc(what) + '.</p><button type="button">COPY LINK</button>';
+      box.querySelector('button').onclick = function () {
+        var b = this; (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { b.textContent = 'COPIED ✓'; }, function () { b.textContent = url; });
+      };
+    } else {
+      box.innerHTML = '<p>No wallet in this browser. Scan with your phone to collect ' + esc(what) + ' in Fundy. If it opens in your regular browser, tap <b>OPEN IN FUNDY</b>.</p><div class="dtp-qr"></div>';
+      qrLib().then(function () {
+        new window.QRCode(box.querySelector('.dtp-qr'), { text: url, width: 160, height: 160, correctLevel: window.QRCode.CorrectLevel.M });
+      }).catch(function () { box.querySelector('p').textContent = 'Open ' + url + ' in Fundy to collect.'; });
+    }
+    el.innerHTML = ''; el.appendChild(box);
+    return box;
   }
 
   /* ---------------- the tip sheet ---------------- */
@@ -502,12 +533,15 @@
       '<button type="button">COLLECT</button><div class="m"></div>';
     var btn = row.querySelector('button'), m = row.querySelector('.m');
     function say(s, cls) { m.textContent = s || ''; m.className = 'm' + (cls ? ' ' + cls : ''); }
+    var noWallet = false;
+    waitWallet().then(function (w) { if (!w && !btn.disabled) { noWallet = true; btn.textContent = '📱 COLLECT ON PHONE'; } });
     btn.onclick = function () {
+      if (noWallet) { m.className = 'm'; phoneHandoff(m, 'your tips'); return; }
       var a = acc(), cwi;
       sfxPrime();
       btn.disabled = true; btn.textContent = 'Checking wallet…'; say('');
       waitWallet().then(function (w) {
-        if (!w) throw new Error('No wallet found. Open this page in Fundy and unlock it first.');
+        if (!w) { var ne = new Error('no-wallet'); ne.noWallet = true; throw ne; }
         cwi = w;
         if (typeof cwi.internalizeAction !== 'function') throw new Error('This wallet can\'t collect payments (no internalizeAction).');
         return checkOwnWallet(cwi, a);
@@ -550,6 +584,7 @@
           window.dispatchEvent(new CustomEvent('DSDA:tip-collected', { detail: { tip_id: t.tip_id, sats: t.sats } }));
         });
       }).catch(function (e) {
+        if (e && e.noWallet) { noWallet = true; btn.disabled = false; btn.textContent = '📱 COLLECT ON PHONE'; m.className = 'm'; phoneHandoff(m, 'your tips'); return; }
         btn.disabled = false; btn.textContent = 'COLLECT';
         say('Collect failed: ' + errText(e) + ' (' + new Date().toLocaleTimeString() + ')', 'bad');
       });
@@ -685,11 +720,23 @@
 
   window.DSDA.tips = { __tips: true, open: open, renderPending: renderPending, renderSats: renderSats,
                        renderPublic: renderPublic, flushUnsent: flushUnsent, CAP: CAP,
-                       sfxPrime: sfxPrime, sfxPlay: sfxPlay };
+                       sfxPrime: sfxPrime, sfxPlay: sfxPlay, waitWallet: waitWallet, phoneHandoff: phoneHandoff };
 
   // A tip that was paid but not recorded last time: deliver it now.
   if (tok() && loadUnsent().length) setTimeout(flushUnsent, 1200);
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(openFromLink, 300); });
-  else setTimeout(openFromLink, 300);
+  function scrollToCollect() {
+    var q; try { q = new URL(location.href); } catch (e) { return; }
+    if (q.searchParams.get('collect') !== '1') return;
+    try { q.searchParams.delete('collect'); history.replaceState(history.state, '', q.toString()); } catch (e) {}
+    var n = 0;
+    (function look() {
+      var el = document.querySelector('.bounty-clone, .dtp-pend');
+      if (el) return el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (++n < 40) setTimeout(look, 250);
+    })();
+  }
+  function onReady() { setTimeout(openFromLink, 300); scrollToCollect(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onReady);
+  else onReady();
 })();
