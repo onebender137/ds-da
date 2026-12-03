@@ -178,11 +178,25 @@ function initAnchorView() {
     // --- live cost estimate + payment card ---
     function updateCostEstimate() {
         const el = document.getElementById('costEstimate');
+        const ab = document.getElementById('anchorBtn');
+        if (ab && state.lastAnchored && !state.anchoring) {
+            // New content after a finished proof = a new proof with a new payment.
+            // Drop the spent payment so the page asks for a fresh one.
+            state.lastAnchored = null;
+            state.payment_token = null;
+            state.payment_txid = null;
+            const pt = document.getElementById('payTxid');
+            if (pt) pt.value = '';
+            const wb = document.getElementById('walletPayBtn');
+            if (wb) delete wb.dataset.busy;
+            ab.disabled = false;
+            ab.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
+        }
         const totalBytes = state.files.reduce((sum, f) => sum + f.size, 0);
         let size = totalBytes || 0;
         // UTF-8 bytes, not characters — the server prices the bytes it anchors
         if (!size) size = new TextEncoder().encode(document.getElementById('text').value).length;
-        if (!size) { el.style.display = 'none'; return; }
+        if (!size) { el.style.display = 'none'; state.priced = false; updatePaymentCard(); if (state.onPriced) state.onPriced(); return; }
         apiPost('/api/estimate', { size, tier: state.tier }).then(({ j: est }) => {
             const custCents = est.customer_sat * 0.00002;  // @ $20/BSV
             const custStr = custCents < 0.01 ? '<0.01¢' : custCents.toFixed(2) + '¢';
@@ -195,18 +209,26 @@ function initAnchorView() {
             state.priced = true;  // real price known — auto-anchor allowed
             if (state.onPriced) state.onPriced();
             updatePaymentCard();
-        }).catch(() => { el.style.display = 'none'; });
+        }).catch(() => { el.style.display = 'none'; state.priced = false; updatePaymentCard(); if (state.onPriced) state.onPriced(); });
     }
     function updatePaymentCard() {
-        const sat = state.expected_sat || 0;
-        const bsv = (sat / 1e8).toFixed(8);
-        document.getElementById('payAmount').textContent =
-            sat + ' sats (' + bsv + ' BSV)';
         document.getElementById('payAddress').textContent = NOTARY_ADDRESS;
-        // render the QR code (BIP21 URI)
-        // toFixed(8): plain decimals; (sat / 1e8) alone gives "2.6e-7", which wallets can't parse
-        const bip21 = 'bsv:' + NOTARY_ADDRESS + '?amount=' + bsv + '&label=DSDA%20Proof%20of%20Creation';
-        renderQR(bip21, document.getElementById('payQR'));
+        if (!state.priced) {
+            // No real price yet (page just loaded, or the estimate failed): show no
+            // amount and no QR, so nobody pays the 1-sat placeholder by accident.
+            document.getElementById('payAmount').textContent = '— add your file or text to get a price';
+            const qr = document.getElementById('payQR');
+            if (qr) qr.innerHTML = '';
+        } else {
+            const sat = state.expected_sat || 0;
+            const bsv = (sat / 1e8).toFixed(8);
+            document.getElementById('payAmount').textContent =
+                sat + ' sats (' + bsv + ' BSV)';
+            // render the QR code (BIP21 URI)
+            // toFixed(8): plain decimals; (sat / 1e8) alone gives "2.6e-7", which wallets can't parse
+            const bip21 = 'bsv:' + NOTARY_ADDRESS + '?amount=' + bsv + '&label=DSDA%20Proof%20of%20Creation';
+            renderQR(bip21, document.getElementById('payQR'));
+        }
         document.getElementById('paymentCard').style.display = 'block';
         // Start the polling loop (auto-detect the payment + auto-anchor)
         startPaymentPolling();
@@ -498,7 +520,22 @@ function initAnchorView() {
 
     // --- anchor (verify payment first, then anchor all files) ---
     const anchorBtn = document.getElementById('anchorBtn');
+    // What exactly is being anchored right now: payment + tier + content.
+    // Used to stop the same proof being anchored twice (double tap, auto-anchor
+    // racing a manual click) — a second run would spend from an already-spent
+    // token, fail, and replace the good certificate with an error.
+    function anchorSignature() {
+        const t = document.getElementById('text').value;
+        return [document.getElementById('payTxid').value.trim(), state.tier, t,
+            state.files.map(f => f.name + ':' + f.size).join('|')].join('\u0001');
+    }
     if (anchorBtn) anchorBtn.addEventListener('click', () => {
+        if (state.anchoring) return;                       // a run is already in flight
+        if (state.lastAnchored && state.lastAnchored === anchorSignature()) {
+            const card = document.getElementById('resultCard');
+            if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth' });
+            return;                                        // already anchored — keep the certificate
+        }
         const err = document.getElementById('err');
         err.style.display = 'none';
         const text = document.getElementById('text').value;
@@ -506,10 +543,13 @@ function initAnchorView() {
             err.textContent = 'Add a file or paste text first.'; err.style.display = 'block'; return;
         }
         anchorBtn.disabled = true; anchorBtn.textContent = 'VERIFYING PAYMENT…';
+        state.anchoring = true;
+        const runSig = anchorSignature();
         // Step 1: verify the payment (no payment, no anchor)
         const payTxid = document.getElementById('payTxid').value.trim();
         if (!/^[0-9a-f]{64}$/i.test(payTxid)) {
             err.textContent = 'Paste your payment txid first (step 3).'; err.style.display = 'block';
+            state.anchoring = false;
             anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return;
         }
         // A payment txid is verified ONCE. The server consumes it and mints a token;
@@ -524,7 +564,7 @@ function initAnchorView() {
             .then(({ j: pay }) => {
                 if (!pay.paid) {
                     err.textContent = 'Payment not verified: ' + (pay.reason || 'unknown');
-                    err.style.display = 'block'; anchorBtn.disabled = false;
+                    err.style.display = 'block'; anchorBtn.disabled = false; state.anchoring = false;
                     anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return null;
                 }
                 // The server mints a one-time payment token tied to the txid
@@ -548,22 +588,39 @@ function initAnchorView() {
                         tier: state.tier,
                         filename: ''
                     }];
-                return anchorBatch(filesToAnchor, anchorBtn, err);
+                return anchorBatch(filesToAnchor, anchorBtn, err, runSig);
             })
-            .catch(e => { anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
+            .catch(e => { state.anchoring = false; anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
                 err.textContent = String(e); err.style.display = 'block'; });
     });
 
     // Anchor files one at a time (in sequence)
-    function anchorBatch(files, anchorBtn, errEl) {
+    function anchorBatch(files, anchorBtn, errEl, runSig) {
         const results = [];
         let i = 0;
         function next() {
             if (i >= files.length) {
-                // All done — show the results
-                anchorBtn.disabled = false;
-                anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
-                showBatchResults(results);
+                state.anchoring = false;
+                const anyOk = results.some(r => !r.error);
+                if (anyOk) {
+                    // Done: this exact proof is anchored. Lock the button until the
+                    // content or payment changes, so it can't be run (and fail) again.
+                    state.lastAnchored = runSig;
+                    state.hasCertificate = true;
+                    anchorBtn.disabled = true;
+                    anchorBtn.textContent = '✓ ANCHORED — change the file/text to anchor another';
+                    showBatchResults(results);
+                } else {
+                    anchorBtn.disabled = false;
+                    anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
+                    if (state.hasCertificate) {
+                        // Keep the certificate that's already on screen; report the error above it
+                        errEl.textContent = 'Anchor failed: ' + results.map(r => r.error).join('; ');
+                        errEl.style.display = 'block';
+                    } else {
+                        showBatchResults(results);
+                    }
+                }
                 return;
             }
             anchorBtn.textContent = 'ANCHORING ' + (i + 1) + '/' + files.length + '…';
