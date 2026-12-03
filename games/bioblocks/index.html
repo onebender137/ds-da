@@ -2347,7 +2347,159 @@ if(DEV)Object.assign(window.__tl,{
   return {simRows:sim,vis};
  },
  dbg:()=>({simCells:simState.cells.length,gridN:(()=>{let n=0;for(const r of simState.grid)for(const c of r)if(c)n++;return n;})(),vis:G.cells.length,cv:cellVisual.size,ev:simState.events.length,piece:!!simState.piece,mode:G.mode,tick:simState.tick}),
+ // ================= GATE HOOKS (?dev=1) — deterministic headless driver + recorder + scripted tetris =================
+ // Deterministic bot (ported verbatim from sim.test.js greedy) — pure fn of sim state -> 12-bit mask.
+ // Touch-only (drag/rot/softdrag) so held-L/R/soft stay 0; identical output on every engine for identical state.
+ __bbBot(seed) {
+   const mb = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+   const rng = mb((seed >>> 0) ^ 0x600B);
+   const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+   let prev = null, cache = { rot: 0, tx: 4 };
+   return function (s) {
+     if (s.mode !== 'playing' || !s.piece) return 0;
+     const p = s.piece;
+     const spawned = prev && (p.type !== prev.type || p.py < prev.py - 1);
+     if (!prev || p.type !== prev.type || p.rot !== prev.rot || spawned) {
+       const def = BioSim.PIECES[p.type];
+       let best = { score: Infinity, rot: p.rot, px: p.px };
+       for (let rot = 0; rot < 4; rot++) {
+         const cells = rotN(def.cells, def.n, rot);
+         for (let px = 0; px <= 9 - def.n; px++) {
+           let dy = 0;
+           while (BioSim.fits(s, cells, px, p.py + dy + 1)) dy++;
+           const occ = s.grid.map(row => row.slice());
+           for (const [cx, cy] of cells) { const gx = px + cx, gy = p.py + dy + cy; if (gy >= 0 && gy < 22) occ[gy][gx] = true; }
+           let lines = 0, holes = 0, agg = 0, pits = 0, maxH = 0;
+           const h = new Array(10);
+           for (let x = 0; x < 10; x++) {
+             let top = 21; for (let y = 0; y < 22; y++) if (occ[y][x]) { top = y; break; }
+             h[x] = 21 - top; agg += h[x]; maxH = Math.max(maxH, h[x]);
+             for (let y = top + 1; y < 22; y++) if (!occ[y][x]) holes++;
+           }
+           for (let y = 0; y < 22; y++) { let full = true; for (let x = 0; x < 10; x++) if (!occ[y][x]) { full = false; break; } if (full) lines++; }
+           for (let x = 1; x < 9; x++) if (h[x] > h[x - 1] && h[x] > h[x + 1]) pits++;
+           const score = -40 * lines + agg + 12 * holes + 4 * pits + 0.5 * maxH;
+           if (score < best.score || (score === best.score && rng() < .3)) best = { score, rot, px };
+         }
+       }
+       cache = { rot: best.rot, tx: best.px };
+     }
+     prev = { type: p.type, rot: p.rot, py: p.py };
+     const d = (cache.rot - p.rot + 4) % 4;
+     let b = 0;
+     if (d === 1 || d === 2) b |= 64;
+     else if (d === 3) b |= 128;
+     else if (p.px < cache.tx) b |= 1024;
+     else if (p.px > cache.tx) b |= 512;
+     else b |= 2048;
+     return b;
+   };
+ },
+ // Frozen deterministic driver: init(seed) -> bot-driven BioSim.step loop -> [tick,bits] log.
+ // Faithful to the rAF fixed-timestep loop (calls BioSim.step(simState, bits) exactly as the
+ // accumulator does). The sim advances its own tick; we step until mode==='over'.
+ headless(seed, maxTicks) {
+   const t0 = performance.now();
+   simState = BioSim.init((seed >>> 0), { startLevel: 1 });
+   lastSeed = seed >>> 0;
+   BioSim.start(simState);
+   window.__bbFreeze = true; simAcc = 0;
+   clearInput();
+   const bot = window.__tl.__bbBot(seed >>> 0);
+   const events = [];
+   let lastBits = -1, ticks = 0;
+   const cap = maxTicks || 60000;
+   for (let i = 0; i < cap; i++) {
+     const bits = bot(simState);
+     const preTick = simState.tick; // event tick = tick BEFORE this step (matches replay_one.js loop index + dropblock's recorder)
+     BioSim.step(simState, bits);
+     if (bits !== lastBits) { events.push([preTick, bits]); lastBits = bits; }
+     ticks = simState.tick;
+     if (simState.mode === 'over') break;
+   }
+   window.__bbFreeze = false;
+   const wallSec = (performance.now() - t0) / 1000;
+   return {
+     seed: lastSeed, events,
+     score: BioSim.score(simState), ticks,
+     reason: 'over', mode: 'normal',
+     wallSec: +wallSec.toFixed(3),
+     rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
+   };
+ },
+ // Scripted tetris breather: board full in rows 18-21 (cols 1-9), vertical I dropped in col 0.
+ // Verifies the 4-line clear fires AND the 36-tick breather (clear->next-spawn gap) on this engine.
+ tetris() {
+   const seed = 0x5EED1234;
+   simState = BioSim.init(seed, { startLevel: 1 });
+   lastSeed = seed;
+   BioSim.start(simState);
+   for (let t = 0; t < 160; t++) BioSim.step(simState, 0);
+   if (simState.mode !== 'playing') return { ok: false, why: 'not playing: ' + simState.mode };
+   const cells = [], grid = [];
+   for (let y = 0; y < 22; y++) {
+     const row = [];
+     for (let x = 0; x < 10; x++) {
+       if (y >= 18 && x >= 1) { const c = { gx: x, gy: y, type: 'T' }; cells.push(c); row.push({ gx: x, gy: y, type: 'T' }); }
+       else row.push(null);
+     }
+     grid.push(row);
+   }
+   simState.grid = grid;
+   simState.cells = cells;
+   const idef = BioSim.PIECES.I;
+   const icells = BioSim.rotCells(idef.cells.map(c => [...c]), idef.n, 1);
+   simState.piece = { type: 'I', n: idef.n, cells: icells, rot: 1, px: -2, py: 0 };
+   simState.lockT = 0; simState.gravAcc = 0; simState.grounded = false; simState.lowestY = 0; simState.resets = 0;
+   let clearN = null, clearStart = -1, spawnAfter = -1;
+   for (let t = 0; t < 1600; t++) {
+     BioSim.step(simState, 0);
+     for (const ev of simState.events.splice(0)) {
+       if (ev.t === 'clear') { clearN = ev.n; clearStart = simState.tick; }
+       else if (ev.t === 'spawn' && clearStart >= 0 && spawnAfter < 0) spawnAfter = simState.tick;
+     }
+     if (simState.mode === 'over') break;
+   }
+   const tetrises = simState.stats.tetrises;
+   return {
+     ok: clearN === 4 && tetrises === 1,
+     clearN, tetrises, score: simState.score, ticks: simState.tick,
+     clearStart, spawnAfter, clearGap: (clearStart >= 0 && spawnAfter > 0) ? (spawnAfter - clearStart) : null,
+   };
+ },
+ // real-time recorder (dropblock pattern) — wraps BioSim.step, records [tick,bits] change events.
+ recordStart() {
+   const L = { events: [], bits: 0, steps: 0, t0: null, tEnd: null };
+   const orig = BioSim.step;
+   BioSim.step = (s, b) => {
+     const now = performance.now();
+     if (L.t0 === null) L.t0 = now;
+     L.tEnd = now;
+     L.steps++;
+     if (b !== L.bits) { L.events.push([s.tick, b]); L.bits = b; }
+     return orig(s, b);
+   };
+   L.restore = () => { BioSim.step = orig; };
+   window.__rec = L;
+   return 'recording';
+ },
+ recordStop() {
+   const L = window.__rec;
+   if (L && L.restore) L.restore();
+   window.__rec = null;
+   const s = simState;
+   const wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
+   return {
+     seed: lastSeed, events: L ? L.events : [],
+     score: s ? s.score : 0, ticks: s ? s.tick : 0,
+     phase: s ? s.mode : null,
+     wallSec: +wallSec.toFixed(3),
+     rate: wallSec > 0 ? +(L.steps / wallSec).toFixed(4) : null,
+   };
+ },
 });
+window.__dsdaStartRunLog = () => (window.__tl && window.__tl.recordStart) ? window.__tl.recordStart() : null;
+window.__dsdaGetRunLog = () => (window.__tl && window.__tl.recordStop) ? window.__tl.recordStop() : null;
 </script>
 
   <!-- DSDA Radio network widget (shared cross-game dial) -->
