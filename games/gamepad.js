@@ -381,6 +381,21 @@
     return menuCache.top;
   }
   function menuActive() { return !!menuTop(); }
+  // the biggest scrollable box inside the current menu (or the menu itself) — right stick scrolls it
+  var scrollCache = { top: null, el: null, t: 0 };
+  function menuScroller(top) {
+    var now = performance.now();
+    if (scrollCache.top === top && now - scrollCache.t < 800) return scrollCache.el;
+    var best = null, area = 0, list = [top].concat(Array.prototype.slice.call(top.querySelectorAll('div,ul,ol,section,main,article')));
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (e.scrollHeight <= e.clientHeight + 4) continue;
+      var oy = getComputedStyle(e).overflowY; if (oy !== 'auto' && oy !== 'scroll') continue;
+      var a = e.clientWidth * e.clientHeight; if (a > area) { area = a; best = e; }
+    }
+    scrollCache = { top: top, el: best, t: now };
+    return best;
+  }
   function focusables(root) {
     return Array.prototype.filter.call(root.querySelectorAll(FOCUSABLE), function (el) { return visible(el); });
   }
@@ -672,7 +687,11 @@
         else if (md[d] && now >= prev[k]) { prev[k] = now + 140; (board.open ? boardDir : moveFocus)(d); }
         else if (!md[d]) prev[k] = 0;
       });
-      if (inMenu) ensureFocus();
+      if (inMenu) {
+        ensureFocus();
+        var ry = gp.axes[3] || 0;
+        if (Math.abs(ry) > 0.2) { var sc = menuScroller(menuTop()); if (sc) sc.scrollTop += ry * Math.abs(ry) * 1400 * dt; }
+      }
       // menus are highlight-only: the aimer hides and stays out of the way until gameplay
       if (cab.cursor) {
         if (cur.down) cursorButton(false);
