@@ -162,7 +162,7 @@
       '.dtp .no{background:rgba(255,255,255,.07);color:#cfd8e6}' +
       '.dtp .st{margin-top:10px;font-size:13px;text-align:center;min-height:1.2em;word-break:break-word}' +
       '.dtp .st.bad{color:#ff8a8a}.dtp .st.ok{color:#6cffb2}' +
-      '.dtp .ho{text-align:center}.dtp .ho .qr{display:inline-block;background:#fff;padding:10px;border-radius:10px;margin:10px 0 4px}' +
+      '.dtp .ho{text-align:center}.dtp .ho .dtp-qr{display:inline-block;width:auto;height:auto;flex-shrink:0;background:#fff;padding:10px;border-radius:10px;margin:10px 0 4px}.dtp .ho .dtp-qr img,.dtp .ho .dtp-qr canvas{width:200px;height:200px;max-width:none}' +
       '.dtp .ho p{margin:8px 0;color:#c9d2e0;font-size:13px;line-height:1.45}' +
       '.dtp .warnlink{margin:0 0 10px;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,213,74,.35);background:rgba(255,213,74,.08);color:#ffe08a;font-size:12px;text-align:center}' +
       'html[data-theme="light"] .dtp{background:#fff;color:#14202e;border-color:#e0b100}' +
@@ -351,9 +351,9 @@
         };
       } else {
         box.innerHTML = '<p>Scan with your phone to send <b>' + fmt(amount) + ' sats</b> to ' + who + ' from your phone\'s wallet.</p>' +
-          '<div class="qr"></div><p style="font-size:12px;color:#9aa8bd">If it opens in your regular browser, tap <b>OPEN IN FUNDY</b>, then <b>SEND TIP</b>.</p>';
+          '<div class="dtp-qr"></div><p style="font-size:12px;color:#9aa8bd">If it opens in your regular browser, tap <b>OPEN IN FUNDY</b>, then <b>SEND TIP</b>.</p>';
         qrLib().then(function () {
-          new window.QRCode(box.querySelector('.qr'), { text: url, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
+          new window.QRCode(box.querySelector('.dtp-qr'), { text: url, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
         }).catch(function (e) { setStatus(errText(e) + ' Link: ' + url, 'bad'); });
       }
       $('.q').parentNode.insertBefore(box, $('.q').nextSibling);
