@@ -477,16 +477,20 @@
       }
       secs = Math.max(60, Math.min(secs, 3600));
       var prev = loadPendMap()[pendKeyOf(body)];
-      addPend({ url: url, body: body, until: Date.now() + secs * 1000, ts: (prev && prev.body === body && prev.ts) || Date.now(), tries: tries || 0 });
+      addPend({ url: url, body: body, until: Date.now() + secs * 1000, ts: (prev && prev.body === body && prev.ts) || Date.now(), tries: tries || 0, rate: !!r });
       scheduleRetry(secs * 1000 + 1500);
     } catch (e) {}
   }
-  function retryPending() {
+  // onLoad: a fresh page load retries failed (5xx/403/network) posts right away —
+  // the doubling backoff is only to stop hammering within one session. 429'd
+  // posts still wait out their rate window.
+  function retryPending(onLoad) {
     var m = loadPendMap(), now = Date.now(), soonest = Infinity;
     Object.keys(m).forEach(function (k) {
       var p = m[k];
       if (!p || !p.url || typeof p.body !== 'string' || (p.ts && now - p.ts > 7 * 864e5)) { dropPend(k); return; }
       var wait = (p.until || 0) - now;
+      if (onLoad && !p.rate) wait = 0;
       if (wait > 1500) { soonest = Math.min(soonest, wait); return; }
       dropPend(k);
       // window.fetch is the wrapper: it re-attaches the session (or, after a
@@ -577,7 +581,7 @@
 
   // Flush a 429-stashed board post from a previous session — any cabinet page
   // (or the hub) that loads this module can deliver it once the window resets.
-  if (loadPend()) retryPending();
+  if (loadPend()) retryPending(true);
 
   window.DSDA = window.DSDA || {};
   window.DSDA.account = {
