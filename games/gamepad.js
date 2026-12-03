@@ -156,11 +156,54 @@
   var announced = false, active = null;
   var ON = 0.55, OFF = 0.35;   // stick hysteresis
 
-  function pressed(gp, i) {
+  function btnDown(gp, i) {
     var b = gp.buttons[i];
     if (!b) return false;
     return typeof b === 'object' ? (b.pressed || b.value > 0.5) : b > 0.5;
   }
+  // Non-'standard' pads (common for generic USB pads on Windows) often report the
+  // D-pad as one hat axis (usually axes[9]): -1 up, -0.43 right, 0.14 down,
+  // 0.71 left, ±1.28-ish = centred. Map it onto the standard D-pad buttons.
+  function hat(gp) {
+    if (gp.mapping === 'standard') return null;
+    var v = gp.axes.length > 9 ? gp.axes[9] : null;
+    if (v === null || v === undefined || Math.abs(v) > 1.05) return null;
+    var dirs = { up: false, right: false, down: false, left: false };
+    var a = Math.round((v + 1) / (2 / 7));   // 0..7 clockwise from up
+    if (a === 7 || a === 0 || a === 1) dirs.up = true;
+    if (a >= 1 && a <= 3) dirs.right = true;
+    if (a >= 3 && a <= 5) dirs.down = true;
+    if (a >= 5 && a <= 7) dirs.left = true;
+    return dirs;
+  }
+  // ALL connected pads count at once (OR'd buttons, strongest stick). The MSI Claw
+  // and other handhelds expose their built-in pad as #0, so a plugged-in pad is
+  // #1 — reading only the first pad ignored it (Bender, Dec 3 2026).
+  function readPads() {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    var list = [];
+    for (var i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) list.push(pads[i]);
+    if (!list.length) return null;
+    var hats = list.map(hat);
+    var ax = 0, ay = 0;
+    list.forEach(function (gp) {
+      var x = gp.axes[0] || 0, y = gp.axes[1] || 0;
+      if (Math.abs(x) > Math.abs(ax)) ax = x;
+      if (Math.abs(y) > Math.abs(ay)) ay = y;
+    });
+    return {
+      axes: [ax, ay],
+      buttons: function (i) {
+        for (var k = 0; k < list.length; k++) {
+          if (btnDown(list[k], i)) return true;
+          var h = hats[k];
+          if (h && ((i === 12 && h.up) || (i === 13 && h.down) || (i === 14 && h.left) || (i === 15 && h.right))) return true;
+        }
+        return false;
+      }
+    };
+  }
+  function pressed(gp, i) { return gp.buttons(i); }
 
   function onButton(name, down) {
     if (typing()) return;
@@ -174,17 +217,13 @@
   }
 
   function frame() {
-    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    var gp = null;
-    for (var i = 0; i < pads.length; i++) {
-      if (pads[i] && pads[i].connected) { gp = pads[i]; if (active === null || gp.index === active) break; }
-    }
+    var gp = readPads();
     if (!gp) {
       if (active !== null) { releaseAll(); active = null; prev = {}; stickDir = {}; }
       requestAnimationFrame(frame);
       return;
     }
-    if (active !== gp.index) { active = gp.index; prev = {}; }
+    active = true;
     if (!announced) {
       announced = true;
       toast('🎮 Controller connected · A = action · Start = play / pause');
