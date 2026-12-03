@@ -101,7 +101,11 @@
     'angry-nerds': { cursor: true, dpad: 'cursor', BACK: 'm' },
     'poke-it': { cursor: true, dpad: 'cursor' },
     'plumber-bob': { cursor: true, dpad: 'cursor' },
-    popper: { cursor: true, dpad: 'cursor', BACK: 'm' },          // Machine Elves (machine-elves.html)
+    // Machine Elves (popper/machine-elves.html): NOT a cursor game — a cursor you point at
+    // the target is an aimbot (Angel137, Dec 3). Stick / D-pad ← → turn the wand like the
+    // keyboard (held = auto-repeat; slight tilt = slow fine aim), hold A = charge,
+    // release = fire. Menus: ↑↓ + A. Start pauses.
+    popper: { stick: 'lr', A: 'space', B: 'esc', START: 'p', BACK: 'm', repeat: ['left', 'right'] },
     blockcrush: { cursor: true, dpad: 'cursor', B: 'esc', BACK: 'm' },
     hustlers: {
       // D-pad ←→ nudge aim, ↑↓ power; X = hold to charge the shot; LB/RB = fine aim (Shift)
@@ -145,6 +149,11 @@
     var ev = new KeyboardEvent(type, { key: k[1], code: k[0], bubbles: true, cancelable: true });
     (document.activeElement && document.activeElement !== document.body ? document.activeElement : document).dispatchEvent(ev);
   }
+  function repeatKey(name) {   // an OS-style auto-repeat keydown (e.repeat = true)
+    var k = KEY[name]; if (!k || !held[name]) return;
+    var ev = new KeyboardEvent('keydown', { key: k[1], code: k[0], bubbles: true, cancelable: true, repeat: true });
+    (document.activeElement && document.activeElement !== document.body ? document.activeElement : document).dispatchEvent(ev);
+  }
   function tap(name) { send('keydown', name); setTimeout(function () { send('keyup', name); }, 60); }
   function releaseAll() { Object.keys(held).forEach(function (n) { held[n] = 1; send('keyup', n); }); }
 
@@ -182,6 +191,7 @@
   // ---- polling ----
   var prev = {};          // button index -> pressed last frame
   var stickDir = {};      // 'left'|'right'|'up'|'down' -> active
+  var rep = {};           // dir -> time of the next auto-repeat keydown
   var announced = false, active = null;
   var ON = 0.55, OFF = 0.35;   // stick hysteresis
 
@@ -378,7 +388,20 @@
     };
     Object.keys(dirs).forEach(function (d) {
       var p = dirs[d] && !typing();
-      if (p !== !!prev['dir_' + d]) { prev['dir_' + d] = p; send(p ? 'keydown' : 'keyup', d); }
+      if (p !== !!prev['dir_' + d]) {
+        prev['dir_' + d] = p; send(p ? 'keydown' : 'keyup', d);
+        if (p) rep[d] = now + 220;   // first repeat after a short delay, like a keyboard
+      } else if (p && cab.repeat && cab.repeat.indexOf(d) >= 0 && now >= (rep[d] || 0)) {
+        // held: repeat. D-pad = 30/s; stick = 6..34/s by tilt, so a slight tilt aims finely.
+        var mag = (d === 'left' || d === 'right') ? Math.abs(ax) : Math.abs(ay);
+        var viaPad = pressed(gp, BTN[d.toUpperCase()]);
+        var hz = viaPad ? 30 : 6 + 28 * Math.max(0, Math.min(1, (mag - OFF) / (1 - OFF)));
+        // catch up when frames are slow (heavy cabinet / weak phone): the turn rate
+        // follows the clock, not the frame rate — capped so a long hitch can't spin
+        var step = 1000 / hz, n = 0;
+        if (!rep[d] || now - rep[d] > 250) rep[d] = now;
+        while (now >= rep[d] && n < 6) { repeatKey(d); rep[d] += step; n++; }
+      }
     });
 
     requestAnimationFrame(frame);
