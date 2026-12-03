@@ -7,9 +7,12 @@
 // between its `/* ---- mode logic ---- */` and `/* ---- piece animation ---- */` markers —
 // everything between is pure state (rendering/FX animation is outside the slice).
 //
-// The ONE intentional deviation: the cosmetic slow-mo line `G.timeScale=.32` in startClear
-// is neutralized (the sim excludes G.timeScale from sim time — house rule, per task).
-// The timeScale lerp stays and is a no-op at 1.0.
+// The ONE intentional deviation: v1's cosmetic slow-mo (`G.timeScale=.32` in startClear,
+// lerped back over ~1 s) is replaced by the agreed fixed-tick tetris breather
+// (CLEAR_DUR .44 -> .6 for n===4, i.e. 36 ticks ≈ v1's ~598 ms of real time).
+// Bender's call 2026-12-03: KEEP THE BREATHER, in-sim, replay-exact. The residual
+// post-clear slow-mo stretch (~135 ms spread over the following second) is not
+// modeled — sub-tick per frame, imperceptible. The timeScale lerp stays, no-op at 1.0.
 // v1 Math.random (bag shuffles only) is patched to mulberry32(seed) so runs are
 // reproducible; the sim consumes the identical stream in the identical order.
 
@@ -76,10 +79,12 @@ const fns = [
   'resumeCountdown', 'resetGame', 'computeGhost', 'typingInInput',
 ].map(fn).join('\n');
 
-// cosmetic slow-mo neutralized (sim excludes timeScale from sim time)
-const startClearNeutral = fns.includes('function startClear') ? fns.replace(
-  /if\(n===4&&!RM\)G\.timeScale=\.32;/, '/* slow-mo neutralized */'
-) : (() => { throw new Error('slow-mo line not found in startClear'); })();
+// slow-mo -> fixed tetris breather (matches sim.js CLEAR_DUR_TET); CLEAR_DUR becomes
+// mutable so startClear can extend it and finishClear resets it
+const startClearNeutral = fns.includes('function startClear') ? fns
+  .replace(/if\(n===4&&!RM\)G\.timeScale=\.32;/, 'if(n===4&&!RM)CLEAR_DUR=.6;')
+  .replace('function finishClear(){', 'function finishClear(){CLEAR_DUR=.44;')
+  : (() => { throw new Error('slow-mo line not found in startClear'); })();
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -168,7 +173,7 @@ function create(seed, opts) {
 
   const program = [
     'const COLS=10, ROWS=22, HIDDEN=2, FOV=42;',
-    'const DAS=.16, ARR=.038, SOFT_INT=.06, LOCK_DELAY=.5, MAX_RESETS=15, CLEAR_DUR=.44;',
+    'const DAS=.16, ARR=.038, SOFT_INT=.06, LOCK_DELAY=.5, MAX_RESETS=15; let CLEAR_DUR=.44; // tetris breather mutates it',
     'const speedFor=lv=>Math.max(.016,Math.pow(.8-(lv-1)*.007,lv-1));',
     piecesSrc,
     'const TYPES=Object.keys(PIECES);',
@@ -181,9 +186,10 @@ function create(seed, opts) {
     'const RM=matchMedia("(prefers-reduced-motion: reduce)").matches;',
     gridSrc,
     'const inp={l:{h:false,t:0,a:0},r:{h:false,t:0,a:0},soft:false,lastDir:0};',
-    fns,
+    startClearNeutral,
     'function onKey(e){ ' + keydownBody + ' }',
     'function onKeyUp(e){ ' + keyupBody + ' }',
+    'function __testPiece(type,rot,px,py){ const def=PIECES[type]; let cells=def.cells.map(c=>[...c]); for(let i=0;i<rot;i++)cells=rotCells(cells,def.n,1); const atoms=[]; for(let i=0;i<def.cells.length;i++)atoms.push(acquireAtom(type)); return {type,def,cells,rot,px,py,group:new THREE.Group(),atoms,bonds:[],rings:[],target:new THREE.Vector3()}; }',
     'function frameUpdate(dtRaw){ const dt=dtRaw*G.timeScale;' + modeLogic + ' }',
   ].join('\n');
 
@@ -237,6 +243,8 @@ function create(seed, opts) {
     // direct controls (mirrors window key handlers the bot would send)
     keydown(code) { onKey({ code, repeat: false, preventDefault() {} }); },
     keyup(code) { onKeyUp({ code, preventDefault() {} }); },
+    // test hook: build a logic-compatible piece (for scripted board setups)
+    testPiece: (type, rot, px, py) => vm.runInContext(`__testPiece(${JSON.stringify(type)}, ${rot}, ${px}, ${py})`, ctx),
   };
 }
 

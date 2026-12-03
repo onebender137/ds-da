@@ -22,20 +22,25 @@
 //     exact by the float accumulator (~2.28 ticks/repeat average, v1's own pattern).
 //   soft drop 0.06 s/row → 3.6 ticks/row (accumulator, exact).
 //   lock delay 0.5 s → exactly 30 ticks.
-//   clear 0.44 s → 27 ticks (0.45 s, +5 ms).
+//   clear 0.44 s → 27 ticks (0.45 s, +10 ms); tetris clear 0.6 s → 36 ticks (breather).
 //   countdown 3-2-1-GO: 0.62 s/step → 149 ticks total (2.4833 s, +3 ms);
 //     pause-resume GO: 0.5 s → exactly 30 ticks.
-// G.timeScale (the slow-mo lerp after a tetra-react) is COSMETIC in v1 and does not touch
-// sim time (house rule, per task): v1's `G.timeScale=.32` line is the ONE intentional
-// v1→sim delta — sim.test.js neutralizes it in the reference and proves everything else
-// bit-identical at 60 Hz.
+// Tetris breather (Bender's call 2026-12-03: KEEP IT, in-sim, replay-exact): v1's slow-mo
+// (G.timeScale=.32 lerped back) stretched game time; the clear itself took ~598 ms of
+// real time. Modeled as a fixed 36-tick (0.6 s) tetris clear (CLEAR_DUR_TET) vs 27 ticks
+// (0.44 s) for 1–3 lines. sim.test.js models the same fixed extension in the reference
+// (v1ref.js) and proves everything else bit-identical at 60 Hz. The residual post-clear
+// slow-mo stretch (~135 ms over the following second) is unmodeled — sub-tick per frame.
 // Mechanics frozen: any tick rounding that changes feel needs Cory's sign-off (genesis lock).
 
 (function (root) {
   'use strict';
 
   const COLS = 10, ROWS = 22, HIDDEN = 2;
-  const DAS = .16, ARR = .038, SOFT_INT = .06, LOCK_DELAY = .5, MAX_RESETS = 15, CLEAR_DUR = .44;
+  const DAS = .16, ARR = .038, SOFT_INT = .06, LOCK_DELAY = .5, MAX_RESETS = 15, CLEAR_DUR = .44,
+    CLEAR_DUR_TET = .6; // tetris breather: v1's slow-mo (timeScale .32 lerp) took ~598 ms of
+                        // real time for the clear; modeled as a fixed 36-tick pause (Bender's
+                        // call, 2026-12-03: KEEP THE BREATHER, replay-exact)
   const TICK = 1 / 60;
   const speedFor = lv => Math.max(.016, Math.pow(.8 - (lv - 1) * .007, lv - 1));
 
@@ -288,6 +293,7 @@
   function startClear(rows) {
     const n = rows.length;
     s0.mode = 'clearing'; s0.clearT = 0; s0.clearRows = rows;
+    s0.clearDur = n === 4 ? CLEAR_DUR_TET : CLEAR_DUR; // tetris breather (v1 slow-mo, fixed ticks)
     s0.combo++; s0.stats.maxCombo = Math.max(s0.stats.maxCombo, s0.combo);
     let pts = [0, 100, 300, 500, 800][n] * s0.level;
     let b2b = false;
@@ -434,7 +440,7 @@
     } else if (s.mode === 'clearing') {
       s.time += TICK;
       s.clearT += TICK;
-      if (s.clearT >= CLEAR_DUR) finishClear();
+      if (s.clearT >= (s.clearDur || CLEAR_DUR)) finishClear();
     }
     s.tick++;
   }

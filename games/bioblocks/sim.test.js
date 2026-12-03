@@ -6,7 +6,8 @@
 // Both modes drive the ref and sim from the SAME per-tick input description, so any
 // divergence is a sim bug, not an input-mapping artifact.
 //
-// The only intentional v1→sim delta is the neutralized cosmetic slow-mo (G.timeScale=.32);
+// The only intentional v1→sim delta is the tetris slow-mo, replaced by the agreed
+// fixed-tick breather (CLEAR_DUR .44 -> .6 for n===4, 36 ticks ≈ v1's ~598 ms real);
 // see v1ref.js header. Everything else must be bit-identical at 60 Hz.
 
 'use strict';
@@ -16,7 +17,7 @@ const v1ref = require('./v1ref.js');
 const { mulberry32 } = v1ref;
 
 const RUNS = parseInt(process.env.RUNS || '200', 10), TICKS = 20000, EPS = 1e-12;
-const MODES = ['keyboard', 'touch'];
+const MODES = ['keyboard', 'touch', 'greedy'];
 
 // ---------- deterministic bot ----------
 function makeBot(mode, seed) {
@@ -52,6 +53,60 @@ function makeBot(mode, seed) {
     // rare pause (both modes)
     if (!paused && r > 0.997) { inp.pause = 1; paused = true; pauseRel = t + 6 + Math.floor(rng() * 20); }
     else if (paused && t === pauseRel) { inp.pause = 1; paused = false; pauseRel = -1; }
+    return inp;
+  };
+}
+
+// ---------- greedy clearing bot (touch inputs; exercises clears + tetrises = the breather) ----------
+// Plans a placement (minimize aggregate height + holes) when the piece spawns or rotates,
+// then executes: rotate -> drag toward target column (1 cell/tick, v1 touch semantics)
+// -> soft drop. Deterministic given the seed (rng only breaks score ties).
+function makeGreedyBot(seed, getState) {
+  const rng = mulberry32(seed ^ 0x600B);
+  const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+  let prev = null, cache = { rot: 0, tx: 4 };
+  return function (t) {
+    const inp = { pressL: 0, pressR: 0, upL: 0, upR: 0, softDn: 0, softUp: 0,
+      rot: 0, hard: 0, hold: 0, pause: 0, dragL: 0, dragR: 0, softdrag: 0 };
+    const s = getState();
+    if (s.mode !== 'playing' || !s.piece) return inp;
+    const p = s.piece;
+    const spawned = prev && (p.type !== prev.type || p.py < prev.py - 1);
+    if (!prev || p.type !== prev.type || p.rot !== prev.rot || spawned) {
+      const def = BioSim.PIECES[p.type];
+      let best = { score: Infinity, rot: p.rot, px: p.px };
+      for (let rot = 0; rot < 4; rot++) {
+        const cells = rotN(def.cells, def.n, rot);
+        for (let px = 0; px <= 9 - def.n; px++) {
+          let dy = 0;
+          while (BioSim.fits(s, cells, px, p.py + dy + 1)) dy++;
+          // exact 22x10 occupancy after placement
+          const occ = s.grid.map(row => row.slice());
+          for (const [cx, cy] of cells) { const gx = px + cx, gy = p.py + dy + cy; if (gy >= 0 && gy < 22) occ[gy][gx] = true; }
+          // metrics
+          let lines = 0, holes = 0, agg = 0, pits = 0, maxH = 0;
+          const h = new Array(10);
+          for (let x = 0; x < 10; x++) {
+            let top = 21; for (let y = 0; y < 22; y++) if (occ[y][x]) { top = y; break; }
+            h[x] = 21 - top; agg += h[x]; maxH = Math.max(maxH, h[x]);
+            for (let y = top + 1; y < 22; y++) if (!occ[y][x]) holes++;
+          }
+          for (let y = 0; y < 22; y++) { let full = true; for (let x = 0; x < 10; x++) if (!occ[y][x]) { full = false; break; } if (full) lines++; }
+          for (let x = 1; x < 9; x++) if (h[x] > h[x - 1] && h[x] > h[x + 1]) pits++; // local minima
+          // lines dominate; then keep it flat, low, hole-free
+          const score = -40 * lines + agg + 12 * holes + 4 * pits + 0.5 * maxH;
+          if (score < best.score || (score === best.score && rng() < .3)) best = { score, rot, px };
+        }
+      }
+      cache = { rot: best.rot, tx: best.px };
+    }
+    prev = { type: p.type, rot: p.rot, py: p.py };
+    const d = (cache.rot - p.rot + 4) % 4;
+    if (d === 1 || d === 2) inp.rot = 1;   // d===2: one CW now, finishes next tick
+    else if (d === 3) inp.rot = -1;
+    else if (p.px < cache.tx) inp.dragR = 1;
+    else if (p.px > cache.tx) inp.dragL = 1;
+    else inp.softdrag = 1;
     return inp;
   };
 }
@@ -150,7 +205,7 @@ function runMode(mode) {
     const seed = 0xBEEF0000 + run * 7919;
     const ref = v1ref.create(seed, {});
     const sim = BioSim.init(seed, {});
-    const bot = makeBot(mode, seed);
+    const bot = mode === 'greedy' ? makeGreedyBot(seed, () => ref.state()) : makeBot(mode, seed);
     // start: ref Enter from MENU (before the first frame, like a real keydown); sim start()
     ref.tick([{ t: 'keydown', code: 'Enter' }], false);
     BioSim.start(sim);
@@ -201,6 +256,57 @@ function runMode(mode) {
   return { mismatches, overRuns, totalTicks, maxScore, totalClears };
 }
 
+// ---------- scripted TETRIS breather test ----------
+// Deterministic: bottom 4 rows full except column 0, drop a vertical I into column 0.
+// This is the path that exercises the fixed-tick tetris breather (CLEAR_DUR .44 -> .6 =
+// 36 ticks). Sim and ref must match tick-for-tick through the 4-line clear.
+function tetrisBreatherTest() {
+  const seed = 0x5EED1234;
+  const ref = v1ref.create(seed, {});
+  const sim = BioSim.init(seed, {});
+  ref.tick([{ t: 'keydown', code: 'Enter' }], false);
+  BioSim.start(sim);
+  // advance both through the countdown to PLAYING (first piece has spawned)
+  for (let t = 0; t < 160; t++) { ref.tick([]); BioSim.step(sim, 0); }
+  const rm = ref.state().mode, sm = sim.mode;
+  if (rm !== 'playing' || sm !== 'playing')
+    return { pass: false, why: `not playing after countdown: ref=${rm} sim=${sm}` };
+  // board: rows 18-21 full in columns 1-9, column 0 empty
+  const rows = [];
+  for (let y = 0; y < 22; y++) { const row = []; for (let x = 0; x < 10; x++) row.push(y >= 18 && x >= 1 ? 'T' : null); rows.push(row); }
+  const cells = [];
+  const grid = rows.map((row, gy) => row.map((type, gx) => { if (!type) return null; const cell = { gx, gy, type }; cells.push(cell); return cell; }));
+  // ref (v1): G.cells is authoritative; grid is a derived view (rebuilt on clear).
+  // Cells need v1's FX fields: atom (burst reads atom.mesh.position), target (shift sets it)
+  const v1cell = c => ({ ...c, bonds: [], atom: { mesh: { position: { x: 0, y: 0, z: 0 } } }, target: { set() {} } });
+  const G = ref.rawG();
+  G.grid = grid.map(r => r.map(c => (c ? v1cell(c) : null)));
+  G.cells = cells.map(c => v1cell(c));
+  G.piece = ref.testPiece('I', 1, -2, 0); // vertical I, box col -2 -> board col 0
+  G.lockT = 0; G.gravAcc = 0; G.grounded = false; G.lowestY = 0; G.resets = 0;
+  // sim
+  sim.grid = grid.map(r => r.map(c => (c ? { ...c } : null)));
+  sim.cells = cells.map(c => ({ ...c }));
+  const idef = BioSim.PIECES.I;
+  let icells = BioSim.rotCells(idef.cells.map(c => [...c]), idef.n, 1);
+  sim.piece = { type: 'I', n: idef.n, cells: icells, rot: 1, px: -2, py: 0 };
+  sim.lockT = 0; sim.gravAcc = 0; sim.grounded = false; sim.lowestY = 0; sim.resets = 0;
+  // run to completion, compare every tick
+  let mismatches = 0, firstDiff = null, clearN = null;
+  for (let t = 0; t < 1600; t++) {
+    ref.tick([]);
+    BioSim.step(sim, 0);
+    for (const ev of sim.events.splice(0)) if (ev.t === 'clear') clearN = ev.n;
+    if (sim.mode === 'over' || ref.state().mode === 'over') break;
+    const diff = [];
+    cmp(ref.state(), simSnapshot(sim), '', diff);
+    if (diff.length) { mismatches += diff.length; if (!firstDiff) firstDiff = { tick: t, diff: diff.slice(0, 4) }; }
+  }
+  const tetrises = sim.stats.tetrises;
+  const pass = mismatches === 0 && clearN === 4 && tetrises === 1;
+  return { pass, mismatches, firstDiff, clearN, tetrises, score: sim.score };
+}
+
 let allPass = true;
 for (const mode of MODES) {
   const r = runMode(mode);
@@ -210,6 +316,12 @@ for (const mode of MODES) {
     `mismatches=${r.mismatches}, over-runs=${r.overRuns}/${RUNS}, ` +
     `ticks-compared=${r.totalTicks}, maxScore=${r.maxScore}, totalLines=${r.totalClears}`);
 }
-console.log(allPass ? `\nEQUIVALENCE GATE: PASS (${(MODES.length * RUNS)} runs, v1 @ ${v1ref.SHA} vs sim.js)`
+const tet = tetrisBreatherTest();
+allPass = allPass && tet.pass;
+console.log(`${tet.pass ? 'PASS' : 'FAIL'} tetris-breather: scripted 4-line clear — ` +
+  `mismatches=${tet.mismatches}, clearN=${tet.clearN}, tetrises=${tet.tetrises}, score=${tet.score}` +
+  (tet.firstDiff ? ` firstDiff@${tet.firstDiff.tick}=${JSON.stringify(tet.firstDiff.diff)}` : '') +
+  (tet.why ? ` why=${tet.why}` : ''));
+console.log(allPass ? `\nEQUIVALENCE GATE: PASS (${(MODES.length * RUNS)} runs + tetris breather, v1 @ ${v1ref.SHA} vs sim.js)`
   : '\nEQUIVALENCE GATE: FAIL');
 process.exit(allPass ? 0 : 1);
