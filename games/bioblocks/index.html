@@ -868,6 +868,13 @@ const K_I={ '01':[[0,0],[-2,0],[1,0],[-2,-1],[1,2]],'10':[[0,0],[2,0],[-1,0],[2,
 /* ================= THREE SCENE ================= */
 const stage=$('stage'),canvas=$('c3d');
 let renderer,scene,camera,composer,bloom;
+/* SAFE render path: no EffectComposer (no half-float render targets), render
+   straight to the canvas. Auto-enabled after a lost context — Fundy's WebView
+   drops the GL context ~1s into the menu with the composer path, while
+   direct-render cabinets (TappyCat) survive. ?safe=1 forces it, ?safe=0 clears. */
+const SAFE_KEY='dsda:bioblocks:safe';
+(function(){try{const q=new URLSearchParams(location.search).get('safe');if(q==='1')localStorage.setItem(SAFE_KEY,'1');else if(q==='0')localStorage.removeItem(SAFE_KEY);}catch(e){}})();
+const SAFE=(()=>{try{return localStorage.getItem(SAFE_KEY)==='1';}catch(e){return false;}})();
 const GFX=window.DSDAGfx?DSDAGfx.profile('bioblocks'):null;   /* house graphics tier (games/gfx.js) — AUTO/HIGH/LOW */
 let camBaseZ=30,uScaleP=800,quality=1,baseDPR=GFX?GFX.pixelRatio:Math.min(devicePixelRatio||1,COARSE?1.6:2);
 const atomTexList=[];
@@ -1943,7 +1950,17 @@ document.querySelectorAll('.diffBtn').forEach(b=>{
 });
 window.addEventListener('pointerdown',()=>{audio.ensure();if(!audio.muted)audio.startMusic();},{once:true});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(G.mode==='PLAYING'||G.mode==='CLEARING'))pauseGame();});
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();$('failMsg').textContent='GRAPHICS CONTEXT LOST — RELOAD CHAMBER';$('bootFail').classList.remove('hidden');});
+canvas.addEventListener('webglcontextlost',e=>{
+ e.preventDefault();
+ if(document.visibilityState!=='visible')return;   /* backgrounded/leaving — the browser reclaims GL; not a crash */
+ if(!SAFE){
+  /* First loss on the full pipeline: switch this device to SAFE and reload once, automatically. */
+  try{localStorage.setItem(SAFE_KEY,'1');}catch(e){}
+  let tried=false;try{tried=sessionStorage.getItem('dsda:bioblocks:safe-reload')==='1';sessionStorage.setItem('dsda:bioblocks:safe-reload','1');}catch(e){}
+  if(!tried){$('failMsg').textContent='GRAPHICS CONTEXT LOST — SWITCHING TO SAFE GRAPHICS…';$('bootFail').classList.remove('hidden');setTimeout(()=>location.reload(),900);return;}
+ }
+ $('failMsg').textContent='GRAPHICS CONTEXT LOST'+(SAFE?' (SAFE MODE)':'')+' — RELOAD CHAMBER';$('bootFail').classList.remove('hidden');
+});
 canvas.addEventListener('webglcontextrestored',()=>$('bootFail').classList.add('hidden'));
 
 /* ================= INIT THREE ================= */
@@ -1979,7 +1996,8 @@ function initThree(){
  const lg=new THREE.BufferGeometry();
  lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(24),3).setUsage(THREE.DynamicDrawUsage));
  ghostLines=new THREE.LineSegments(lg,ghostLineMat);ghostGroup.add(ghostLines);
- /* composer */
+ /* composer (skipped in SAFE: direct render, no post) */
+ if(SAFE){applySize();return;}
  composer=new EffectComposer(renderer);
  composer.addPass(new RenderPass(scene,camera));
  bloom=new UnrealBloomPass(new THREE.Vector2(800,600),.85,.45,.8);
@@ -1992,7 +2010,7 @@ function applySize(){
  const w=Math.max(2,stage.clientWidth),h=Math.max(2,stage.clientHeight);
  const dpr=baseDPR*quality;
  renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);
- composer.setPixelRatio(dpr);composer.setSize(w,h);
+ if(composer){composer.setPixelRatio(dpr);composer.setSize(w,h);}
  camera.aspect=w/h;
  const t=Math.tan(THREE.MathUtils.degToRad(FOV/2));
  camBaseZ=Math.max(11.35/t,6.55/(t*camera.aspect))+.6;
@@ -2161,7 +2179,7 @@ function loop(){
   document.documentElement.style.setProperty('--shx','0px');
   document.documentElement.style.setProperty('--shy','0px');
  }
- bloom.strength=.85+G.bloomPulse;
+ if(bloom)bloom.strength=.85+G.bloomPulse;
  G.bloomPulse*=Math.exp(-dtRaw*3.2);
  /* ---- HUD score tween ---- */
  if(Math.abs(G.dispScore-G.score)>.5){
@@ -2181,7 +2199,7 @@ function loop(){
  if(window.DSDAGfx)DSDAGfx.frame();
  if(gfxPending&&G.mode!=='PLAYING'){gfxPending();gfxPending=null;}
  if(!window.__bbBoot)window.__bbStage='FIRST FRAME (SHADERS)';
- composer.render();
+ if(composer)composer.render();else renderer.render(scene,camera);
  if(!window.__bbBoot){window.__bbBoot=true;if(window.__bbWatchdog){window.__bbWatchdog=false;$('bootFail').classList.add('hidden');}}
 }
 
@@ -2199,6 +2217,11 @@ if(window.DSDAGfx){
  DSDAGfx.onChange(()=>{const P=DSDAGfx.profile('bioblocks');if(G.mode==='PLAYING')gfxPending=()=>applyGfx(P);else applyGfx(P);});
  const gfxBtn=$('gfx-btn');
  if(gfxBtn)DSDAGfx.button(gfxBtn,'bioblocks');
+ if(SAFE&&gfxBtn){
+  const safeLbl=()=>{gfxBtn.textContent='GFX: SAFE';};safeLbl();
+  /* tapping through to HIGH opts back into the full pipeline */
+  DSDAGfx.onChange((P,mode)=>{if(mode==='high'){try{localStorage.removeItem(SAFE_KEY);sessionStorage.removeItem('dsda:bioblocks:safe-reload');}catch(e){}location.reload();}else safeLbl();});
+ }
 }
 
 /* ================= BOOT ================= */
