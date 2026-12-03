@@ -178,10 +178,25 @@ function initAnchorView() {
     // --- live cost estimate + payment card ---
     function updateCostEstimate() {
         const el = document.getElementById('costEstimate');
+        const ab = document.getElementById('anchorBtn');
+        if (ab && state.lastAnchored && !state.anchoring) {
+            // New content after a finished proof = a new proof with a new payment.
+            // Drop the spent payment so the page asks for a fresh one.
+            state.lastAnchored = null;
+            state.payment_token = null;
+            state.payment_txid = null;
+            const pt = document.getElementById('payTxid');
+            if (pt) pt.value = '';
+            const wb = document.getElementById('walletPayBtn');
+            if (wb) delete wb.dataset.busy;
+            ab.disabled = false;
+            ab.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
+        }
         const totalBytes = state.files.reduce((sum, f) => sum + f.size, 0);
         let size = totalBytes || 0;
-        if (!size) size = document.getElementById('text').value.length;
-        if (!size) { el.style.display = 'none'; return; }
+        // UTF-8 bytes, not characters — the server prices the bytes it anchors
+        if (!size) size = new TextEncoder().encode(document.getElementById('text').value).length;
+        if (!size) { el.style.display = 'none'; state.priced = false; updatePaymentCard(); if (state.onPriced) state.onPriced(); return; }
         apiPost('/api/estimate', { size, tier: state.tier }).then(({ j: est }) => {
             const custCents = est.customer_sat * 0.00002;  // @ $20/BSV
             const custStr = custCents < 0.01 ? '<0.01¢' : custCents.toFixed(2) + '¢';
@@ -192,19 +207,28 @@ function initAnchorView() {
             // update the payment card (amount + address + QR)
             state.expected_sat = Math.ceil(est.customer_sat);
             state.priced = true;  // real price known — auto-anchor allowed
+            if (state.onPriced) state.onPriced();
             updatePaymentCard();
-        }).catch(() => { el.style.display = 'none'; });
+        }).catch(() => { el.style.display = 'none'; state.priced = false; updatePaymentCard(); if (state.onPriced) state.onPriced(); });
     }
     function updatePaymentCard() {
-        const sat = state.expected_sat || 0;
-        const bsv = (sat / 1e8).toFixed(8);
-        document.getElementById('payAmount').textContent =
-            sat + ' sats (' + bsv + ' BSV)';
         document.getElementById('payAddress').textContent = NOTARY_ADDRESS;
-        // render the QR code (BIP21 URI)
-        // toFixed(8): plain decimals; (sat / 1e8) alone gives "2.6e-7", which wallets can't parse
-        const bip21 = 'bsv:' + NOTARY_ADDRESS + '?amount=' + bsv + '&label=DSDA%20Proof%20of%20Creation';
-        renderQR(bip21, document.getElementById('payQR'));
+        if (!state.priced) {
+            // No real price yet (page just loaded, or the estimate failed): show no
+            // amount and no QR, so nobody pays the 1-sat placeholder by accident.
+            document.getElementById('payAmount').textContent = '— add your file or text to get a price';
+            const qr = document.getElementById('payQR');
+            if (qr) qr.innerHTML = '';
+        } else {
+            const sat = state.expected_sat || 0;
+            const bsv = (sat / 1e8).toFixed(8);
+            document.getElementById('payAmount').textContent =
+                sat + ' sats (' + bsv + ' BSV)';
+            // render the QR code (BIP21 URI)
+            // toFixed(8): plain decimals; (sat / 1e8) alone gives "2.6e-7", which wallets can't parse
+            const bip21 = 'bsv:' + NOTARY_ADDRESS + '?amount=' + bsv + '&label=DSDA%20Proof%20of%20Creation';
+            renderQR(bip21, document.getElementById('payQR'));
+        }
         document.getElementById('paymentCard').style.display = 'block';
         // Start the polling loop (auto-detect the payment + auto-anchor)
         startPaymentPolling();
@@ -380,6 +404,105 @@ function initAnchorView() {
             }, 400);
         });
     }
+    // --- one-tap pay through a BRC-100 wallet (Fundy, BSV Browser…) ---
+    // The wallet builds + signs + broadcasts the payment itself (it picks the
+    // inputs and the fee), hands back the txid, and the normal watcher above
+    // takes it from there (0-conf → anchor). The manual QR/txid path stays as
+    // the fallback for any other wallet.
+    let notaryScriptHex = null;
+    async function getNotaryScript() {
+        if (notaryScriptHex) return notaryScriptHex;
+        // P2PKH locking script derived from NOTARY_ADDRESS (so a notary key
+        // rotation only has to change the one constant), checksum verified.
+        const ALPHA = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+        let n = 0n;
+        for (const c of NOTARY_ADDRESS) {
+            const i = ALPHA.indexOf(c);
+            if (i < 0) throw new Error('bad notary address');
+            n = n * 58n + BigInt(i);
+        }
+        const bytes = new Uint8Array(25);
+        for (let i = 24; i >= 0; i--) { bytes[i] = Number(n & 255n); n >>= 8n; }
+        const h1 = await crypto.subtle.digest('SHA-256', bytes.slice(0, 21));
+        const h2 = new Uint8Array(await crypto.subtle.digest('SHA-256', h1));
+        for (let i = 0; i < 4; i++) if (h2[i] !== bytes[21 + i]) throw new Error('notary address checksum failed');
+        if (bytes[0] !== 0x00) throw new Error('notary address is not mainnet P2PKH');
+        const hex = Array.from(bytes.slice(1, 21), b => b.toString(16).padStart(2, '0')).join('');
+        notaryScriptHex = '76a914' + hex + '88ac';
+        return notaryScriptHex;
+    }
+    function walletCanPay() {
+        return !!(window.CWI && typeof window.CWI.createAction === 'function');
+    }
+    const walletPayBtn = document.getElementById('walletPayBtn');
+    const walletPayWrap = document.getElementById('walletPayWrap');
+    function refreshWalletPay() {
+        if (!walletPayWrap) return;
+        walletPayWrap.style.display = walletCanPay() ? 'block' : 'none';
+        if (walletPayBtn && !walletPayBtn.dataset.busy) {
+            const ready = state.priced && state.expected_sat > 0;
+            walletPayBtn.disabled = !ready;
+            walletPayBtn.textContent = ready
+                ? '⚡ PAY ' + state.expected_sat + ' SATS WITH WALLET'
+                : 'ADD YOUR FILE OR TEXT FIRST';
+        }
+    }
+    state.onPriced = refreshWalletPay;
+    // Wallets can inject window.CWI a moment after load (or after unlock)
+    refreshWalletPay();
+    let cwiChecks = 0;
+    const cwiTimer = setInterval(() => {
+        refreshWalletPay();
+        if (walletCanPay() || ++cwiChecks > 20) clearInterval(cwiTimer);
+    }, 500);
+    window.addEventListener('focus', refreshWalletPay);
+
+    if (walletPayBtn) walletPayBtn.addEventListener('click', async () => {
+        const statusEl = document.getElementById('payStatus');
+        const err = document.getElementById('err');
+        err.style.display = 'none';
+        if (!walletCanPay()) { refreshWalletPay(); return; }
+        if (!state.priced || !(state.expected_sat > 0)) return;
+        const sat = state.expected_sat;
+        walletPayBtn.dataset.busy = '1';
+        walletPayBtn.disabled = true;
+        walletPayBtn.textContent = 'CONFIRM IN YOUR WALLET…';
+        try {
+            const lockingScript = await getNotaryScript();
+            const res = await window.CWI.createAction({
+                description: 'DSDA Proof of Creation fee',
+                outputs: [{
+                    lockingScript,
+                    satoshis: sat,
+                    outputDescription: 'Proof of Creation fee'
+                }],
+                labels: ['dsda-proof'],
+                options: {
+                    // Broadcast before returning, so a failed broadcast is an
+                    // error here instead of a txid that never hits the network
+                    acceptDelayedBroadcast: false,
+                    randomizeOutputs: false
+                }
+            });
+            const txid = res && res.txid;
+            if (!txid || !/^[0-9a-f]{64}$/i.test(txid)) throw new Error('wallet did not return a txid');
+            const payTxidEl = document.getElementById('payTxid');
+            payTxidEl.value = txid;
+            if (statusEl) statusEl.innerHTML = '⚡ Paid from your wallet — checking the network…';
+            walletPayBtn.textContent = '✓ PAID ' + sat + ' SATS';
+            startPaymentPolling();
+        } catch (e) {
+            delete walletPayBtn.dataset.busy;
+            refreshWalletPay();
+            const msg = String((e && (e.message || e.description)) || e);
+            const cancelled = /cancel|denied|reject|abort|user/i.test(msg);
+            err.textContent = cancelled
+                ? 'Payment cancelled in your wallet — nothing was sent.'
+                : 'Wallet payment failed: ' + msg + ' — you can still pay with the QR code + paste the txid.';
+            err.style.display = 'block';
+        }
+    });
+
     function renderQR(data, el) {
         if (!el) return;
         el.innerHTML = '';
@@ -397,7 +520,22 @@ function initAnchorView() {
 
     // --- anchor (verify payment first, then anchor all files) ---
     const anchorBtn = document.getElementById('anchorBtn');
+    // What exactly is being anchored right now: payment + tier + content.
+    // Used to stop the same proof being anchored twice (double tap, auto-anchor
+    // racing a manual click) — a second run would spend from an already-spent
+    // token, fail, and replace the good certificate with an error.
+    function anchorSignature() {
+        const t = document.getElementById('text').value;
+        return [document.getElementById('payTxid').value.trim(), state.tier, t,
+            state.files.map(f => f.name + ':' + f.size).join('|')].join('\u0001');
+    }
     if (anchorBtn) anchorBtn.addEventListener('click', () => {
+        if (state.anchoring) return;                       // a run is already in flight
+        if (state.lastAnchored && state.lastAnchored === anchorSignature()) {
+            const card = document.getElementById('resultCard');
+            if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth' });
+            return;                                        // already anchored — keep the certificate
+        }
         const err = document.getElementById('err');
         err.style.display = 'none';
         const text = document.getElementById('text').value;
@@ -405,10 +543,13 @@ function initAnchorView() {
             err.textContent = 'Add a file or paste text first.'; err.style.display = 'block'; return;
         }
         anchorBtn.disabled = true; anchorBtn.textContent = 'VERIFYING PAYMENT…';
+        state.anchoring = true;
+        const runSig = anchorSignature();
         // Step 1: verify the payment (no payment, no anchor)
         const payTxid = document.getElementById('payTxid').value.trim();
         if (!/^[0-9a-f]{64}$/i.test(payTxid)) {
             err.textContent = 'Paste your payment txid first (step 3).'; err.style.display = 'block';
+            state.anchoring = false;
             anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return;
         }
         // A payment txid is verified ONCE. The server consumes it and mints a token;
@@ -423,7 +564,7 @@ function initAnchorView() {
             .then(({ j: pay }) => {
                 if (!pay.paid) {
                     err.textContent = 'Payment not verified: ' + (pay.reason || 'unknown');
-                    err.style.display = 'block'; anchorBtn.disabled = false;
+                    err.style.display = 'block'; anchorBtn.disabled = false; state.anchoring = false;
                     anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return null;
                 }
                 // The server mints a one-time payment token tied to the txid
@@ -447,22 +588,39 @@ function initAnchorView() {
                         tier: state.tier,
                         filename: ''
                     }];
-                return anchorBatch(filesToAnchor, anchorBtn, err);
+                return anchorBatch(filesToAnchor, anchorBtn, err, runSig);
             })
-            .catch(e => { anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
+            .catch(e => { state.anchoring = false; anchorBtn.disabled = false; anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
                 err.textContent = String(e); err.style.display = 'block'; });
     });
 
     // Anchor files one at a time (in sequence)
-    function anchorBatch(files, anchorBtn, errEl) {
+    function anchorBatch(files, anchorBtn, errEl, runSig) {
         const results = [];
         let i = 0;
         function next() {
             if (i >= files.length) {
-                // All done — show the results
-                anchorBtn.disabled = false;
-                anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
-                showBatchResults(results);
+                state.anchoring = false;
+                const anyOk = results.some(r => !r.error);
+                if (anyOk) {
+                    // Done: this exact proof is anchored. Lock the button until the
+                    // content or payment changes, so it can't be run (and fail) again.
+                    state.lastAnchored = runSig;
+                    state.hasCertificate = true;
+                    anchorBtn.disabled = true;
+                    anchorBtn.textContent = '✓ ANCHORED — change the file/text to anchor another';
+                    showBatchResults(results);
+                } else {
+                    anchorBtn.disabled = false;
+                    anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV';
+                    if (state.hasCertificate) {
+                        // Keep the certificate that's already on screen; report the error above it
+                        errEl.textContent = 'Anchor failed: ' + results.map(r => r.error).join('; ');
+                        errEl.style.display = 'block';
+                    } else {
+                        showBatchResults(results);
+                    }
+                }
                 return;
             }
             anchorBtn.textContent = 'ANCHORING ' + (i + 1) + '/' + files.length + '…';
