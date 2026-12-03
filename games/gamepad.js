@@ -37,7 +37,9 @@
     shift: ['ShiftLeft', 'Shift'],
     a: ['KeyA', 'a'], d: ['KeyD', 'd'], e: ['KeyE', 'e'], f: ['KeyF', 'f'], m: ['KeyM', 'm'],
     p: ['KeyP', 'p'], q: ['KeyQ', 'q'], r: ['KeyR', 'r'], t: ['KeyT', 't'], x: ['KeyX', 'x'],
-    bl: ['BracketLeft', '['], br: ['BracketRight', ']']
+    bl: ['BracketLeft', '['], br: ['BracketRight', ']'],
+    w: ['KeyW', 'w'], s: ['KeyS', 's'], c: ['KeyC', 'c'], v: ['KeyV', 'v'], g: ['KeyG', 'g'], h: ['KeyH', 'h'],
+    tab: ['Tab', 'Tab'], backspace: ['Backspace', 'Backspace']
   };
 
   // ---- standard gamepad button indices ----
@@ -85,6 +87,33 @@
       stick: 'all', A: 'up', RT: 'up', LT: 'down', B: 'space', X: 'e', Y: 'f', RB: 'q',
       START: 'p', BACK: 'm', LB: 'bl',
       confirm: [{ sel: '.screen.show', key: 'enter' }]
+    },
+
+    /* ---- phase 2 ----
+       cursor: a virtual mouse. Left stick = fast cursor, right stick = fine aim,
+       hold A = mouse button (press / drag / release, menus too). dpad: 'cursor'
+       nudges the cursor; 'keys' sends arrows like phase 1. */
+    stunts: {
+      // keys only (Escape = quit to menu here, so B is a trick, never Escape)
+      stick: 'all', A: 'space', X: 'a', Y: 'w', B: 's', RB: 'd', LB: 'r', BACK: 't',
+      confirm: ['#goAgain', '#startBtn']
+    },
+    'angry-nerds': { cursor: true, dpad: 'cursor', BACK: 'm' },
+    'poke-it': { cursor: true, dpad: 'cursor' },
+    'plumber-bob': { cursor: true, dpad: 'cursor' },
+    popper: { cursor: true, dpad: 'cursor', BACK: 'm' },          // Machine Elves (machine-elves.html)
+    blockcrush: { cursor: true, dpad: 'cursor', B: 'esc', BACK: 'm' },
+    hustlers: {
+      // D-pad ←→ nudge aim, ↑↓ power; X = hold to charge the shot; LB/RB = fine aim (Shift)
+      cursor: true, dpad: 'keys', X: 'space', LB: 'shift', RB: 'shift', Y: 'c', B: 'esc', BACK: 'm'
+    },
+    links: {
+      // D-pad ↑↓ = club; X = shot; LB/RB = club −/+; Y = target cam; B = pause
+      cursor: true, dpad: 'keys', X: 'space', LB: 'q', RB: 'e', Y: 't', B: 'esc', BACK: 'v'
+    },
+    beaverz: {
+      // D-pad = move / aim; X = hold to charge; RB = jump, LB = backflip; Y = weapons; B = pause
+      cursor: true, dpad: 'keys', X: 'space', RB: 'enter', LB: 'shift', Y: 'tab', B: 'esc', BACK: 'm'
     }
   };
 
@@ -185,14 +214,17 @@
     for (var i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) list.push(pads[i]);
     if (!list.length) return null;
     var hats = list.map(hat);
-    var ax = 0, ay = 0;
+    var ax = 0, ay = 0, rx = 0, ry = 0;
     list.forEach(function (gp) {
       var x = gp.axes[0] || 0, y = gp.axes[1] || 0;
       if (Math.abs(x) > Math.abs(ax)) ax = x;
       if (Math.abs(y) > Math.abs(ay)) ay = y;
+      var x2 = gp.axes[2] || 0, y2 = gp.axes[3] || 0;   // right stick (standard mapping)
+      if (Math.abs(x2) > Math.abs(rx)) rx = x2;
+      if (Math.abs(y2) > Math.abs(ry)) ry = y2;
     });
     return {
-      axes: [ax, ay],
+      axes: [ax, ay, rx, ry],
       buttons: function (i) {
         for (var k = 0; k < list.length; k++) {
           if (btnDown(list[k], i)) return true;
@@ -205,8 +237,80 @@
   }
   function pressed(gp, i) { return gp.buttons(i); }
 
+  /* ---- virtual mouse (phase 2) ----
+     Pointer + mouse events at the cursor, pointerType 'mouse', pointerId 1 (what a
+     real mouse uses). While A is held the target is "captured" like a real drag:
+     moves/up go to the element that got the down. setPointerCapture on our id is
+     made safe (it throws for pointers the browser didn't create). */
+  var VID = 1;
+  var cur = { x: innerWidth / 2, y: innerHeight / 2, el: null, down: null, shownAt: 0, on: false };
+  if (cab.cursor) {
+    ['setPointerCapture', 'releasePointerCapture'].forEach(function (fn) {
+      var orig = Element.prototype[fn];
+      if (!orig) return;
+      Element.prototype[fn] = function (id) {
+        try { return orig.call(this, id); } catch (e) { if (id === VID && cur.on) return; throw e; }
+      };
+    });
+  }
+  function cursorEl() {
+    if (cur.el || !document.body) return cur.el;
+    var d = document.createElement('div');
+    d.setAttribute('aria-hidden', 'true');
+    d.style.cssText = 'position:fixed;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;z-index:2147483000;' +
+      'pointer-events:none;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 2px rgba(0,0,0,.55),0 0 14px rgba(0,229,255,.9);' +
+      'background:radial-gradient(circle,#fff 0 2px,transparent 3px);transition:opacity .25s,transform .08s;opacity:0';
+    document.body.appendChild(d);
+    return (cur.el = d);
+  }
+  function drawCursor() {
+    var d = cursorEl(); if (!d) return;
+    d.style.left = cur.x + 'px'; d.style.top = cur.y + 'px';
+    d.style.opacity = cur.on ? '1' : '0';
+    d.style.transform = cur.down ? 'scale(.8)' : 'scale(1)';
+  }
+  function targetAt() { return document.elementFromPoint(cur.x, cur.y) || document.body; }
+  function firePointer(type, target) {
+    var o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cur.x, clientY: cur.y,
+              screenX: cur.x, screenY: cur.y, pointerId: VID, pointerType: 'mouse', isPrimary: true,
+              button: type === 'pointermove' ? -1 : 0, buttons: (type === 'pointerup' || !cur.down) ? 0 : 1,
+              width: 1, height: 1, pressure: cur.down && type !== 'pointerup' ? 0.5 : 0 };
+    target.dispatchEvent(new PointerEvent(type, o));
+    var mt = { pointerdown: 'mousedown', pointermove: 'mousemove', pointerup: 'mouseup' }[type];
+    o.button = type === 'pointermove' ? 0 : 0;
+    target.dispatchEvent(new MouseEvent(mt, o));
+  }
+  function cursorMove(dx, dy) {
+    if (!dx && !dy) return;
+    cur.x = Math.max(0, Math.min(innerWidth - 1, cur.x + dx));
+    cur.y = Math.max(0, Math.min(innerHeight - 1, cur.y + dy));
+    cur.on = true; cur.shownAt = performance.now();
+    drawCursor();
+    firePointer('pointermove', cur.down || targetAt());
+  }
+  function cursorButton(down) {
+    cur.on = true; cur.shownAt = performance.now();
+    if (down) {
+      var t = targetAt();
+      cur.down = t;
+      firePointer('pointerdown', t);
+    } else if (cur.down) {
+      var downT = cur.down, upT = targetAt();
+      firePointer('pointerup', downT);
+      cur.down = null;
+      // a real click lands where down and up share an ancestor; buttons/links via .click()
+      if (downT === upT || downT.contains(upT) || upT.contains(downT)) {
+        var act = upT.closest && upT.closest('a,button,[role="button"],label,summary,input,select,.btn');
+        if (act) act.click();
+        else upT.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: cur.x, clientY: cur.y }));
+      }
+    }
+    drawCursor();
+  }
+
   function onButton(name, down) {
     if (typing()) return;
+    if (cab.cursor && name === 'A') { cursorButton(down); return; }
     if (name === 'A' || name === 'START') {
       if (down && confirmMenu()) { prev['_confirmed_' + name] = true; return; }
       if (!down && prev['_confirmed_' + name]) { delete prev['_confirmed_' + name]; return; }
@@ -226,7 +330,8 @@
     active = true;
     if (!announced) {
       announced = true;
-      toast('🎮 Controller connected · A = action · Start = play / pause');
+      toast(cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click / drag'
+                       : '🎮 Controller connected · A = action · Start = play / pause');
       // the reveal press is swallowed: mark everything currently down as seen
       Object.keys(BTN).forEach(function (n) { prev[n] = pressed(gp, BTN[n]); });
     }
@@ -237,8 +342,27 @@
       if (p !== !!prev[n]) { prev[n] = p; onButton(n, p); }
     });
 
+    var now = performance.now();
+    var dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
+    if (cab.cursor) {
+      // left stick: fast cursor (squared response), right stick: fine aim
+      var sz = Math.min(innerWidth, innerHeight);
+      var dz = function (v) { return Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85; };
+      var lx = dz(gp.axes[0]), ly = dz(gp.axes[1]), rx = dz(gp.axes[2]), ry = dz(gp.axes[3]);
+      var fast = 1.5 * sz, fine = 0.22 * sz;
+      var mx = (lx * Math.abs(lx)) * fast + rx * fine, my = (ly * Math.abs(ly)) * fast + ry * fine;
+      if (cab.dpad === 'cursor') {
+        var nudge = 0.12 * sz;
+        if (pressed(gp, BTN.LEFT)) mx -= nudge; if (pressed(gp, BTN.RIGHT)) mx += nudge;
+        if (pressed(gp, BTN.UP)) my -= nudge; if (pressed(gp, BTN.DOWN)) my += nudge;
+      }
+      if (mx || my) cursorMove(mx * dt, my * dt);
+      if (cur.on && !cur.down && now - cur.shownAt > 6000) { cur.on = false; drawCursor(); }
+      if (cab.dpad === 'cursor') { requestAnimationFrame(frame); return; }
+    }
+
     // directions: D-pad (all four) OR left stick (allowed directions only)
-    var ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+    var ax = cab.cursor ? 0 : (gp.axes[0] || 0), ay = cab.cursor ? 0 : (gp.axes[1] || 0);
     var allow = cab.stick || 'all';
     function stick(dir, v) {
       var ok = allow === 'all' || (allow !== 'none' && (dir === 'left' || dir === 'right' || (allow === 'lrd' && dir === 'down')));
@@ -260,10 +384,11 @@
     requestAnimationFrame(frame);
   }
 
-  window.addEventListener('blur', releaseAll);
+  window.addEventListener('blur', function () { releaseAll(); if (cur.down) cursorButton(false); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) releaseAll(); });
   window.addEventListener('gamepaddisconnected', function () { releaseAll(); });
   requestAnimationFrame(frame);
 
-  window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll };
+  window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll, cursor: function () { return { x: cur.x, y: cur.y, on: cur.on, down: !!cur.down }; },
+    cursorTo: function (x, y) { if (cab.cursor) cursorMove(x - cur.x, y - cur.y); } };
 })();
