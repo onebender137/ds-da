@@ -37,8 +37,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <script>
-window.__bbBoot=false;
-setTimeout(function(){ if(!window.__bbBoot){ var f=document.getElementById('bootFail'); if(f){f.classList.remove('hidden'); var m=document.getElementById('failMsg'); if(m) m.textContent='RENDER CORE FAILED TO INITIALIZE — CHECK NETWORK & RELOAD';} } },8000);
+/* Boot watchdog. Slow in-app browsers (Fundy's WebView) can take well over 8s to
+   pull three.js and compile the first shaders, so: a longer leash, a stage name in
+   the message (tells us WHERE it stalled), and the first frame that does land
+   takes the overlay back down (window.__bbWatchdog) instead of leaving it stuck. */
+window.__bbBoot=false;window.__bbStage='LOADING 3D ENGINE';window.__bbWatchdog=false;
+setTimeout(function(){ if(!window.__bbBoot){ var f=document.getElementById('bootFail'); if(f){window.__bbWatchdog=true;f.classList.remove('hidden'); var m=document.getElementById('failMsg'); if(m) m.textContent='STILL STARTING — STUCK AT: '+window.__bbStage+'. IT MAY STILL COME UP; IF NOT, RELOAD';} } },20000);
 </script>
 <script type="importmap">
 {"imports":{
@@ -570,6 +574,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+window.__bbStage='BUILDING CHAMBER';
 
 /* ================= UTILS / CONSTANTS ================= */
 const $=id=>document.getElementById(id);
@@ -2175,8 +2180,9 @@ function loop(){
  }
  if(window.DSDAGfx)DSDAGfx.frame();
  if(gfxPending&&G.mode!=='PLAYING'){gfxPending();gfxPending=null;}
+ if(!window.__bbBoot)window.__bbStage='FIRST FRAME (SHADERS)';
  composer.render();
- window.__bbBoot=true;
+ if(!window.__bbBoot){window.__bbBoot=true;if(window.__bbWatchdog){window.__bbWatchdog=false;$('bootFail').classList.add('hidden');}}
 }
 
 /* ================= GFX TIERS (house DSDAGfx) =================
@@ -2198,7 +2204,9 @@ if(window.DSDAGfx){
 /* ================= BOOT ================= */
 try{
  buildGradDefs();
+ window.__bbStage='CREATING WEBGL CONTEXT';
  initThree();
+ window.__bbStage='STARTING LOOP';
  G.grid=emptyGrid();
  for(let i=0;i<5;i++)G.queue.push(bagDraw());
  refreshAll();renderTop3();
