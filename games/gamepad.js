@@ -51,38 +51,47 @@
   //        fire it; 'all'). The D-pad always sends all four.
   var CABS = {
     dropblock: {
+      menus: ['#menu', '#pause', '#scores'], keyMenus: true,
       stick: 'lrd', A: 'space', B: 'esc', START: 'p', BACK: 'm',
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
     shatterblock: {
+      menus: ['#menu', '#pause', '#scores'], keyMenus: true,
       stick: 'lr', A: 'space', B: 'esc', START: 'p', BACK: 'm',
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
     slipstream: {
+      menus: ['#menu', '#scores'], keyMenus: true,
       stick: 'lr', A: 'space', B: 'esc', START: 'enter',
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
     tappycat: {
+      menus: ['#start-screen', '#gameover-screen'],
       stick: 'none', A: 'space', RT: 'space',
       confirm: ['#restart-btn', '#start-btn']
     },
     'cookie-frog': {
+      menus: ['#titleScreen', '#cardScreen', '#overScreen', '#pauseScreen', '#scoresOv'],
       stick: 'all', A: 'enter', B: 'esc', START: 'p', BACK: 'm',
       confirm: ['#btnResume', '#btnAgain', '#btnPlay']
     },
     chicken: {
+      menus: ['[id^="scr-"]:not(#scr-loading)'],
       stick: 'all', A: 'enter', B: 'esc', START: 'p', BACK: 'm',
       confirm: ['#btn-resume', '#btn-next', '#btn-retry', '#btn-replay', '#btn-win-again', '#btn-play']
     },
     pipebombs: {
+      menus: ['[id^="ov"]'],
       stick: 'all', A: 'space', X: 'x', B: 'esc', START: 'p', BACK: 'm',
       confirm: ['#btnResume', '#btnNext', '#btnRetry', '#btnEndless', '#btnStart']
     },
     'dragon-slalom': {
+      menus: ['#menu', '#endPanel', '#pausePanel', '#scoresPanel'],
       stick: 'all', A: 'space', RT: 'shift', START: 'p', BACK: 'm',
       confirm: ['#resumeBtn', '#againBtn', '#startBtn']
     },
     'neon-circuit': {
+      menus: ['.screen.show'], keyMenus: true,
       // KEY_ALIAS: up=gas, down=brake, space/shift=drift, e/t=turbo, f/x=fire, q=oil
       stick: 'all', A: 'up', RT: 'up', LT: 'down', B: 'space', X: 'e', Y: 'f', RB: 'q',
       START: 'p', BACK: 'm', LB: 'bl',
@@ -94,30 +103,39 @@
        hold A = mouse button (press / drag / release, menus too). dpad: 'cursor'
        nudges the cursor; 'keys' sends arrows like phase 1. */
     stunts: {
+      menus: ['#menu', '#boardOverlay', '#gameover'],
       // keys only (Escape = quit to menu here, so B is a trick, never Escape)
       stick: 'all', A: 'space', X: 'a', Y: 'w', B: 's', RB: 'd', LB: 'r', BACK: 't',
       confirm: ['#goAgain', '#startBtn']
     },
-    'angry-nerds': { cursor: true, dpad: 'cursor', BACK: 'm' },
-    'poke-it': { cursor: true, dpad: 'cursor' },
-    'plumber-bob': { cursor: true, dpad: 'cursor' },
+    'angry-nerds': {
+      menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
+    'poke-it': {
+      menus: ['#menu', '#pause', '#roundend', '#board'], cursor: true, dpad: 'cursor', pause: '#btn-pause' },
+    'plumber-bob': {
+      menus: ['#menu', '#over'], cursor: true, dpad: 'cursor' },
     // Machine Elves (popper/machine-elves.html): NOT a cursor game — a cursor you point at
     // the target is an aimbot (Angel137, Dec 3). Stick / D-pad ← → turn the wand like the
     // keyboard (held = auto-repeat; slight tilt = slow fine aim), hold A = charge,
     // release = fire. Menus: ↑↓ + A. Start pauses.
-    popper: { stick: 'lr', A: 'space', B: 'esc', START: 'p', BACK: 'm', repeat: ['left', 'right'] },
-    blockcrush: { cursor: true, dpad: 'cursor', B: 'esc', BACK: 'm' },
+    popper: {
+      menus: ['#menu', '#scores', '#help', '#pause', '#overlay'], keyMenus: true, stick: 'lr', A: 'space', B: 'esc', START: 'p', BACK: 'm', repeat: ['left', 'right'] },
+    blockcrush: {
+      menus: ['[id$="Ov"]'], cursor: true, dpad: 'cursor', B: 'esc', START: 'esc', BACK: 'm' },
     hustlers: {
+      menus: ['#menuOverlay', '#pauseOverlay', '#endOverlay', '#boardOverlay', '#helpOverlay'],
       // D-pad ←→ nudge aim, ↑↓ power; X = hold to charge the shot; LB/RB = fine aim (Shift)
-      cursor: true, dpad: 'keys', X: 'space', LB: 'shift', RB: 'shift', Y: 'c', B: 'esc', BACK: 'm'
+      cursor: true, dpad: 'keys', X: 'space', LB: 'shift', RB: 'shift', Y: 'c', B: 'esc', START: 'esc', BACK: 'm'
     },
     links: {
+      menus: ['#lobby', '#pauseModal', '#summary', '#cardModal', '#helpModal', '#lbModal'],
       // D-pad ↑↓ = club; X = shot; LB/RB = club −/+; Y = target cam; B = pause
-      cursor: true, dpad: 'keys', X: 'space', LB: 'q', RB: 'e', Y: 't', B: 'esc', BACK: 'v'
+      cursor: true, dpad: 'keys', X: 'space', LB: 'q', RB: 'e', Y: 't', B: 'esc', START: 'esc', BACK: 'v'
     },
     beaverz: {
+      menus: ['#titleScreen', '#setupScreen', '#pauseScreen', '#overScreen', '#scoresOv', '#howScreen'],
       // D-pad = move / aim; X = hold to charge; RB = jump, LB = backflip; Y = weapons; B = pause
-      cursor: true, dpad: 'keys', X: 'space', RB: 'enter', LB: 'shift', Y: 'tab', B: 'esc', BACK: 'm'
+      cursor: true, dpad: 'keys', X: 'space', RB: 'enter', LB: 'shift', Y: 'tab', B: 'esc', BACK: 'm', pause: '#btnPause'
     }
   };
 
@@ -296,7 +314,7 @@
     if (!dx && !dy) return;
     cur.x = Math.max(0, Math.min(innerWidth - 1, cur.x + dx));
     cur.y = Math.max(0, Math.min(innerHeight - 1, cur.y + dy));
-    cur.on = true; cur.shownAt = performance.now();
+    cur.on = true; cur.shownAt = cur.movedAt = performance.now();
     drawCursor();
     firePointer('pointermove', cur.down || targetAt());
   }
@@ -336,7 +354,266 @@
     return true;
   }
 
+  /* ==================== menu mode ====================
+     When one of the cabinet's `menus` screens is up (title, pause, game over,
+     scores…), the pad drives the MENU, not the game: D-pad/stick move a glowing
+     highlight between that screen's buttons, A = select, B = back.
+     Cabinets with keyboard-driven menus (`keyMenus`) keep their own ↑↓/Enter nav.
+     ☰ Menu (Start) on any menu = the live leaderboards drop-down.            */
+  var FOCUSABLE = 'button:not([disabled]), a[href], [role="button"], [role="radio"], [role="tab"], select, summary, ' +
+                  'input:not([type="hidden"]):not([disabled]), [tabindex]:not([tabindex="-1"])';
+  var menuCache = { t: 0, top: null };
+  function menuTop() {
+    var now = performance.now();
+    if (now - menuCache.t < 150) return menuCache.top;
+    menuCache.t = now; menuCache.top = null;
+    var list = cab.menus || [];
+    for (var i = 0; i < list.length; i++) {
+      var els = document.querySelectorAll(list[i]);
+      for (var j = 0; j < els.length; j++) {
+        if (!visible(els[j])) continue;
+        // a screen with nothing to press ("GET READY…" cards, splashes) isn't a menu — let input through
+        if (!els[j].querySelector(FOCUSABLE) || !focusables(els[j]).length) continue;
+        // topmost = last in document order (modals sit after the screens they cover)
+        if (!menuCache.top || (menuCache.top.compareDocumentPosition(els[j]) & Node.DOCUMENT_POSITION_FOLLOWING)) menuCache.top = els[j];
+      }
+    }
+    return menuCache.top;
+  }
+  function menuActive() { return !!menuTop(); }
+  function focusables(root) {
+    return Array.prototype.filter.call(root.querySelectorAll(FOCUSABLE), function (el) { return visible(el); });
+  }
+  var focusEl = null;
+  function setFocus(el) {
+    if (focusEl && focusEl !== el) focusEl.classList.remove('dsda-pad-focus');
+    focusEl = el;
+    if (!el) return;
+    el.classList.add('dsda-pad-focus');
+    try { el.focus({ preventScroll: true }); } catch (e) {}
+    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+  }
+  function primaryIn(root, items) {
+    var c = cab.confirm || [];
+    for (var i = 0; i < c.length; i++) {
+      if (typeof c[i] === 'string') { var b = root.querySelector(c[i]); if (b && items.indexOf(b) >= 0) return b; }
+    }
+    var cls = items.filter(function (x) { return x.matches('.primary, .btn.primary, .pulse'); })[0];
+    if (cls) return cls;
+    // name match: play / start / resume / again beats whatever sits first in DOM (often a back-to-arcade link)
+    var PRIMARY_RE = /^\W*(play|start|tee off|resume|continue|play again|again|retry|go)\b/i;
+    var named = items.filter(function (x) { return x.tagName !== 'INPUT' && x.tagName !== 'TEXTAREA' && x.tagName !== 'SELECT'; }).filter(function (x) { return PRIMARY_RE.test((x.textContent || '').trim()) || /play|start|resume|again|retry/i.test(x.id || ''); })[0];
+    if (named) return named;
+    var notOut = items.filter(function (x) { return x.tagName !== 'INPUT' && !(x.tagName === 'A' && /\/games\/?$/.test(x.getAttribute('href') || '')); })[0];
+    return notOut || items[0];
+  }
+  function ensureFocus() {
+    var top = menuTop(); if (!top) { if (focusEl) setFocus(null); return null; }
+    var items = focusables(top);
+    if (!items.length) return null;
+    if (!focusEl || items.indexOf(focusEl) < 0) setFocus(primaryIn(top, items));
+    return items;
+  }
+  function moveFocus(dir) {
+    var items = ensureFocus(); if (!items || !focusEl) return;
+    var a = focusEl.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    var best = null, bs = 1e9;
+    items.forEach(function (el) {
+      if (el === focusEl) return;
+      var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      var dx = x - ax, dy = y - ay, main, off;
+      if (dir === 'left') { main = -dx; off = Math.abs(dy); }
+      else if (dir === 'right') { main = dx; off = Math.abs(dy); }
+      else if (dir === 'up') { main = -dy; off = Math.abs(dx); }
+      else { main = dy; off = Math.abs(dx); }
+      if (main <= 4) return;                       // must actually be in that direction
+      var score = main + off * 2.2;
+      if (score < bs) { bs = score; best = el; }
+    });
+    if (best) setFocus(best);
+  }
+  function selectFocused() {
+    ensureFocus();
+    if (!focusEl) return;
+    if (focusEl.tagName === 'INPUT' && /^(text|search|email|number|tel)?$/i.test(focusEl.type || '')) return;  // can't type with a pad
+    focusEl.click();
+    menuCache.t = 0;
+  }
+  var BACK_RE = /^\s*(?:[←‹<✕×]\s*)?(back|close|cancel|done|resume|continue|return|ok|got it|main menu|menu)\b/i;
+  // B on a pause screen always means "get me back in the game"
+  function resumeFrom(top) {
+    var r = focusables(top).filter(function (x) {
+      return /^\W*(resume|continue|unpause|back to game|keep playing)/i.test((x.textContent || '').trim()) || /resume/i.test(x.id || '');
+    })[0];
+    if (r) { r.click(); return; }
+    tap(typeof cab.START === 'string' ? cab.START : 'esc');
+  }
+  function goBack() {
+    var top = menuTop();
+    if (top) {
+      var items = focusables(top), pick = null, rank = 99;
+      items.forEach(function (el) {
+        var t = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (/^[✕×xX]$/.test(t)) t = 'close';
+        var m = BACK_RE.exec(t); if (!m) return;
+        var w = m[1].toLowerCase(), r = /close|back|cancel|done|ok|got it/.test(w) ? 0 : /resume|continue|return/.test(w) ? 1 : 2;
+        if (r < rank) { rank = r; pick = el; }
+      });
+      if (pick) { pick.click(); menuCache.t = 0; return; }
+    }
+    tap('esc');
+    menuCache.t = 0;
+  }
+
+  /* ==================== live leaderboards drop-down ==================== */
+  var NAMES = { dropblock: 'DropBlock', shatterblock: 'ShatterBlock', popper: 'Machine Elves', slipstream: 'Slipstream',
+    stunts: 'STUNTS', blockcrush: 'BlockCrush', 'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom',
+    tappycat: 'TappyCat', 'angry-nerds': 'Angry Nerds', 'cookie-frog': 'Cookie Frog', beaverz: 'Beaverz',
+    'neon-circuit': 'Neon Circuit', 'poke-it': 'Poke It', pipebombs: 'Pipebombs', chicken: 'Chicken', links: 'Links',
+    hustlers: 'Hustlers', bioblocks: 'Bioblocks' };
+  var board = { open: false, el: null, tabs: [], tab: 0, all: null, daily: null, timer: 0, at: 0 };
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function fmtN(n) { try { return Number(n).toLocaleString(); } catch (e) { return String(n); } }
+  function ago(d) {
+    var s = Math.max(0, (Date.now() - d) / 1000);
+    return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + 'm ago' : s < 129600 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago';
+  }
+  function meMatch(e) {
+    try {
+      var h = window.DSDA && DSDA.member && DSDA.member();
+      if (h && e.h && String(e.h).toLowerCase() === String(h).toLowerCase()) return true;
+      var ini = (localStorage.getItem('dsda-initials') || '').toUpperCase();
+      return !e.h && !!ini && e.n === ini;
+    } catch (x) { return false; }
+  }
+  function modeLabel(id) {
+    var i = id.indexOf('_'); if (i < 0) return 'All-time';
+    var m = id.slice(i + 1); return m.charAt(0).toUpperCase() + m.slice(1);
+  }
+  function boardCss() {
+    if (document.getElementById('dsda-pad-css')) return;
+    var st = document.createElement('style'); st.id = 'dsda-pad-css';
+    st.textContent =
+      '.dsda-pad-focus{outline:3px solid #00e5ff!important;outline-offset:3px!important;box-shadow:0 0 0 6px rgba(0,229,255,.18),0 0 22px rgba(0,229,255,.75)!important;border-radius:10px}' +
+      '#dsda-lb{position:fixed;left:50%;top:0;z-index:2147483002;width:min(560px,94vw);max-height:84vh;display:flex;flex-direction:column;' +
+      'transform:translate(-50%,-110%);transition:transform .38s cubic-bezier(.2,.9,.25,1.15);font:500 14px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e8eef8;' +
+      'background:linear-gradient(180deg,#0e182e,#060a16);border:1px solid rgba(0,229,255,.35);border-top:0;border-radius:0 0 22px 22px;' +
+      'box-shadow:0 24px 70px rgba(0,0,0,.65),0 0 40px rgba(0,229,255,.18),inset 0 -1px 0 rgba(255,61,242,.35);overflow:hidden}' +
+      '#dsda-lb.open{transform:translate(-50%,0)}' +
+      '#dsda-lb .hd{padding:16px 18px 10px;display:flex;align-items:center;gap:10px;border-bottom:1px solid rgba(255,255,255,.07)}' +
+      '#dsda-lb .ttl{font-weight:800;letter-spacing:.08em;font-size:15px;text-transform:uppercase;background:linear-gradient(90deg,#ffd23f,#ff3df2,#00e5ff);-webkit-background-clip:text;background-clip:text;color:transparent}' +
+      '#dsda-lb .live{margin-left:auto;font-size:11px;letter-spacing:.14em;color:#9dff20;display:flex;align-items:center;gap:6px}' +
+      '#dsda-lb .live i{width:8px;height:8px;border-radius:50%;background:#9dff20;box-shadow:0 0 10px #9dff20;animation:dsdaPulse 1.4s infinite}' +
+      '@keyframes dsdaPulse{50%{opacity:.25}}' +
+      '#dsda-lb .tabs{display:flex;gap:6px;padding:10px 14px 4px;overflow-x:auto;scrollbar-width:none}' +
+      '#dsda-lb .tab{flex:none;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;color:#9fb3cc;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03)}' +
+      '#dsda-lb .tab.on{color:#05111c;background:linear-gradient(90deg,#00e5ff,#9dff20);border-color:transparent;box-shadow:0 0 14px rgba(0,229,255,.5)}' +
+      '#dsda-lb .bd{overflow-y:auto;padding:6px 10px 12px}' +
+      '#dsda-lb .row{display:grid;grid-template-columns:38px 1fr auto;align-items:center;gap:8px;padding:8px 10px;margin:4px 0;border-radius:12px;background:rgba(255,255,255,.035)}' +
+      '#dsda-lb .row.me{background:linear-gradient(90deg,rgba(255,61,242,.22),rgba(0,229,255,.12));box-shadow:inset 0 0 0 1px rgba(255,61,242,.5)}' +
+      '#dsda-lb .rk{font-weight:800;text-align:center;color:#9fb3cc}' +
+      '#dsda-lb .nm{font-weight:700;letter-spacing:.06em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '#dsda-lb .nm small{display:block;font-weight:500;letter-spacing:0;color:#7f93ad;font-size:11px}' +
+      '#dsda-lb .sc{font-weight:800;font-variant-numeric:tabular-nums;color:#ffd23f;text-shadow:0 0 10px rgba(255,210,63,.35)}' +
+      '#dsda-lb .sec{margin:14px 6px 4px;font-size:11px;font-weight:800;letter-spacing:.16em;color:#ff7ef5}' +
+      '#dsda-lb .empty{padding:18px;text-align:center;color:#7f93ad}' +
+      '#dsda-lb .ft{padding:9px 14px;font-size:11px;color:#7f93ad;border-top:1px solid rgba(255,255,255,.07);display:flex;gap:14px;justify-content:center;flex-wrap:wrap}' +
+      '#dsda-lb .ft b{color:#e8eef8}';
+    document.head.appendChild(st);
+  }
+  function rowsHtml(top, n) {
+    if (!top || !top.length) return '<div class="empty">No scores yet — be the first on the board.</div>';
+    return top.slice(0, n).map(function (e, i) {
+      var medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
+      return '<div class="row' + (meMatch(e) ? ' me' : '') + '"><div class="rk">' + medal + '</div>' +
+        '<div class="nm">' + esc(e.h || e.n || '???') + (e.d ? '<small>' + ago(e.d) + '</small>' : '') + '</div>' +
+        '<div class="sc">' + fmtN(e.s) + '</div></div>';
+    }).join('');
+  }
+  function renderBoard() {
+    if (!board.el) return;
+    var base = m[1], name = NAMES[base] || base;
+    var tabs = board.tabs, cur = tabs[board.tab];
+    var html = '<div class="hd"><div class="ttl">🏆 ' + esc(name) + ' · Live Boards</div><div class="live"><i></i>LIVE</div></div>';
+    if (tabs.length > 1) html += '<div class="tabs">' + tabs.map(function (id, i) {
+      return '<div class="tab' + (i === board.tab ? ' on' : '') + '">' + esc(modeLabel(id)) + '</div>'; }).join('') + '</div>';
+    html += '<div class="bd">';
+    if (!board.all) html += '<div class="empty">Loading the boards…</div>';
+    else html += rowsHtml(cur && board.all[cur] ? board.all[cur].top : [], 10);
+    if (board.daily && board.daily.top && board.daily.top.length) {
+      html += '<div class="sec">📅 TODAY’S DAILY' + (board.daily.n ? ' · #' + board.daily.n : '') + '</div>' + rowsHtml(board.daily.top, 5);
+    }
+    html += '</div><div class="ft">' + (tabs.length > 1 ? '<span><b>◀ ▶</b> switch board</span>' : '') +
+      '<span><b>↑ ↓</b> scroll</span><span><b>B</b> or <b>☰</b> close</span></div>';
+    board.el.innerHTML = html;
+    var on = board.el.querySelector('.tab.on'); if (on) try { on.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } catch (e) {}
+  }
+  function loadBoards() {
+    var base = m[1];
+    fetch('/api/board/all', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (all) {
+      if (!all) return;
+      board.all = all;
+      var ids = Object.keys(all).filter(function (id) { return id === base || id.indexOf(base + '_') === 0; });
+      ids.sort(function (a, b) { return a === base ? -1 : b === base ? 1 : 0; });
+      if (!ids.length) ids = [base];
+      var keep = board.tabs[board.tab]; board.tabs = ids;
+      board.tab = Math.max(0, ids.indexOf(keep));
+      renderBoard();
+    }).catch(function () {});
+    try {
+      var D = window.DSDA && DSDA.daily;
+      if (D && D.key && D.board) {
+        var k = D.key();
+        fetch('/api/board/leaderboard?game=' + encodeURIComponent(D.board(base, k)), { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { if (j && Array.isArray(j.top)) { board.daily = { top: j.top, n: D.number ? D.number(k) : null }; renderBoard(); } })
+          .catch(function () {});
+      }
+    } catch (e) {}
+  }
+  function openBoard() {
+    boardCss();
+    if (!board.el) { board.el = document.createElement('div'); board.el.id = 'dsda-lb'; board.el.setAttribute('role', 'dialog'); board.el.setAttribute('aria-label', 'Live leaderboards'); document.body.appendChild(board.el); }
+    board.open = true; board.tabs = board.tabs.length ? board.tabs : [m[1]];
+    renderBoard();
+    requestAnimationFrame(function () { board.el.classList.add('open'); });
+    loadBoards();
+    clearInterval(board.timer); board.timer = setInterval(loadBoards, 30000);
+  }
+  function closeBoard() {
+    board.open = false; clearInterval(board.timer);
+    if (board.el) board.el.classList.remove('open');
+  }
+  function boardButton(name) {
+    if (name === 'B' || name === 'START' || name === 'Y') { closeBoard(); return; }
+  }
+  function boardDir(d) {
+    if (d === 'left' || d === 'right') {
+      if (board.tabs.length > 1) { board.tab = (board.tab + (d === 'right' ? 1 : -1) + board.tabs.length) % board.tabs.length; renderBoard(); }
+    } else {
+      var bd = board.el && board.el.querySelector('.bd'); if (bd) bd.scrollBy({ top: d === 'down' ? 120 : -120, behavior: 'smooth' });
+    }
+  }
+
   function onButton(name, down) {
+    // the leaderboard drop-down eats the pad while it's open
+    if (board.open) { if (down) boardButton(name); prev['_lb_' + name] = true; return; }
+    if (prev['_lb_' + name] && !down) { delete prev['_lb_' + name]; return; }
+    var inMenu = menuActive();
+    // ☰ Menu on any menu / pause / game-over screen = live leaderboards
+    if (name === 'START' && inMenu) { if (down) openBoard(); return; }
+    if (name === 'B' && inMenu) {
+      var mt = menuTop();
+      if (/pause/i.test((mt.id || '') + ' ' + (typeof mt.className === 'string' ? mt.className : ''))) { if (down) resumeFrom(mt); return; }
+    }
+    if (name === 'START' && cab.pause && !inMenu) {
+      if (down) { var pb = document.querySelector(cab.pause); if (pb && visible(pb)) pb.click(); }
+      return;
+    }
+    if (inMenu && !cab.keyMenus) {
+      if (name === 'A' && !(cab.cursor && (cur.down || performance.now() - (cur.movedAt || 0) < 3000))) { if (down) selectFocused(); return; }
+      if (name === 'B') { if (down) goBack(); return; }
+    }
     if (typing()) return;
     if (name === 'BACK') {
       if (down && radioNext()) { prev._radio = true; return; }
@@ -362,8 +639,8 @@
     active = true;
     if (!announced) {
       announced = true;
-      toast(cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click / drag · Select = radio'
-                       : '🎮 Controller connected · A = action · Start = play / pause · Select = radio');
+      toast(cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click · ☰ = boards · Select = radio'
+                       : '🎮 Controller connected · A = select · B = back · ☰ = pause / boards · Select = radio');
       // the reveal press is swallowed: mark everything currently down as seen
       Object.keys(BTN).forEach(function (n) { prev[n] = pressed(gp, BTN[n]); });
     }
@@ -376,6 +653,26 @@
 
     var now = performance.now();
     var dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
+
+    // ---- menu-mode / leaderboard directions (edge + hold-repeat) ----
+    var inMenu = !board.open && !cab.keyMenus && menuActive();
+    if (board.open || inMenu) {
+      var mx0 = cab.cursor ? 0 : (gp.axes[0] || 0), my0 = cab.cursor ? 0 : (gp.axes[1] || 0);
+      var md = {
+        left: pressed(gp, BTN.LEFT) || mx0 < -ON, right: pressed(gp, BTN.RIGHT) || mx0 > ON,
+        up: pressed(gp, BTN.UP) || my0 < -ON, down: pressed(gp, BTN.DOWN) || my0 > ON
+      };
+      // drop any arrow keys still held from gameplay
+      ['left', 'right', 'up', 'down'].forEach(function (d) { if (prev['dir_' + d]) { prev['dir_' + d] = false; send('keyup', d); } });
+      Object.keys(md).forEach(function (d) {
+        var k = '_m_' + d;
+        if (md[d] && !prev[k]) { prev[k] = now + 380; (board.open ? boardDir : moveFocus)(d); }
+        else if (md[d] && now >= prev[k]) { prev[k] = now + 140; (board.open ? boardDir : moveFocus)(d); }
+        else if (!md[d]) prev[k] = 0;
+      });
+      if (inMenu) ensureFocus();
+      if (!cab.cursor || board.open) { requestAnimationFrame(frame); return; }
+    } else if (focusEl && !menuActive()) setFocus(null);
     if (cab.cursor) {
       // left stick: fast cursor (squared response), right stick: fine aim
       var sz = Math.min(innerWidth, innerHeight);
@@ -383,14 +680,14 @@
       var lx = dz(gp.axes[0]), ly = dz(gp.axes[1]), rx = dz(gp.axes[2]), ry = dz(gp.axes[3]);
       var fast = 1.5 * sz, fine = 0.22 * sz;
       var mx = (lx * Math.abs(lx)) * fast + rx * fine, my = (ly * Math.abs(ly)) * fast + ry * fine;
-      if (cab.dpad === 'cursor') {
+      if (cab.dpad === 'cursor' && !inMenu) {
         var nudge = 0.12 * sz;
         if (pressed(gp, BTN.LEFT)) mx -= nudge; if (pressed(gp, BTN.RIGHT)) mx += nudge;
         if (pressed(gp, BTN.UP)) my -= nudge; if (pressed(gp, BTN.DOWN)) my += nudge;
       }
       if (mx || my) cursorMove(mx * dt, my * dt);
       if (cur.on && !cur.down && now - cur.shownAt > 6000) { cur.on = false; drawCursor(); }
-      if (cab.dpad === 'cursor') { requestAnimationFrame(frame); return; }
+      if (cab.dpad === 'cursor' || inMenu) { requestAnimationFrame(frame); return; }
     }
 
     // directions: D-pad (all four) OR left stick (allowed directions only)
@@ -435,5 +732,7 @@
   requestAnimationFrame(frame);
 
   window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll, cursor: function () { return { x: cur.x, y: cur.y, on: cur.on, down: !!cur.down }; },
-    cursorTo: function (x, y) { if (cab.cursor) cursorMove(x - cur.x, y - cur.y); } };
+    cursorTo: function (x, y) { if (cab.cursor) cursorMove(x - cur.x, y - cur.y); },
+    menu: function () { var t = menuTop(); return t ? { top: t.id || t.className, focus: focusEl ? (focusEl.id || (focusEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24)) : null } : null; },
+    boards: function () { return { open: board.open, tabs: board.tabs.slice(), tab: board.tab, rows: board.el ? board.el.querySelectorAll('.row').length : 0 }; } };
 })();
