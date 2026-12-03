@@ -180,7 +180,8 @@ function initAnchorView() {
         const el = document.getElementById('costEstimate');
         const totalBytes = state.files.reduce((sum, f) => sum + f.size, 0);
         let size = totalBytes || 0;
-        if (!size) size = document.getElementById('text').value.length;
+        // UTF-8 bytes, not characters — the server prices the bytes it anchors
+        if (!size) size = new TextEncoder().encode(document.getElementById('text').value).length;
         if (!size) { el.style.display = 'none'; return; }
         apiPost('/api/estimate', { size, tier: state.tier }).then(({ j: est }) => {
             const custCents = est.customer_sat * 0.00002;  // @ $20/BSV
@@ -192,6 +193,7 @@ function initAnchorView() {
             // update the payment card (amount + address + QR)
             state.expected_sat = Math.ceil(est.customer_sat);
             state.priced = true;  // real price known — auto-anchor allowed
+            if (state.onPriced) state.onPriced();
             updatePaymentCard();
         }).catch(() => { el.style.display = 'none'; });
     }
@@ -380,6 +382,105 @@ function initAnchorView() {
             }, 400);
         });
     }
+    // --- one-tap pay through a BRC-100 wallet (Fundy, BSV Browser…) ---
+    // The wallet builds + signs + broadcasts the payment itself (it picks the
+    // inputs and the fee), hands back the txid, and the normal watcher above
+    // takes it from there (0-conf → anchor). The manual QR/txid path stays as
+    // the fallback for any other wallet.
+    let notaryScriptHex = null;
+    async function getNotaryScript() {
+        if (notaryScriptHex) return notaryScriptHex;
+        // P2PKH locking script derived from NOTARY_ADDRESS (so a notary key
+        // rotation only has to change the one constant), checksum verified.
+        const ALPHA = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+        let n = 0n;
+        for (const c of NOTARY_ADDRESS) {
+            const i = ALPHA.indexOf(c);
+            if (i < 0) throw new Error('bad notary address');
+            n = n * 58n + BigInt(i);
+        }
+        const bytes = new Uint8Array(25);
+        for (let i = 24; i >= 0; i--) { bytes[i] = Number(n & 255n); n >>= 8n; }
+        const h1 = await crypto.subtle.digest('SHA-256', bytes.slice(0, 21));
+        const h2 = new Uint8Array(await crypto.subtle.digest('SHA-256', h1));
+        for (let i = 0; i < 4; i++) if (h2[i] !== bytes[21 + i]) throw new Error('notary address checksum failed');
+        if (bytes[0] !== 0x00) throw new Error('notary address is not mainnet P2PKH');
+        const hex = Array.from(bytes.slice(1, 21), b => b.toString(16).padStart(2, '0')).join('');
+        notaryScriptHex = '76a914' + hex + '88ac';
+        return notaryScriptHex;
+    }
+    function walletCanPay() {
+        return !!(window.CWI && typeof window.CWI.createAction === 'function');
+    }
+    const walletPayBtn = document.getElementById('walletPayBtn');
+    const walletPayWrap = document.getElementById('walletPayWrap');
+    function refreshWalletPay() {
+        if (!walletPayWrap) return;
+        walletPayWrap.style.display = walletCanPay() ? 'block' : 'none';
+        if (walletPayBtn && !walletPayBtn.dataset.busy) {
+            const ready = state.priced && state.expected_sat > 0;
+            walletPayBtn.disabled = !ready;
+            walletPayBtn.textContent = ready
+                ? '⚡ PAY ' + state.expected_sat + ' SATS WITH WALLET'
+                : 'ADD YOUR FILE OR TEXT FIRST';
+        }
+    }
+    state.onPriced = refreshWalletPay;
+    // Wallets can inject window.CWI a moment after load (or after unlock)
+    refreshWalletPay();
+    let cwiChecks = 0;
+    const cwiTimer = setInterval(() => {
+        refreshWalletPay();
+        if (walletCanPay() || ++cwiChecks > 20) clearInterval(cwiTimer);
+    }, 500);
+    window.addEventListener('focus', refreshWalletPay);
+
+    if (walletPayBtn) walletPayBtn.addEventListener('click', async () => {
+        const statusEl = document.getElementById('payStatus');
+        const err = document.getElementById('err');
+        err.style.display = 'none';
+        if (!walletCanPay()) { refreshWalletPay(); return; }
+        if (!state.priced || !(state.expected_sat > 0)) return;
+        const sat = state.expected_sat;
+        walletPayBtn.dataset.busy = '1';
+        walletPayBtn.disabled = true;
+        walletPayBtn.textContent = 'CONFIRM IN YOUR WALLET…';
+        try {
+            const lockingScript = await getNotaryScript();
+            const res = await window.CWI.createAction({
+                description: 'DSDA Proof of Creation fee',
+                outputs: [{
+                    lockingScript,
+                    satoshis: sat,
+                    outputDescription: 'Proof of Creation fee'
+                }],
+                labels: ['dsda-proof'],
+                options: {
+                    // Broadcast before returning, so a failed broadcast is an
+                    // error here instead of a txid that never hits the network
+                    acceptDelayedBroadcast: false,
+                    randomizeOutputs: false
+                }
+            });
+            const txid = res && res.txid;
+            if (!txid || !/^[0-9a-f]{64}$/i.test(txid)) throw new Error('wallet did not return a txid');
+            const payTxidEl = document.getElementById('payTxid');
+            payTxidEl.value = txid;
+            if (statusEl) statusEl.innerHTML = '⚡ Paid from your wallet — checking the network…';
+            walletPayBtn.textContent = '✓ PAID ' + sat + ' SATS';
+            startPaymentPolling();
+        } catch (e) {
+            delete walletPayBtn.dataset.busy;
+            refreshWalletPay();
+            const msg = String((e && (e.message || e.description)) || e);
+            const cancelled = /cancel|denied|reject|abort|user/i.test(msg);
+            err.textContent = cancelled
+                ? 'Payment cancelled in your wallet — nothing was sent.'
+                : 'Wallet payment failed: ' + msg + ' — you can still pay with the QR code + paste the txid.';
+            err.style.display = 'block';
+        }
+    });
+
     function renderQR(data, el) {
         if (!el) return;
         el.innerHTML = '';
