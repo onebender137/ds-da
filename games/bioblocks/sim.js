@@ -218,7 +218,7 @@
   function softStep() {
     const p = s0.piece;
     if (!p || s0.mode !== 'playing') return;
-    if (fits(p.cells, p.px, p.py + 1)) { p.py++; addScore(1); s0.gravAcc = 0; afterSuccessfulShift(); }
+    if (fits(p.cells, p.px, p.py + 1)) { p.py++; addScore(1); s0.gravAcc = 0; afterSuccessfulShift(); s0.events.push({ t: 'soft' }); }
   }
 
   function hardDrop() {
@@ -232,7 +232,7 @@
 
   function holdSwap() {
     if (s0.mode !== 'playing' || !s0.piece) return;
-    if (s0.usedHold) return;
+    if (s0.usedHold) { s0.events.push({ t: 'deny' }); return; }
     const cur = s0.piece.type;
     if (s0.hold) { const h = s0.hold; s0.hold = cur; makePiece(h); }
     else { s0.hold = cur; spawnNext(); }
@@ -266,14 +266,15 @@
     });
     s0.piece = null;
     s0.usedHold = false;
-    if (lockOut) { gameOver(); return; }
     s0.events.push({
       t: 'lock',
       cells: p.cells.map(([cx, cy]) => [p.px + cx, p.py + cy]),
       locked: locked.map(c => [c.gx, c.gy]),
+      cellsObj: locked,  // sim cell OBJECTS (renderer keys its visual Map on identity)
       pairs: PIECES[p.type].pairs,
       type: p.type,
     });
+    if (lockOut) { gameOver(); return; }
     const full = [];
     for (let r = 0; r < ROWS; r++) if (s0.grid[r].every(c => c)) full.push(r);
     if (full.length) startClear(full);
@@ -421,7 +422,7 @@
           s.gravAcc -= interval;
           if (fits(p.cells, p.px, p.py + 1)) {
             p.py++;
-            if (s.soft) addScore(1);
+            if (s.soft) { addScore(1); s.events.push({ t: 'soft' }); }
             afterSuccessfulShift();
           } else { s.grounded = true; s.gravAcc = 0; break; }
         }
