@@ -162,6 +162,9 @@
       '.dtp .no{background:rgba(255,255,255,.07);color:#cfd8e6}' +
       '.dtp .st{margin-top:10px;font-size:13px;text-align:center;min-height:1.2em;word-break:break-word}' +
       '.dtp .st.bad{color:#ff8a8a}.dtp .st.ok{color:#6cffb2}' +
+      '.dtp .ho{text-align:center}.dtp .ho .qr{display:inline-block;background:#fff;padding:10px;border-radius:10px;margin:10px 0 4px}' +
+      '.dtp .ho p{margin:8px 0;color:#c9d2e0;font-size:13px;line-height:1.45}' +
+      '.dtp .warnlink{margin:0 0 10px;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,213,74,.35);background:rgba(255,213,74,.08);color:#ffe08a;font-size:12px;text-align:center}' +
       'html[data-theme="light"] .dtp{background:#fff;color:#14202e;border-color:#e0b100}' +
       'html[data-theme="light"] .dtp .amt{background:#f6f7fa;color:#14202e;border-color:rgba(0,0,0,.12)}' +
       'html[data-theme="light"] .dtp .cust input{background:#f6f7fa;color:#14202e;border-color:rgba(0,0,0,.15)}' +
@@ -224,8 +227,40 @@
     })).then(function (left) { left = left.filter(Boolean); saveUnsent(left); return a.length - left.length; });
   }
 
+  /* ---------------- phone handoff (desktop has no wallet) ---------------- */
+  // A desktop signed in by QR has a session but no wallet. Instead of a dead
+  // end, the sheet hands the tip to the phone: a link back to this same page
+  // with the tip in the query (tip_to/tip_h/tip_sats/tip_ch). On the phone it
+  // auto-opens the sheet pre-filled; the phone's wallet signs and pays through
+  // the normal path below. The link moves no money by itself: the phone still
+  // shows this sheet and needs SEND TIP, and the wallet must be the account's.
+  var HO_KEYS = ['tip_to', 'tip_h', 'tip_sats', 'tip_ch'];
+  var isAndroid = /Android/i.test(navigator.userAgent);
+  var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  function handoffUrl(opts, sats) {
+    var u = new URL(location.href);
+    u.hash = '';
+    HO_KEYS.forEach(function (k) { u.searchParams.delete(k); });
+    u.searchParams.set('tip_to', String(opts.to_player_id));
+    u.searchParams.set('tip_sats', String(sats));
+    if (opts.challenge_id) u.searchParams.set('tip_ch', String(opts.challenge_id));
+    return u.toString();
+  }
+  function fundyIntent(url) {
+    var u = new URL(url);
+    return 'intent://' + u.host + u.pathname + u.search + '#Intent;scheme=https;package=ca.dsda.wallet;S.browser_fallback_url=' +
+      encodeURIComponent('https://ds-da.ca/fundy/') + ';end';
+  }
+  function qrLib() {
+    if (window.QRCode) return Promise.resolve();
+    return new Promise(function (ok, bad) {
+      var sc = document.createElement('script'); sc.src = '/account/vendor/qrcode.min.js';
+      sc.onload = ok; sc.onerror = function () { bad(new Error('could not load the QR library')); }; document.head.appendChild(sc);
+    });
+  }
+
   /* ---------------- the tip sheet ---------------- */
-  // opts: {to_player_id, to_handle, challenge_id?, label?}
+  // opts: {to_player_id, to_handle, challenge_id?, label?, sats? (preselect), fromLink? (handoff)}
   function open(opts) {
     opts = opts || {};
     css();
@@ -235,6 +270,7 @@
     ov.innerHTML =
       '<div class="dtp" role="dialog" aria-modal="true" aria-label="Tip ' + who + '">' +
         '<h3>' + (opts.label || '💸 TIP') + ' ' + who + '</h3>' +
+        (opts.fromLink ? '<div class="warnlink">Opened from a link. Only send it if <b>you</b> just started this tip on your own computer.</div>' : '') +
         '<p class="sub">Sats go straight from your wallet to theirs. DSDA never holds them.</p>' +
         '<div class="amts">' + PRESETS.map(function (n, i) {
           return '<button type="button" class="amt' + (i === 1 ? ' on' : '') + '" data-n="' + n + '">' + fmt(n) + '<small>SATS</small></button>';
@@ -269,18 +305,71 @@
       Array.prototype.forEach.call(ov.querySelectorAll('.amt'), function (x) { x.classList.remove('on'); });
       sats = Math.floor(Number(this.value)); refresh();
     };
+    // Pre-selected amount (handoff link): a preset button if it matches, else the custom box.
+    var pre = Math.floor(Number(opts.sats));
+    if (pre >= 1 && pre <= CAP) {
+      sats = pre;
+      var hit = false;
+      Array.prototype.forEach.call(ov.querySelectorAll('.amt'), function (x) {
+        var on = +x.getAttribute('data-n') === pre; x.classList.toggle('on', on); if (on) hit = true;
+      });
+      if (!hit) $('.cust input').value = String(pre);
+    }
     refresh();
 
-    if (!tok() || !a) { setStatus('Log in to send tips.', 'bad'); $('.go').disabled = true; return; }
+    if (!tok() || !a) {
+      setStatus(opts.fromLink ? 'Log in on this device (with your wallet) to send this tip, then scan the code again.' : 'Log in to send tips.', 'bad');
+      $('.go').disabled = true; return;
+    }
     if (opts.to_player_id && a.id && String(opts.to_player_id) === String(a.id)) { setStatus('You can\'t tip yourself.', 'bad'); $('.go').disabled = true; return; }
+
+    // No wallet in this browser (desktop signed in by QR, or a phone in a plain
+    // browser): find out while they pick an amount, and turn SEND TIP into the
+    // phone handoff instead of making them wait 5 s for an error.
+    var hasWallet = null;
+    waitWallet().then(function (w) {
+      hasWallet = !!w;
+      if (!hasWallet && !busy && !done && document.body.contains(ov)) {
+        $('.go').textContent = (isAndroid || isIOS) ? '📱 OPEN IN FUNDY' : '📱 SEND FROM PHONE';
+        $('.fine').textContent = 'No wallet in this browser. Your phone\'s wallet pays instead.';
+      }
+    });
+
+    function handoff(amount) {
+      var url = handoffUrl(opts, amount);
+      if (isAndroid) { location.href = fundyIntent(url); setStatus('Opening Fundy… Already in Fundy? Unlock your wallet, then tap SEND TIP again.'); return; }
+      done = true; refresh();
+      $('.amts').style.display = 'none'; $('.cust').style.display = 'none'; $('.go').style.display = 'none';
+      $('.no').textContent = 'DONE';
+      var box = document.createElement('div'); box.className = 'ho';
+      if (isIOS) {
+        box.innerHTML = '<p>Open this link in <b>Fundy</b> (or any BRC-100 wallet) to send <b>' + fmt(amount) + ' sats</b> to ' + who + '.</p>' +
+          '<button type="button" class="btn go" style="width:100%">COPY LINK</button>';
+        box.querySelector('button').onclick = function () {
+          var b = this;
+          (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(function () { b.textContent = 'COPIED ✓'; }, function () { setStatus(url); });
+        };
+      } else {
+        box.innerHTML = '<p>Scan with your phone to send <b>' + fmt(amount) + ' sats</b> to ' + who + ' from your phone\'s wallet.</p>' +
+          '<div class="qr"></div><p style="font-size:12px;color:#9aa8bd">If it opens in your regular browser, tap <b>OPEN IN FUNDY</b>, then <b>SEND TIP</b>.</p>';
+        qrLib().then(function () {
+          new window.QRCode(box.querySelector('.qr'), { text: url, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
+        }).catch(function (e) { setStatus(errText(e) + ' Link: ' + url, 'bad'); });
+      }
+      $('.q').parentNode.insertBefore(box, $('.q').nextSibling);
+      $('.q').innerHTML = 'Tip <b>' + fmt(amount) + ' sats</b> to ' + who;
+      $('.fine').textContent = 'Nothing is paid until you confirm on your phone. Close this when you\'re done.';
+      setStatus('');
+    }
 
     $('.go').onclick = function () {
       if (busy || done) return;
+      if (hasWallet === false) { handoff(sats); return; }
       busy = true; refresh(); $('.no').disabled = true;
       var amount = sats, cwi, me, intent, rec;
       setStatus('Looking for your wallet…');
       waitWallet().then(function (w) {
-        if (!w) throw new Error('No wallet found. Open this page in Fundy (or any BRC-100 wallet) and unlock it first.');
+        if (!w) { var e = new Error('no-wallet'); e.noWallet = true; throw e; }
         cwi = w;
         if (typeof cwi.createAction !== 'function') throw new Error('This wallet can\'t send payments (no createAction).');
         return checkOwnWallet(cwi, a);
@@ -341,11 +430,36 @@
           }
         });
       }).catch(function (e) {
+        if (e && e.noWallet) { hasWallet = false; busy = false; $('.no').disabled = false; handoff(amount); return; }
         setStatus(errText(e), 'bad');
       }).then(function () {
-        busy = false; $('.no').disabled = false; $('.no').textContent = done ? 'CLOSE' : 'CANCEL'; refresh();
+        busy = false; $('.no').disabled = false;
+        if ($('.no').textContent !== 'DONE') $('.no').textContent = done ? 'CLOSE' : 'CANCEL';
+        refresh();
       });
     };
+  }
+
+  // Arrived from a handoff link: open the sheet pre-filled, then strip the
+  // params so a reload or a shared screenshot of the URL doesn't re-open it.
+  function openFromLink() {
+    var q; try { q = new URL(location.href).searchParams; } catch (e) { return; }
+    var to = q.get('tip_to');
+    if (!to || !/^[A-Za-z0-9_-]{1,80}$/.test(to)) return;
+    var o = { to_player_id: to, sats: q.get('tip_sats'), challenge_id: q.get('tip_ch') || undefined, fromLink: true };
+    if (o.challenge_id) o.label = '💸 GG';
+    try {
+      var u = new URL(location.href); HO_KEYS.forEach(function (k) { u.searchParams.delete(k); });
+      history.replaceState(history.state, '', u.toString());
+    } catch (e) {}
+    // The recipient's name comes from the server, never from the link, so a
+    // crafted link can't show one player's name over another player's id.
+    api('/api/account/profile/' + encodeURIComponent(to), 'GET', null, false).then(function (r) {
+      var p = r.ok && r.j && r.j.profile;
+      if (!p || String(p.id) !== String(to)) return;
+      o.to_handle = p.handle || undefined;
+      open(o);
+    });
   }
 
   /* ---------------- recipient: tips to collect ---------------- */
@@ -566,4 +680,7 @@
 
   // A tip that was paid but not recorded last time: deliver it now.
   if (tok() && loadUnsent().length) setTimeout(flushUnsent, 1200);
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(openFromLink, 300); });
+  else setTimeout(openFromLink, 300);
 })();
