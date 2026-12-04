@@ -221,6 +221,18 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
 .topList{list-style:none;margin:8px 0;padding:0;font-family:Orbitron,Impact,sans-serif;font-size:12px}
 .topList li{display:grid;grid-template-columns:34px 1fr auto;gap:8px;padding:6px 10px;margin-bottom:3px;background:rgba(12,5,30,.6);border:1px solid rgba(122,43,255,.22)}
 .topList li.you{border-color:var(--mag);background:rgba(255,45,149,.12)}.topList li .r{color:var(--faint)}.topList li .p{color:var(--amber)}.topList li.empty{grid-template-columns:1fr;color:var(--faint);text-align:center}
+/* leaderboard: 2-col on wide/tall screens so the whole board fits one page on desktop */
+.boardPanel{width:min(1080px,96vw)}
+.boardHead{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.boardTitle{font-family:Orbitron,Impact,Haettenschweiler,Anton,sans-serif;margin-top:6px;font-size:26px}
+.boardGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px}
+.boardCol{min-width:0}
+.boardLabel{letter-spacing:.2em;color:var(--cyan);font-size:11px;margin-bottom:5px}
+.boardCol .topList{margin:4px 0}
+.boardCol .topList li{padding:4px 9px;margin-bottom:2px;font-size:11px}
+.boardCol #boardRows{margin:2px 0}
+.boardCol .bRow{padding:5px 9px;margin-bottom:2px;font-size:12px}
+@media(max-width:820px),(max-height:470px){.boardGrid{grid-template-columns:1fr}.boardTitle{font-size:22px}}
 #titleScreen.show,#garageScreen.show{display:block;padding:0}
 #titleScreen{background:linear-gradient(90deg,rgba(5,2,15,.94) 0,rgba(5,2,15,.78) 380px,rgba(5,2,15,0) 64%)}
 #garageScreen{background:linear-gradient(270deg,rgba(5,2,15,.9) 0,rgba(5,2,15,.7) 560px,rgba(5,2,15,0) 78%)}
@@ -526,15 +538,13 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
 </div>
 
 <div class="screen" id="boardScreen">
-  <div class="panel">
-    <div class="row" style="justify-content:space-between"><div><div class="brand">PERSONAL BESTS</div><h2 style="font-family:Orbitron,Impact,Haettenschweiler,Anton,sans-serif;margin-top:8px">LEADERBOARD</h2></div></div>
-    <div class="seg" id="boardDiff" data-d="1"><button data-d="0">ROOKIE</button><button data-d="1">PRO</button><button data-d="2">LEGEND</button></div>
-    <div class="small" style="letter-spacing:.2em;color:var(--cyan);margin-top:8px">🏁 ARCADE TOP 10 · RACE SCORE</div><ol class="topList" id="globalTop"></ol>
-    <div class="small" id="globalNote" style="margin-bottom:10px">Race score = finishing position + average speed, scaled by difficulty and New Game+. Every racer at ds-da.ca shares this board.</div>
-    <div class="small" style="letter-spacing:.2em;color:var(--cyan)">YOUR TRACK RECORDS</div>
-    <div id="boardRows" style="margin:10px 0"></div>
-    <div class="small" id="boardNote"></div>
-    <div class="row" style="justify-content:center;margin-top:16px"><button class="btn cy" id="boardBack">◂ Back</button></div>
+  <div class="panel boardPanel">
+    <div class="boardHead"><div><div class="brand">PERSONAL BESTS</div><h2 class="boardTitle">LEADERBOARD</h2></div><div class="seg" id="boardDiff" data-d="1"><button data-d="0">ROOKIE</button><button data-d="1">PRO</button><button data-d="2">LEGEND</button></div></div>
+    <div class="boardGrid">
+      <div class="boardCol"><div class="boardLabel">🏁 ARCADE TOP 10 · RACE SCORE</div><ol class="topList" id="globalTop"></ol><div class="small" id="globalNote">Race score = finishing position + average speed, scaled by difficulty and New Game+. Every racer at ds-da.ca shares this board.</div></div>
+      <div class="boardCol"><div class="boardLabel">YOUR TRACK RECORDS</div><div id="boardRows"></div><div class="small" id="boardNote"></div></div>
+    </div>
+    <div class="row" style="justify-content:center;margin-top:12px"><button class="btn cy" id="boardBack">◂ Back</button></div>
   </div>
 </div>
 
@@ -703,7 +713,26 @@ function driftValue(){return !!(Input.keys.drift||Input.pad.drift)}
 const MENU_NAV=["title","garage","options","board","results","pause","champion"];
 function menuMove(d){const scr=document.querySelector(".screen.show");if(!scr)return;const L=[...scr.querySelectorAll("button:not([disabled]),a.mbtn")].filter(b=>b.offsetParent!==null);if(!L.length)return;
  let i=L.indexOf(document.activeElement);i=i<0?(d>0?0:L.length-1):(i+d+L.length)%L.length;L[i].focus({preventScroll:false});AudioSys.click()}
+function cycleDiff(d){
+  // LB/RB bumpers: cycle ROOKIE/PRO/LEGEND. On the board it moves the leaderboard
+  // filter; in options it changes the actual difficulty setting.
+  if(Game.state==="board"){
+    const cur=+($("boardDiff").dataset.d||save.diff);
+    $("boardDiff").dataset.d=(cur+d+DIFFS.length)%DIFFS.length;
+    renderBoard();
+  } else {
+    save.diff=(save.diff+d+DIFFS.length)%DIFFS.length;
+    persist();
+    renderOptions();
+  }
+  AudioSys.click();
+  toast("DIFFICULTY · "+DIFFS[Game.state==="board"?+$("boardDiff").dataset.d:save.diff]);
+}
 function doAction(a){
+  if((Game.state==="board"||Game.state==="options")){
+    if(a==="radioPrev"){cycleDiff(-1);return}
+    if(a==="oil"){cycleDiff(1);return}
+  }
   if(a==="turbo")Input.turbo=true;
   else if(a==="fire")Input.fire=true;
   else if(a==="oil")Input.oil=true;
@@ -2430,7 +2459,7 @@ if(/[?&]test=1/.test(location.search))window.__G={
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=26"></script>
+  <script src="../arcade-social.js?v=23"></script>
   <script src="../../radio/radio.js?v=11"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;
