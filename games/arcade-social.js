@@ -161,15 +161,22 @@
     '.dsda-x-toast{font:700 13px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;color:#1d1200;background:linear-gradient(90deg,#ffd54a,#ffb02e);border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.45),0 0 22px rgba(255,200,60,.35);display:flex;gap:10px;align-items:center;opacity:0;transform:translateY(-10px);transition:opacity .3s,transform .3s;pointer-events:auto}' +
     '.dsda-x-toast.on{opacity:1;transform:none}.dsda-x-toast .i{font-size:22px}.dsda-x-toast small{display:block;font-weight:600;opacity:.75;letter-spacing:.02em}' +
     '.dsda-x-toast.cool{color:#e9fff6;background:linear-gradient(90deg,#123d33,#0d2b3d);border:1px solid rgba(108,255,178,.45);box-shadow:0 8px 28px rgba(0,0,0,.5),0 0 18px rgba(108,255,178,.2)}' +
-    '.dsda-x-bar{position:fixed;left:50%;bottom:calc(74px + env(safe-area-inset-bottom));transform:translate(-50%,calc(100% + 120px + env(safe-area-inset-bottom)));visibility:hidden;pointer-events:none;z-index:2147482000;display:flex;gap:8px;padding:8px;border-radius:18px;background:rgba(8,14,20,.88);border:1px solid rgba(255,213,74,.4);box-shadow:0 10px 30px rgba(0,0,0,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:transform .35s cubic-bezier(.2,.9,.3,1.2),visibility 0s linear .35s}' +
-    '.dsda-x-bar.on{transform:translate(-50%,0);visibility:visible;pointer-events:auto;transition:transform .35s cubic-bezier(.2,.9,.3,1.2),visibility 0s}' +
-    '.dsda-x-bar button{font:800 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.05em;border:0;border-radius:12px;padding:12px 14px;cursor:pointer;white-space:nowrap;touch-action:manipulation}' +
-    '.dsda-x-bar .s{color:#1d1200;background:linear-gradient(90deg,#ffd54a,#ffb02e)}' +
-    '.dsda-x-bar .c{color:#e9fff6;background:#173a30;border:1px solid rgba(108,255,178,.45)}' +
-    '.dsda-x-bar .x{color:#9fb3ad;background:transparent;padding:12px 8px}' +
-    '.dsda-x-bar .t{position:absolute;left:12px;right:12px;bottom:3px;height:2px;border-radius:2px;pointer-events:none;background:linear-gradient(90deg,#ffd54a,#6cffb2);transform-origin:left center;opacity:.85;box-shadow:0 0 6px rgba(255,213,74,.6)}' +
+    // post-run share/challenge: a slim pill in the top toast lane, never over the game-over menu
+    '.dsda-x-bar{position:relative;display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:7px 7px 9px 12px;border-radius:999px;background:rgba(8,14,20,.94);border:1px solid rgba(255,213,74,.45);box-shadow:0 8px 26px rgba(0,0,0,.5),0 0 18px rgba(255,200,60,.18);color:#fff;font:700 13px/1.25 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.03em;opacity:0;transform:translateY(-12px);transition:opacity .25s,transform .3s cubic-bezier(.2,.9,.3,1.2),box-shadow .2s;pointer-events:none;overflow:hidden}' +
+    '.dsda-x-bar.on{opacity:1;transform:none;pointer-events:auto}' +
+    '.dsda-x-bar .i{font-size:20px;flex:none}' +
+    '.dsda-x-bar .m{flex:1;min-width:0}.dsda-x-bar .m b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.dsda-x-bar .m small{display:block;font-weight:600;font-size:11px;color:#9fb3ad;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.dsda-x-bar .k{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;font:800 10px/1 system-ui,sans-serif;color:#1d1200;background:#ffd54a;vertical-align:-3px;margin:0 2px}' +
+    '.dsda-x-bar .k.ps{background:#2fd6a0;color:#04201a}' +
+    '.dsda-x-bar button{flex:none;font:800 12px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.05em;border:0;border-radius:999px;padding:9px 11px;cursor:pointer;white-space:nowrap;touch-action:manipulation}' +
+    '.dsda-x-bar .c{color:#1d1200;background:linear-gradient(90deg,#ffd54a,#ffb02e)}' +
+    '.dsda-x-bar .s{color:#e9fff6;background:#173a30;border:1px solid rgba(108,255,178,.45);padding:8px 10px}' +
+    '.dsda-x-bar .t{position:absolute;left:16px;right:16px;bottom:2px;height:2px;border-radius:2px;pointer-events:none;background:linear-gradient(90deg,#ffd54a,#6cffb2);transform-origin:left center;opacity:.8}' +
+    '.dsda-x-bar.hold{box-shadow:0 8px 26px rgba(0,0,0,.5),0 0 0 2px #6cffb2,0 0 22px rgba(108,255,178,.5)}' +
+    '.dsda-x-bar.hit{box-shadow:0 8px 26px rgba(0,0,0,.5),0 0 0 2px #ffd54a,0 0 26px rgba(255,213,74,.7)}' +
     '@keyframes dsdaBarFuse{from{transform:scaleX(1)}to{transform:scaleX(0)}}' +
-    '@media (max-width:420px){.dsda-x-bar button{font-size:12px;padding:11px 10px}}' +
+    '@media (max-width:380px){.dsda-x-bar .s{display:none}}' +
     '.dsda-x-toast.champ{pointer-events:none;font-size:12px;padding:7px 13px;border-radius:999px;gap:8px;max-width:100%;color:#1d1200;background:linear-gradient(90deg,#ffe27a,#ffb02e);box-shadow:0 6px 20px rgba(0,0,0,.4),0 0 18px rgba(255,200,60,.35)}' +
     '.dsda-x-toast.champ .i{font-size:17px}.dsda-x-toast.champ small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
   function injectCSS() {
@@ -390,44 +397,86 @@
   if (typeof window.gtag !== 'function') { window.dataLayer = window.dataLayer || []; window.gtag = function () { window.dataLayer.push(arguments); }; }
   hookGtag();
 
-  /* ---------------- share bar ---------------- */
-  // the bar auto-hides on a visible fuse; it pauses while a finger / mouse is on it
-  var bar = null, barTimer = 0, BAR_MS = 10000, barLeft = 0, barAt = 0;
-  function hideBar() { if (bar) bar.classList.remove('on'); clearTimeout(barTimer); }
+  /* ---------------- share toast ---------------- */
+  // Xbox-style: a slim pill drops into the top toast lane after a run. Pad: tap Y = challenge,
+  // hold Y = share (gamepad.js routes Y here while it's up). Touch/mouse: the two chips.
+  // Auto-hides on a fuse (paused while a pointer is on it) and on the next game_start.
+  var bar = null, barTimer = 0, BAR_MS = 6000, barLeft = 0, barAt = 0, barAct = null, holdT = 0, HOLD_MS = 450;
+  function hideBar() {
+    clearTimeout(barTimer); clearTimeout(holdT); holdT = 0;
+    if (bar) bar.classList.remove('on', 'hold', 'hit');
+  }
+  function barOn() { return !!(bar && bar.classList.contains('on')); }
   function barFuse() { return bar && bar.querySelector('.t'); }
   function runBar(ms) {
     clearTimeout(barTimer); barLeft = ms; barAt = Date.now(); barTimer = setTimeout(hideBar, ms);
     var t = barFuse(); if (t) t.style.animationPlayState = 'running';
   }
   function holdBar() {
-    if (!bar || !bar.classList.contains('on')) return;
+    if (!barOn()) return;
     clearTimeout(barTimer); barLeft = Math.max(0, barLeft - (Date.now() - barAt));
     var t = barFuse(); if (t) t.style.animationPlayState = 'paused';
+  }
+  function padInfo() {
+    try {
+      var ps = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (var i = 0; i < ps.length; i++) if (ps[i] && ps[i].connected) return { ps: /054c|playstation|dualsense|dualshock/i.test(ps[i].id) };
+    } catch (e) {}
+    return null;
+  }
+  function fireBar(kind) {
+    if (!barOn() || !barAct) return;
+    holdBar(); bar.classList.remove('hold'); bar.classList.add('hit');
+    try { barAct[kind](); } catch (e) {}
+    setTimeout(hideBar, 700);
+  }
+  // gamepad.js calls this for Y while the pill is up
+  function padY(down) {
+    if (down) {
+      if (holdT || !barOn()) return;
+      holdBar(); bar.classList.add('hold');
+      holdT = setTimeout(function () { holdT = 0; fireBar('share'); }, HOLD_MS);
+    } else if (holdT) {
+      clearTimeout(holdT); holdT = 0; fireBar('challenge');
+    }
   }
   function showBar(game, score, params) {
     try {
       injectCSS();
+      if (!toastBox) { toastBox = document.createElement('div'); toastBox.className = 'dsda-x-toasts'; document.body.appendChild(toastBox); }
       if (!bar) {
         bar = document.createElement('div'); bar.className = 'dsda-x-bar';
-        bar.innerHTML = '<button class="s">📣 SHARE</button><button class="c">🎯 CHALLENGE</button><button class="x" aria-label="Dismiss">✕</button><i class="t"></i>';
-        document.body.appendChild(bar);
-        bar.querySelector('.x').onclick = hideBar;
+        bar.innerHTML = '<span class="i"></span><span class="m"><b></b><small></small></span>' +
+          '<button class="c">🎯 CHALLENGE</button><button class="s" aria-label="Share score">📣</button><i class="t"></i>';
+        bar.querySelector('.c').onclick = function () { fireBar('challenge'); };
+        bar.querySelector('.s').onclick = function () { fireBar('share'); };
         bar.addEventListener('pointerenter', holdBar);
-        bar.addEventListener('pointerleave', function () { if (bar.classList.contains('on')) runBar(Math.max(2500, barLeft)); });
-        // keep taps on the bar from reaching the game underneath
+        bar.addEventListener('pointerleave', function () { if (barOn()) runBar(Math.max(2500, barLeft)); });
+        // keep taps on the pill from reaching the game underneath
         ['pointerdown', 'touchstart', 'mousedown', 'click'].forEach(function (ev) { bar.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
       }
+      toastBox.insertBefore(bar, toastBox.firstChild);
       var name = CABINETS[game] || document.title, em = EMOJI[game] || '🕹️';
       var daily = params && params.daily_day;
       var line = em + ' ' + name + (daily ? ' Daily #' + dayNumber(daily) : '') + ': ' + fmt(score) +
         (params.level_reached ? ' · LV ' + params.level_reached : '') + (params.share_extra ? ' · ' + params.share_extra : '');
-      bar.querySelector('.s').onclick = function () { share({ title: name, text: line, url: daily ? cabinetUrl(game) + '?daily=1' : cabinetUrl(game) }); };
-      bar.querySelector('.c').onclick = function () {
-        var lab = params.challenge_label ? ' — ' + params.challenge_label : '';
-        var ex = { day: daily || null, q: params.challenge_q || null, label: params.challenge_label || null };
-        share({ title: name, challenge: true, text: em + ' Beat my ' + fmt(score) + ' on ' + name + lab + (daily ? ' (Daily #' + dayNumber(daily) + ')' : '') + ' 👀',
-          url: challengeLink(game, score, ex) });
+      barAct = {
+        share: function () { share({ title: name, text: line, url: daily ? cabinetUrl(game) + '?daily=1' : cabinetUrl(game) }); },
+        challenge: function () {
+          var lab = params.challenge_label ? ' — ' + params.challenge_label : '';
+          var ex = { day: daily || null, q: params.challenge_q || null, label: params.challenge_label || null };
+          share({ title: name, challenge: true, text: em + ' Beat my ' + fmt(score) + ' on ' + name + lab + (daily ? ' (Daily #' + dayNumber(daily) + ')' : '') + ' 👀',
+            url: challengeLink(game, score, ex) });
+        }
       };
+      bar.querySelector('.i').textContent = em;
+      bar.querySelector('b').textContent = fmt(score) + ' · ' + name + (daily ? ' Daily #' + dayNumber(daily) : '');
+      var pad = padInfo(), sm = bar.querySelector('small');
+      if (pad) {
+        var k = pad.ps ? '<span class="k ps">△</span>' : '<span class="k">Y</span>';
+        sm.innerHTML = k + ' challenge · hold ' + k + ' share';
+      } else sm.textContent = 'Send it to a friend';
+      bar.classList.remove('hold', 'hit');
       void bar.offsetWidth; setTimeout(function () { bar.classList.add('on'); }, 20);
       var t = barFuse(); if (t) { t.style.animation = 'none'; void t.offsetWidth; t.style.animation = 'dsdaBarFuse ' + BAR_MS + 'ms linear forwards'; }
       runBar(BAR_MS);
@@ -544,7 +593,7 @@
 
   window.DSDA = Object.assign(window.DSDA || {}, {
     champs: champs,
-    __social: true, CABINETS: CABINETS, EMOJI: EMOJI, BADGES: BADGES,
+    __social: true, shareToast: { active: barOn, pad: padY }, CABINETS: CABINETS, EMOJI: EMOJI, BADGES: BADGES,
     passport: load, badge: badge, toast: toast, share: share,
     challenge: CH, challengeLink: challengeLink, daily: daily, fmt: fmt,
     member: member, memberInits: memberInits

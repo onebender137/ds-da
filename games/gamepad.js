@@ -652,6 +652,11 @@
     // the leaderboard drop-down eats the pad while it's open
     if (board.open) { if (down) boardButton(name); prev['_lb_' + name] = true; return; }
     if (prev['_lb_' + name] && !down) { delete prev['_lb_' + name]; return; }
+    // post-run share pill (arcade-social.js): Y = challenge, hold Y = share, while it's showing
+    if (name === 'Y') {
+      var st = window.DSDA && window.DSDA.shareToast;
+      if (st && (st.active() || prev._shareY)) { st.pad(down); prev._shareY = down; return; }
+    }
     var inMenu = menuActive();
     // ☰ Menu on any menu / pause / game-over screen = live leaderboards
     if (name === 'START' && inMenu) { if (down && !cab.page) openBoard(); return; }
