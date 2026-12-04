@@ -46,7 +46,7 @@
 // v45: post-run share bar → top toast pill (arcade-social v25, gamepad v14: Y = challenge, hold Y = share).
 // v46: share pill follows the arcade light/dark choice (arcade-social v26).
 // v47: gamepad v15 — per-screen keyMenus; Slipstream's finish card is pad-navigable.
-const CACHE = 'dsda-arcade-v47';
+const CACHE = 'dsda-arcade-v48';
 const CORE = [
   './',
   './manifest.webmanifest',
