@@ -1148,6 +1148,14 @@
   /* ADD FRIEND once it's done: calm, unclickable */
   .ha.ha-done, .ha:disabled { opacity: .7; cursor: default; filter: saturate(.6); }
   .fr-btn:disabled { opacity: .65; cursor: default; }
+  /* friend tag next to someone's name on their card */
+  .fr-chip { display: inline-flex; align-items: center; margin-left: 12px; padding: 4px 11px; border-radius: 999px; vertical-align: middle;
+    font: 700 clamp(11px, .85vw, 13px)/1 var(--mono, ui-monospace, monospace); letter-spacing: 1.5px; white-space: nowrap;
+    color: #ffd54a; border: 1px solid rgba(255,213,74,.45); background: rgba(255,213,74,.08); }
+  .fr-chip.on { color: #6cffb2; border-color: rgba(108,255,178,.5); background: rgba(108,255,178,.1); box-shadow: 0 0 14px rgba(108,255,178,.18); }
+  .fr-chip[hidden] { display: none; }
+  html[data-theme="light"] .fr-chip { color: #7a5c14; border-color: rgba(154,123,26,.45); background: rgba(201,162,39,.1); }
+  html[data-theme="light"] .fr-chip.on { color: #0b7a52; border-color: rgba(16,160,112,.5); background: rgba(16,160,112,.1); box-shadow: none; }
 </style>
 </head>
 <body>
@@ -1272,7 +1280,7 @@
                 <div class="avatar" id="c-avatar" role="img" aria-label="Player avatar"><span class="glyph" id="c-glyph">?</span><span class="pen" aria-hidden="true">✎</span><span class="tier" id="c-tier">ROOKIE</span></div>
               </div>
               <div class="pf-id-info">
-                <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span></div>
+                <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span><span class="fr-chip" id="c-fr-chip" hidden></span></div>
                 <div class="addr" id="c-addr">—</div>
               </div>
             </div>
@@ -3632,6 +3640,12 @@
                     friends: ['🤝 FRIENDS', true], blocked: ['BLOCKED', true] };
         var m = map[st] || map.none;
         addBtn.textContent = m[0]; addBtn.disabled = m[1]; addBtn.dataset.state = st;
+        // name tag on their card: 🤝 FRIENDS / 👋 WANTS TO BE FRIENDS (never on your own card)
+        var chip = $('c-fr-chip');
+        if (chip) {
+          var tag = isOwner ? '' : (st === 'friends' ? '🤝 FRIENDS' : st === 'pending_in' ? '👋 WANTS TO BE FRIENDS' : st === 'pending_out' ? '⏳ REQUEST SENT' : '');
+          chip.textContent = tag; chip.hidden = !tag; chip.className = 'fr-chip' + (st === 'friends' ? ' on' : '');
+        }
         addBtn.classList.toggle('ha-done', m[1]);
       };
       setState(isOwner ? 'friends' : (window.__dsdaCardFriendState || 'none'));
