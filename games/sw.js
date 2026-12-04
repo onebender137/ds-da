@@ -48,7 +48,8 @@
 // v47: gamepad v15 — per-screen keyMenus; Slipstream's finish card is pad-navigable.
 // v49: profile hub 1.5 — full-screen console dashboard (account page).
 // v50: hub 1.5 polish — pfp fix, vivid hero, rail room, bar fits.
-const CACHE = 'dsda-arcade-v50';
+// v51: hub polish 2 — readable tabs (dim art off HOME), challenges layout, pad ring follows tab.
+const CACHE = 'dsda-arcade-v51';
 const CORE = [
   './',
   './manifest.webmanifest',

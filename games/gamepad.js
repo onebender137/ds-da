@@ -724,10 +724,10 @@
     var saved = page.focus[el.id];
     if (saved && visible(saved)) { setFocus(saved); return; }
     var pane = document.querySelector('.hub-pane.active');
-    if (pane) {
-      var items = focusables(pane);
-      if (items.length) setFocus(primaryIn(pane, items));
-    }
+    var items = pane ? focusables(pane) : [];
+    // nothing to press on this tab (e.g. a "coming soon" pane) → the ring sits on the tab itself,
+    // never left behind on the tab you came from
+    setFocus(items.length ? primaryIn(pane, items) : el);
   }
   function pagePageScroll(dir) {
     var pane = document.querySelector('.hub-pane.active') || menuTop();
