@@ -384,7 +384,7 @@
       try {
         if (cmd === 'event' && (name === 'game_start' || name === 'game_over')) {
           var game = (params && params.game) || gameIdFromPath();
-          if (name === 'game_start') onStart(game);
+          if (name === 'game_start') { onStart(game); try { window.dispatchEvent(new CustomEvent('DSDA:game-start', { detail: { game: game } })); } catch (e) {} }
           else {
             var extra = onOver(game, params || {});
             params = Object.assign({}, params || {}, extra);
