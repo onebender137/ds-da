@@ -430,6 +430,10 @@
     el.classList.add('dsda-pad-focus');
     try { el.focus({ preventScroll: true }); } catch (e) {}
     try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+    if (cab.page) {
+      hintUpdate();   // contextual hints follow the focus (data-pad-x/y)
+      try { window.dispatchEvent(new CustomEvent('dsda-pad-focus', { detail: el.id || null })); } catch (e) {}
+    }
   }
   function primaryIn(root, items) {
     var c = cab.confirm || [];
@@ -488,6 +492,20 @@
   }
   function goBack() {
     if (cab.page) {
+      // a sheet/overlay open (settings, avatar, rename) closes before leaving
+      var dlg = pageDialog();
+      if (dlg) {
+        var closeBtn = null;
+        focusables(dlg).forEach(function (el) {
+          if (closeBtn) return;
+          if (/close|skip$/i.test(el.id || '')) { closeBtn = el; return; }
+          var t = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (/^[✕×xX]$/.test(t)) t = 'close';
+          if (BACK_RE.exec(t)) closeBtn = el;
+        });
+        if (closeBtn) { closeBtn.click(); return; }
+        dlg.classList.remove('on'); return;
+      }
       releaseAll();
       var ref = null; try { ref = document.referrer && new URL(document.referrer); } catch (e) {}
       if (ref && ref.origin === location.origin && history.length > 1) history.back(); else location.href = '/games/';
@@ -640,6 +658,158 @@
     }
   }
 
+  /* ==================== page mode (gamer profile /account/) ====================
+     The whole page is one pad-driven menu:
+       LB / RB    previous / next tab (wraps)
+       LT / RT    page up / down in the active tab's long list
+       D-pad / stick  2D spatial navigation (nearest by rect centre — a tile
+                      grid that walks in DOM order feels broken)
+       A  activate · B  close sheet/overlay, else back
+       X / Y  contextual actions read from data-pad-x / data-pad-y on the
+              focused element (markup drives the hint bar)
+       START  settings sheet · right stick  scroll (unchanged)
+     Focus memory is per tab: leaving a tab saves its focus, returning restores
+     it, a first visit lands on the tab's primary tile.
+     The hint bar rebuilds on every focus change. PlayStation glyphs when the
+     pad id matches, Xbox letters otherwise. Rumble = a short dual-rumble,
+     guarded (many browsers lack vibrationActuator), toggleable in Settings. */
+  var page = { cur: null, focus: {} };
+  // wraps moveFocus() — the page just gates the existing nav routine
+  function spatialNext(dir) { if (cab.page) moveFocus(dir); }
+  function padId() {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) if (pads[i] && pads[i].connected) return pads[i].id || '';
+    return '';
+  }
+  function pageRumble() {
+    try {
+      if (localStorage.getItem('dsda-pad-rumble') === 'off') return;
+      var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (var i = 0; i < pads.length; i++) {
+        var p = pads[i];
+        if (p && p.connected && p.vibrationActuator && p.vibrationActuator.playEffect) {
+          p.vibrationActuator.playEffect('dual-rumble', { duration: 60, strongMagnitude: 0.3, weakMagnitude: 0.1 });
+        }
+      }
+    } catch (e) {}
+  }
+  function pageTabs() {
+    return Array.prototype.filter.call(document.querySelectorAll('[role="tab"]'), function (t) { return visible(t); });
+  }
+  function pageTabIndex() {
+    var tabs = pageTabs();
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].classList.contains('on') || tabs[i].getAttribute('aria-selected') === 'true') return i;
+    }
+    return 0;
+  }
+  function pageSwitchTab(delta) {
+    var tabs = pageTabs();
+    if (tabs.length < 2) return;
+    var i = (pageTabIndex() + delta + tabs.length) % tabs.length;
+    var el = tabs[i];
+    if (page.cur === el) return;
+    if (page.cur && focusEl) page.focus[page.cur.id] = focusEl;   // memory per tab
+    page.cur = el;
+    el.click();   // the page's tab handler swaps panes + fires tabSwitched
+    pageRumble();
+  }
+  // The page calls this on every tab change (mouse or pad): restore this tab's
+  // last focus, else land on its primary tile (first "Jump back in" tile).
+  function pageTabSwitched(id) {
+    var el = document.getElementById('tab-' + id);
+    if (!el) return;
+    if (page.cur && page.cur !== el && focusEl) page.focus[page.cur.id] = focusEl;
+    page.cur = el;
+    var saved = page.focus[el.id];
+    if (saved && visible(saved)) { setFocus(saved); return; }
+    var pane = document.querySelector('.hub-pane.active');
+    if (pane) {
+      var items = focusables(pane);
+      if (items.length) setFocus(primaryIn(pane, items));
+    }
+  }
+  function pagePageScroll(dir) {
+    var pane = document.querySelector('.hub-pane.active') || menuTop();
+    if (!pane) return;
+    var best = null, area = 0;
+    var list = [pane].concat(Array.prototype.slice.call(pane.querySelectorAll('div,ul,ol,section,main,article')));
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (e.scrollHeight <= e.clientHeight + 4) continue;
+      var oy = getComputedStyle(e).overflowY; if (oy !== 'auto' && oy !== 'scroll') continue;
+      var a = e.clientWidth * e.clientHeight; if (a > area) { area = a; best = e; }
+    }
+    if (best) { best.scrollBy({ top: dir * best.clientHeight * 0.8, behavior: 'smooth' }); return; }
+    var se = document.scrollingElement || document.documentElement;
+    se.scrollBy({ top: dir * se.clientHeight * 0.8, behavior: 'smooth' });
+  }
+  function pageSecondary(name) {
+    if (!focusEl) return;
+    var act = focusEl.getAttribute(name === 'X' ? 'data-pad-x' : 'data-pad-y');
+    if (!act) return;
+    var A = window.DSDA_PAGE_ACTIONS;
+    if (A && typeof A[act] === 'function') A[act](focusEl);
+  }
+  function pageSettings() {
+    var A = window.DSDA_PAGE_ACTIONS;
+    if (A && typeof A.settings === 'function') { A.settings(); return; }
+    var b = document.getElementById('c-hub-settings');
+    if (b) b.click();
+  }
+  // B in page mode: the open sheet/overlay (settings, avatar, rename) closes
+  // before the pad leaves the page.
+  function pageDialog() {
+    var ds = document.querySelectorAll('[role="dialog"]');
+    for (var i = ds.length - 1; i >= 0; i--) {
+      var d = ds[i];
+      if (d.classList.contains('on') && visible(d)) return d;
+    }
+    return null;
+  }
+
+  /* ---- hint bar (page mode, pad only) ---- */
+  var hint = { el: null };
+  function hintCss() {
+    if (document.getElementById('dsda-pad-hint-css')) return;
+    var st = document.createElement('style'); st.id = 'dsda-pad-hint-css';
+    st.textContent =
+      '#dsda-pad-hint{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:2147483001;display:flex;gap:10px;align-items:center;' +
+      'background:rgba(8,14,28,.92);border:1px solid #2a4370;border-radius:999px;padding:8px 14px;max-width:94vw;' +
+      'font:600 11.5px/1 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#c8d4e8;pointer-events:none;white-space:nowrap;' +
+      'box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 18px rgba(0,229,255,.12);transition:opacity .25s;opacity:0}' +
+      '#dsda-pad-hint.show{opacity:1}' +
+      '#dsda-pad-hint .h{display:flex;align-items:center;gap:5px}' +
+      '#dsda-pad-hint .g{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:5px;' +
+      'background:rgba(0,229,255,.12);border:1px solid rgba(0,229,255,.5);color:#00e5ff;font-weight:800;font-size:10.5px}';
+    document.head.appendChild(st);
+  }
+  function hintUpdate() {
+    if (!cab.page || !document.body) return;
+    if (!hint.el) {
+      hintCss();
+      hint.el = document.createElement('div');
+      hint.el.id = 'dsda-pad-hint';
+      hint.el.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(hint.el);
+    }
+    var ps = /054c|playstation|dualsense|dualshock/i.test(padId());
+    var GA = ps ? '✕' : 'A', GB = ps ? 'Ⓞ' : 'B', GX = ps ? '▢' : 'X', GY = ps ? 'ⓟ' : 'Y', GS = ps ? '⚙' : '☰';
+    var items = [];
+    if (focusEl) {
+      var x = focusEl.getAttribute('data-pad-x'), y = focusEl.getAttribute('data-pad-y');
+      if (x) items.push([GX, x]);
+      if (y) items.push([GY, y]);
+    }
+    items.push([GA, 'Select'], [GB, 'Back'], [GS, 'Settings'], ['L', 'Tab'], ['R', 'Tab']);
+    hint.el.innerHTML = items.map(function (it) {
+      return '<span class="h"><span class="g">' + it[0] + '</span>' + it[1] + '</span>';
+    }).join('');
+  }
+  function hintShow(on) {
+    if (hint.el) hint.el.classList.toggle('show', !!on);
+  }
+
   // 🏠 Guide (Xbox / PS button) → your gamer profile. R3 does the same from menus,
   // because Windows Game Bar / Steam / Android often grab the Guide button first.
   // Mid-run the first press pauses (where the game can) and a second press goes.
@@ -665,6 +835,12 @@
       var st = window.DSDA && window.DSDA.shareToast;
       if (st && (st.active() || prev._shareY)) { st.pad(down); prev._shareY = down; return; }
     }
+    // page mode: bumpers = tabs, triggers = page scroll, START = settings,
+    // X / Y = contextual actions (data-pad-x / data-pad-y on the focus)
+    if (cab.page && (name === 'LB' || name === 'RB')) { if (down) pageSwitchTab(name === 'RB' ? 1 : -1); return; }
+    if (cab.page && (name === 'LT' || name === 'RT')) { if (down) pagePageScroll(name === 'RT' ? 1 : -1); return; }
+    if (cab.page && name === 'START') { if (down) pageSettings(); return; }
+    if (cab.page && (name === 'X' || name === 'Y')) { if (down) pageSecondary(name); return; }
     var inMenu = menuActive();
     // ☰ Menu on any menu / pause / game-over screen = live leaderboards
     if (name === 'START' && inMenu) { if (down && !cab.page) openBoard(); return; }
@@ -701,13 +877,15 @@
     try { diagTick(gp); } catch (e) {}
     if (!gp) {
       if (active !== null) { releaseAll(); active = null; prev = {}; stickDir = {}; }
+      hintShow(false);
       requestAnimationFrame(frame);
       return;
     }
     active = true;
+    if (cab.page) hintShow(true);
     if (!announced) {
       announced = true;
-      toast(cab.page ? '🎮 Controller · A = select · B = back to the arcade · right stick = scroll'
+      toast(cab.page ? '🎮 Controller · A = select · B = back · LB/RB = tabs · right stick = scroll'
           : cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click · ☰ = boards · Select = radio · 🏠 = profile'
                        : '🎮 Controller connected · A = select · B = back · ☰ = pause / boards · Select = radio · 🏠 = profile');
       // the reveal press is swallowed: mark everything currently down as seen
@@ -738,8 +916,8 @@
       frame.wasMenu = true;
       Object.keys(md).forEach(function (d) {
         var k = '_m_' + d;
-        if (md[d] && !prev[k]) { prev[k] = now + 380; (board.open ? boardDir : moveFocus)(d); }
-        else if (md[d] && now >= prev[k]) { prev[k] = now + 140; (board.open ? boardDir : moveFocus)(d); }
+        if (md[d] && !prev[k]) { prev[k] = now + 380; (board.open ? boardDir : (cab.page ? spatialNext : moveFocus))(d); }
+        else if (md[d] && now >= prev[k]) { prev[k] = now + 140; (board.open ? boardDir : (cab.page ? spatialNext : moveFocus))(d); }
         else if (!md[d]) prev[k] = 0;
       });
       if (inMenu) {
@@ -809,7 +987,7 @@
 
   window.addEventListener('blur', function () { releaseAll(); if (cur.down) cursorButton(false); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) releaseAll(); });
-  window.addEventListener('gamepaddisconnected', function () { releaseAll(); });
+  window.addEventListener('gamepaddisconnected', function () { releaseAll(); hintShow(false); });
   requestAnimationFrame(frame);
 
   /* ==================== controller readout (diagnostics) ====================
@@ -859,5 +1037,6 @@
   window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll, cursor: function () { return { x: cur.x, y: cur.y, on: cur.on, down: !!cur.down }; },
     cursorTo: function (x, y) { if (cab.cursor) cursorMove(x - cur.x, y - cur.y); },
     menu: function () { var t = menuTop(); return t ? { top: t.id || t.className, focus: focusEl ? (focusEl.id || (focusEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24)) : null } : null; },
-    boards: function () { return { open: board.open, tabs: board.tabs.slice(), tab: board.tab, rows: board.el ? board.el.querySelectorAll('.row').length : 0 }; } };
+    boards: function () { return { open: board.open, tabs: board.tabs.slice(), tab: board.tab, rows: board.el ? board.el.querySelectorAll('.row').length : 0 }; },
+    spatialNext: spatialNext, rumble: pageRumble, tabSwitched: pageTabSwitched };
 })();

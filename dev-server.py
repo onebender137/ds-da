@@ -30,8 +30,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                    if k.lower() not in ('host', 'content-length', 'connection', 'accept-encoding')}
         # Ask the Worker for an identity (uncompressed) body: we forward the raw
         # bytes and drop content-encoding, so a gzip body would reach the browser
-        # without its Content-Encoding header and fail to decode.
+        # without the Content-Encoding header and fail to decode.
         headers['Accept-Encoding'] = 'identity'
+        # The local `wrangler dev` serves a WORKERS PREVIEW: it answers only for
+        # the preview host, otherwise the edge returns "Invalid Workers Preview
+        # configuration" (1031). Force that host ONLY when targeting the local
+        # preview; a public workers.dev URL must keep its own Host or CF 403s.
+        _host = os.environ.get('DSDA_API_HOST')
+        if _host:
+            headers['Host'] = _host
         body = None
         cl = self.headers.get('Content-Length')
         if cl:
@@ -113,7 +120,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # the `|| 'https://api.ds-da.ca'` fallbacks in account/index.html — hits
         # THIS dev server (-> staging), never prod. Runs before arcade-account.js.
         path = self.path.split('?')[0]
-        if path.lower().endswith('.html') or path in ('/', '/index.html'):
+        is_html = path.lower().endswith('.html') or path in ('/', '/index.html')
+        # A directory URL (e.g. /account/) serves index.html via the parent
+        # handler; route it through _serve_html too so the API-base injection
+        # lands (otherwise the page falls back to a dead local worker port).
+        if not is_html and path.endswith('/'):
+            import os as _os
+            if _os.path.isfile(_os.path.join(ROOT, path.lstrip('/'), 'index.html')):
+                is_html = True
+        if is_html:
             return self._serve_html()
         return super().do_GET()
 
