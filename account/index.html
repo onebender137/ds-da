@@ -1142,6 +1142,9 @@
   @media (max-width: 1400px) { .sbr-lcd { width: 112px; } .sbr-freq { display: none; } #c-sbr-prev { display: none; } }
   @media (max-width: 1050px) { .sbr-lcd { display: none; } }
   @media (max-width: 700px) { .sb-radio { display: none; } }
+  /* light theme: the primary friend actions keep their colour (ACCEPT / ADD / JOIN) */
+  html[data-theme="light"] .fr-btn.primary, html[data-theme="light"] .fr-btn.join { background: #10a070; border-color: #10a070; color: #fff; }
+  html[data-theme="light"] .fr-btn.danger { color: #b3261e; border-color: rgba(179,38,30,.35); }
 </style>
 </head>
 <body>
@@ -3528,16 +3531,20 @@
   // ---- MY FRIEND LINK sheet ----
   function frOpenLink() {
     var s = $('fr-link-sheet'); if (!s) return;
-    var url = location.origin + '/account/?player=' + encodeURIComponent(FR.meId) + '&add=1';
+    // ?add=<handle> is what frHandleAddParam reads (was '&add=1' → "Add 1 as a friend?")
+    var url = location.origin + '/account/?player=' + encodeURIComponent(FR.meId) + '&add=' + encodeURIComponent(FR.meHandle);
     $('fr-qr-url').textContent = url;
     // QR via a public API (no dep); fall back to the text link if it fails
     var img = $('fr-qr-img');
+    // same local QR generator as QR login — no third-party QR site seeing player ids
     img.innerHTML = '<span style="font-size:12px;color:#555">loading…</span>';
-    var q = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' + encodeURIComponent(url);
-    var im = new Image();
-    im.onload = function () { img.innerHTML = ''; img.appendChild(im); };
-    im.onerror = function () { img.innerHTML = '<span style="font-size:12px;color:#555">QR unavailable — use the link</span>'; };
-    im.src = q;
+    (window.QRCode ? Promise.resolve() : new Promise(function (ok, bad) {
+      var sc = document.createElement('script'); sc.src = '/account/vendor/qrcode.min.js';
+      sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc);
+    })).then(function () {
+      img.innerHTML = '';
+      new window.QRCode(img, { text: url, width: 180, height: 180, correctLevel: window.QRCode.CorrectLevel.M });
+    }).catch(function () { img.innerHTML = '<span style="font-size:12px;color:#555">QR unavailable — use the link</span>'; });
     s.classList.add('on');
   }
   function frCloseLink() { var s = $('fr-link-sheet'); if (s) s.classList.remove('on'); }
