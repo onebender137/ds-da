@@ -926,7 +926,9 @@
       });
     }
     // ---- menu-mode / leaderboard directions (edge + hold-repeat) ----
-    var inMenu = !board.open && menuActive() && !keyMenu();
+    // while the on-screen keyboard or a message thread has the pad, the page behind it doesn't move
+    var msgOwns = cab.page && ((window.OSK && OSK.isOpen()) || (window.DSDAMessages && DSDAMessages.threadOpen()));
+    var inMenu = !board.open && menuActive() && !keyMenu() && !msgOwns;
     if (board.open || inMenu) {
       var mx0 = gp.axes[0] || 0, my0 = gp.axes[1] || 0;
       var md = {

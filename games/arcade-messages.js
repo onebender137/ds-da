@@ -2,7 +2,7 @@
  * Thread list + thread sheet + quick-chat chips + free text (via osk.js).
  *
  * API (board Worker, /api/messages*):
- *   GET    /api/messages                          -> {threads:[{player_id,name,pfp,preview,unread,blocked_by,ts}]}
+ *   GET    /api/messages                          -> {threads:[{id,handle,avatar,unread,last:{kind,body,created_at,mine}|null}]}
  *   GET    /api/messages/:id?before=              -> {messages:[{id,from_id,kind,body,created_at}]} (newest last)
  *   POST   /api/messages/:id   {kind:'text',body} | {kind:'quick',body:'gg'}
  *   POST   /api/messages/:id/read                 -> mark incoming read
@@ -57,8 +57,11 @@
   // ---- API ----
   function msApi(path, method, body) {
     var base = (window.DSDA_API_BASE || '') + '/api';
-    var opts = { method: method || 'GET', credentials: 'include',
-      headers: { 'Accept': 'application/json' } };
+    // the Worker authenticates with the Bearer session token (same as friends/tips) — not cookies.
+    // (credentials:'include' would also make every response fail CORS: the Worker doesn't allow credentials)
+    var tok = ''; try { tok = (window.DSDA && DSDA.account && DSDA.account.getToken && DSDA.account.getToken()) || localStorage.getItem('dsda-token') || ''; } catch (e) {}
+    var opts = { method: method || 'GET', cache: 'no-store', headers: { 'Accept': 'application/json' } };
+    if (tok) opts.headers['Authorization'] = 'Bearer ' + tok;
     if (body != null) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
@@ -88,13 +91,26 @@
   }
 
   function fmtTime(ts) {
-    var d = new Date(ts * 1000);
+    var d = new Date(Number(ts));   // the Worker sends epoch ms
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  // ---- avatars: same sources as the rest of the arcade (no third-party image services) ----
+  function msAvatarSrc(id, avatar) {
+    var av = typeof avatar === 'string' ? avatar : '';
+    if (av.indexOf('img:') === 0 && id) return (window.DSDA_API_BASE || '') + '/api/account/avatar/' + encodeURIComponent(id) + '?v=' + encodeURIComponent(av.slice(4));
+    return '';
+  }
+  function msInitials(name) { return (String(name || '??').replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase()) || '??'; }
+  function msPreview(last) {
+    if (!last) return 'Say hi 👋';
+    var txt = last.kind === 'quick' ? quickLabel(last.body) : last.kind === 'system' ? msSystemText(last.body) : String(last.body || '');
+    return (last.mine ? 'You: ' : '') + txt;
   }
 
   // ---- thread list ----
   function msLoadThreads() {
-    msApi('/messages', 'GET').then(function (res) {
+    return msApi('/messages', 'GET').then(function (res) {
       var list = $('ms-threadlist');
       if (!list) return;
       list.innerHTML = '';
@@ -104,18 +120,17 @@
         var row = el('button', 'ms-row');
         row.type = 'button';
         row.setAttribute('data-pad-x', '💬 MESSAGE');
-        row.setAttribute('data-ms-id', t.player_id);
-        var pfp = el('img', 'ms-row-pfp');
-        pfp.src = t.pfp || 'https://api.dicebear.com/9.x/initials/svg?seed=' + encodeURIComponent(t.name || t.player_id);
-        pfp.alt = '';
+        row.setAttribute('data-ms-id', t.id);
+        var src = msAvatarSrc(t.id, t.avatar), pfp;
+        if (src) { pfp = el('img', 'ms-row-pfp'); pfp.src = src; pfp.alt = ''; }
+        else pfp = el('span', 'ms-row-pfp ms-ini', msInitials(t.handle));
         row.appendChild(pfp);
         var mid = el('div', 'ms-row-mid');
-        mid.appendChild(el('b', 'ms-row-name', t.name || t.player_id));
-        mid.appendChild(el('span', 'ms-row-prev', t.preview || (t.blocked_by ? '· blocked ·' : '')));
+        mid.appendChild(el('b', 'ms-row-name', t.handle || '??'));
+        mid.appendChild(el('span', 'ms-row-prev', msPreview(t.last)));
         row.appendChild(mid);
         if (t.unread > 0) row.appendChild(el('span', 'ms-row-unread', String(t.unread)));
-        if (t.blocked_by) row.appendChild(el('span', 'ms-row-blocked', '🚫'));
-        row.onclick = function () { msOpenThread(t.player_id, t.name, t.pfp); };
+        row.onclick = function () { msOpenThread(t.id, t.handle, src); };
         list.appendChild(row);
       });
     }).catch(function () {});
@@ -130,7 +145,8 @@
     sheet.classList.add('on');
     $('ms-sheet-name').textContent = S.openName;
     var pfpImg = $('ms-sheet-pfp');
-    pfpImg.src = S.openPfp || 'https://api.dicebear.com/9.x/initials/svg?seed=' + encodeURIComponent(S.openName);
+    if (S.openPfp) { pfpImg.src = S.openPfp; pfpImg.style.visibility = ''; }
+    else { pfpImg.removeAttribute('src'); pfpImg.style.visibility = 'hidden'; }
     // render quick chips
     var chips = $('ms-chips');
     chips.innerHTML = '';
@@ -183,7 +199,8 @@
       b.textContent = msSystemText(m.body);
       return b;
     }
-    b.appendChild(renderBody(m.body));
+    // quick-chats are stored as their key (gg, rematch…) — show the label on BOTH sides
+    b.appendChild(m.kind === 'quick' ? document.createTextNode(quickLabel(m.body)) : renderBody(m.body));
     b.appendChild(el('span', 'ms-bubble-t', fmtTime(m.created_at)));
     return b;
   }
@@ -208,14 +225,12 @@
         // echo from local state (the API returns message:null when blocked,
         // so we render the bubble from the typed text — no missing echo)
         var box = $('ms-msgs');
-        var m = { from_id: S.account, kind: kind, body: kind === 'quick' ? quickLabel(body) : body, created_at: Math.floor(Date.now() / 1000) };
+        var m = { from_id: S.account, kind: kind, body: kind === 'quick' ? quickLabel(body) : body, created_at: Date.now() };
         box.appendChild(msBubble(m));
         S.lastTs = m.created_at;
         box.scrollTop = box.scrollHeight;
         $('ms-input').value = '';
         msLoadThreads();
-      } else if (res.j && res.j.blocked_by) {
-        msToast('🚫', 'Blocked', 'Your message was not delivered');
       } else if (res.status === 429) {
         msToast('⏳', 'Slow down', 'Rate limit — try again in a minute');
       } else {
@@ -353,6 +368,9 @@
   // ---- init ----
   function msInit(account, isOwner) {
     S.account = account; S.isOwner = isOwner;
+    // the conversation sheet must sit at the top level: inside the dashboard it inherits that
+    // container's stacking layer and slides UNDER the fixed system bar whatever its z-index
+    var sh = $('ms-sheet'); if (sh && sh.parentNode !== document.body) document.body.appendChild(sh);
     // bind input
     var inp = $('ms-input');
     if (inp) {
@@ -370,14 +388,6 @@
     if ($('ms-sheet')) $('ms-sheet').addEventListener('click', function (e) {
       if (e.target === this) msCloseThread();
     });
-    // expose pad handler
-    window.DSDAMessages = {
-      handlePad: msHandlePad,
-      threadOpen: function () { return !!S.openId; },
-      init: msInit,
-      loadThreads: msLoadThreads,
-      updateBadge: msUpdateBadge
-    };
     msLoadThreads();
     msStartInboxPoll();
   }
@@ -388,6 +398,15 @@
   function msBoot() {
     // no-op: init is driven by the console (see account/index.html).
   }
+  // exported at load time — account/index.html checks for window.DSDAMessages BEFORE calling init()
+  // (it used to be assigned inside init, so init could never be reached)
+  window.DSDAMessages = {
+    handlePad: msHandlePad,
+    threadOpen: function () { return !!S.openId; },
+    init: msInit,
+    loadThreads: msLoadThreads,
+    updateBadge: msUpdateBadge
+  };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', msBoot);
   } else { msBoot(); }
