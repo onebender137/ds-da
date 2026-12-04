@@ -2401,6 +2401,46 @@ if(DEV)Object.assign(window.__tl,{
      return b;
    };
  },
+ // Dellacherie-style CLEARING bot (?dev=1 gate): deterministic 1-ply heuristic search
+ // over (rotation, column) with GA-evolved weights. Hard-drops every piece. Clears
+ // 70-100+ lines (level 8+) vs __bbBot's 0-line random-ish play. No randomness —
+ // bit-identical through replay_one.js. Weights = [holes, aggHeight, heightChange,
+ // bumpiness, lines, wall, fill] (evolved to maximize lines across 25 seeds).
+ __bbClearWeights: [4.9899, -11.0031, -1.6098, -2.4348, 6.6731, 6.1955, 1.4117],
+ __bbClearBot() {
+   const COLS = 10, ROWS = 22;
+   const W = window.__tl.__bbClearWeights;
+   const [wh, wa, wc, wb, wl, ww, wf] = W;
+   const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+   const dropRow = (grid, cells, col) => { let d = 0; const fits = (py) => { for (const [cx, cy] of cells) { const gx = col + cx, gy = py + cy; if (gx < 0 || gx >= COLS || gy >= ROWS) return false; if (gy >= 0 && grid[gy][gx]) return false; } return true; }; while (fits(d + 1)) d++; return d; };
+   const metrics = (grid) => { const h = new Array(COLS).fill(0); let holes = 0, agg = 0, bump = 0; for (let x = 0; x < COLS; x++) { let top = ROWS; for (let y = 0; y < ROWS; y++) if (grid[y][x]) { top = y; break; } h[x] = ROWS - top; agg += h[x]; for (let y = top + 1; y < ROWS; y++) if (!grid[y][x]) holes++; } for (let x = 1; x < COLS; x++) bump += Math.abs(h[x] - h[x - 1]); return { holes, agg, bump }; };
+   const apply = (grid, cells, col, row) => { const g = grid.map(r => r.slice()); for (const [cx, cy] of cells) { const gx = col + cx, gy = row + cy; if (gy >= 0 && gy < ROWS && gx >= 0 && gx < COLS) g[gy][gx] = true; } let lines = 0; const kept = g.filter(r => { if (r.every(c => c)) { lines++; return false; } return true; }); while (kept.length < ROWS) kept.unshift(new Array(COLS).fill(null)); return { g: kept, lines }; };
+   const score = (grid, cells, col, prevAgg) => {
+     const row0 = dropRow(grid, cells, col);
+     const { g, lines } = apply(grid, cells, col, row0);
+     const m = metrics(g);
+     let wall = 0, fill = 0;
+     for (const [cx, cy] of cells) { const gx = col + cx, gy = row0 + cy; if (gy < 0 || gy >= ROWS || gx < 0 || gx >= COLS) continue; if (gx === 0 || gx === COLS - 1) wall++; if (gy >= ROWS - 8) fill++; }
+     return wh * m.holes + wa * m.agg + wc * (m.agg - prevAgg) + wb * m.bump + wl * lines + ww * wall + wf * fill;
+   };
+   const bestPlacement = (s, p) => {
+     const def = BioSim.PIECES[p.type];
+     const prevAgg = metrics(s.grid).agg;
+     const fitsTop = (grid, cells, col) => { for (const [cx, cy] of cells) { const gx = col + cx, gy = cy; if (gx < 0 || gx >= COLS || gy >= ROWS) return false; if (gy >= 0 && grid[gy][gx]) return false; } return true; };
+     let best = { score: -Infinity, rot: p.rot, col: p.px };
+     for (let rot = 0; rot < 4; rot++) { const cells = rotN(def.cells, def.n, rot); for (let col = 0; col <= COLS - def.n; col++) { if (!fitsTop(s.grid, cells, col)) continue; const sc = score(s.grid, cells, col, prevAgg); if (sc > best.score) best = { score: sc, rot, col }; } }
+     return best;
+   };
+   return function (s) {
+     if (s.mode !== 'playing' || !s.piece) return 0;
+     const p = s.piece;
+     const best = bestPlacement(s, p);
+     if (p.rot !== best.rot) { const cw = (best.rot - p.rot + 4) % 4, ccw = (p.rot - best.rot + 4) % 4; return cw <= ccw ? 64 : 128; }
+     if (p.px < best.col) return 1024;  // touch R
+     if (p.px > best.col) return 512;  // touch L
+     return 32;  // hard drop
+   };
+ },
  // Frozen deterministic driver: init(seed) -> bot-driven BioSim.step loop -> [tick,bits] log.
  // Faithful to the rAF fixed-timestep loop (calls BioSim.step(simState, bits) exactly as the
  // accumulator does). The sim advances its own tick; we step until mode==='over'.
@@ -2441,7 +2481,81 @@ if(DEV)Object.assign(window.__tl,{
      ghostFails, firstGhostFail,
      wallSec: +wallSec.toFixed(3),
      rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
-   };
+     };
+     },
+     // Clearing-bot leg driver: like headless() but uses __bbClearBot (deterministic
+     // Dellacherie-style, no seed) and a higher tick cap (100+ lines = ~20k+ ticks).
+     // Reports lines/level/stats so the gate can assert the clearing threshold.
+     headlessClear(seed, maxTicks) {
+     const t0 = performance.now();
+     simState = BioSim.init((seed >>> 0), { startLevel: 1 });
+     lastSeed = seed >>> 0;
+     BioSim.start(simState);
+     window.__bbFreeze = true; simAcc = 0;
+     clearInput();
+     const bot = window.__tl.__bbClearBot();
+     const events = [];
+     let lastBits = -1, ticks = 0, ghostFails = 0, firstGhostFail = null;
+     const cap = maxTicks || 120000;
+     for (let i = 0; i < cap; i++) {
+      const bits = bot(simState);
+      const preTick = simState.tick;
+      BioSim.step(simState, bits);
+      if (bits !== lastBits) { events.push([preTick, bits]); lastBits = bits; }
+      ticks = simState.tick;
+      handleSimEvents();
+      syncFromSim();
+      const gc = window.__tl.ghostCheck();
+      if (!gc.ok) { ghostFails++; if (!firstGhostFail) firstGhostFail = { tick: preTick, gc }; }
+      if (simState.mode === 'over') break;
+     }
+     window.__bbFreeze = false;
+     const wallSec = (performance.now() - t0) / 1000;
+     return {
+      seed: lastSeed, events,
+      score: BioSim.score(simState), ticks,
+      lines: simState.lines, level: simState.level,
+      stats: simState.stats,
+      reason: 'over', mode: 'normal',
+      ghostFails, firstGhostFail,
+      wallSec: +wallSec.toFixed(3),
+      rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
+     };
+     },
+ // Scripted mechanic cases (?dev=1 gate): single/double/triple, back-to-back tetris,
+ // perfect clear, level-up gravity change, hold during breather, top-out at the
+ // breather, combos. Each sets up a board (grid+cells), runs an action, asserts the
+ // expected sim behavior. Returns [{name, pass, detail}]. Runs on every engine.
+ scriptedCases() {
+   const COLS = 10, ROWS = 22;
+   const fresh = (seed) => { const s = BioSim.init(seed >>> 0, { startLevel: 1 }); BioSim.start(s); return s; };
+   const setCell = (s, gx, gy, t) => { const c = { gx, gy, type: t }; s.grid[gy][gx] = c; s.cells.push(c); };
+   const fillRow = (s, row, t, skip) => { for (let x = 0; x < COLS; x++) if (x !== skip) setCell(s, x, row, t); };
+   const stepN = (s, n, bits) => { for (let i = 0; i < n; i++) { s.events.length = 0; BioSim.step(s, bits || 0); } };
+   const place = (s, type, px, py, rot) => { const d = BioSim.PIECES[type]; let c = d.cells.map(v => [...v]); for (let i = 0; i < rot; i++) c = BioSim.rotCells(c, d.n, 1); s.piece = { type, n: d.n, cells: c, rot, px, py }; s.gravAcc = 0; s.lockT = 0; s.resets = 0; s.grounded = false; };
+   const drop = (s) => { s.events.length = 0; BioSim.step(s, 32); return s.events.slice(); };
+   const results = [];
+   const check = (name, cond, detail) => results.push({ name, pass: !!cond, detail: cond ? '' : detail });
+   // [1] single
+   { const s = fresh(1); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines, sb = s.score; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('single clear', !!c && c.n === 1, 'no clear'); check('single lines+1', s.lines === b + 1, `lines ${b}->${s.lines}`); check('single score', s.score - sb >= 100 * s.level, `delta=${s.score - sb}`); }
+   // [2] double
+   { const s = fresh(2); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 20, 'X', 0); fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('double clear', !!c && c.n === 2, 'no clear'); check('double lines+2', s.lines === b + 2, `lines ${b}->${s.lines}`); }
+   // [3] triple
+   { const s = fresh(3); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 19, 'X', 0); fillRow(s, 20, 'X', 0); fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('triple clear', !!c && c.n === 3, 'no clear'); check('triple lines+3', s.lines === b + 3, `lines ${b}->${s.lines}`); }
+   // [4] back-to-back tetris
+   { const s = fresh(4); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c1 = drop(s).find(e => e.t === 'clear'); check('b2b first tetris', !!c1 && c1.n === 4, 'no tetris'); check('b2b first no-bonus', c1 && c1.b2b === false, `b2b=${c1 && c1.b2b}`); stepN(s, 40); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c2 = drop(s).find(e => e.t === 'clear'); check('b2b second tetris', !!c2 && c2.n === 4, 'no tetris'); check('b2b second bonus', c2 && c2.b2b === true, `b2b=${c2 && c2.b2b}`); }
+   // [5] perfect clear
+   { const s = fresh(5); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 19; r <= 21; r++) for (let x = 0; x < COLS; x++) if (r >= 21 || x >= 2) setCell(s, x, r, 'X'); const sb = s.score; place(s, 'O', 0, 0, 0); const c = drop(s).find(e => e.t === 'clear'); check('perfect clear', !!c && c.perfect === true, 'not perfect'); check('perfect board empty', s.cells.filter(c => !c.dying).length === 0, `survivors=${s.cells.filter(c => !c.dying).length}`); check('perfect bonus', s.score - sb >= 2000 * s.level, `delta=${s.score - sb}`); }
+   // [6] level-up gravity change
+   { const s = fresh(6); stepN(s, 160); s.lines = 9; s.level = 1; s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const sb = BioSim.speedFor(s.level); const c = drop(s).find(e => e.t === 'clear'); check('level-up fires', c && c.leveled === true, `leveled=${c && c.leveled}`); check('level 1->2', s.level === 2, `level=${s.level}`); check('gravity faster', BioSim.speedFor(s.level) < sb, `spd ${sb}->${BioSim.speedFor(s.level)}`); }
+   // [7] hold during breather
+   { const s = fresh(7); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); drop(s); check('hold breather clearing', s.mode === 'clearing', `mode=${s.mode}`); check('hold breather dur', Math.abs(s.clearDur - 0.6) < 1e-9, `dur=${s.clearDur}`); const mb = s.mode; s.events.length = 0; BioSim.step(s, 256); check('hold no crash', s.mode === mb, `mode ${mb}->${s.mode}`); stepN(s, 40); check('hold breather ends', s.mode === 'playing', `mode=${s.mode}`); }
+   // [8] top-out at the breather
+   { const s = fresh(8); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c = drop(s).find(e => e.t === 'clear'); check('topout tetris', !!c && c.n === 4, 'no tetris'); check('topout clearing', s.mode === 'clearing', `mode=${s.mode}`); s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 0; r < ROWS; r++) for (let x = 0; x < COLS; x++) setCell(s, x, r, 'X'); s.clearT = 0.6; s.events.length = 0; BioSim.step(s, 0); check('topout after breather', s.mode === 'over', `mode=${s.mode}`); }
+   // [9] combos
+   { const s = fresh(9); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const c1 = drop(s).find(e => e.t === 'clear'); check('combo first=0', c1 && c1.combo === 0, `combo=${c1 && c1.combo}`); stepN(s, 30); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const c2 = drop(s).find(e => e.t === 'clear'); check('combo second=1', c2 && c2.combo === 1, `combo=${c2 && c2.combo}`); check('combo bonus', c2 && c2.pts > 100 * s.level, `pts=${c2 && c2.pts}`); }
+   const pass = results.filter(r => r.pass).length;
+   return { total: results.length, pass, fail: results.length - pass, allOk: pass === results.length, results };
  },
  // Scripted tetris breather: board full in rows 18-21 (cols 1-9), vertical I dropped in col 0.
  // Verifies the 4-line clear fires AND the 36-tick breather (clear->next-spawn gap) on this engine.
