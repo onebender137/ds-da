@@ -832,6 +832,12 @@
     // the leaderboard drop-down eats the pad while it's open
     if (board.open) { if (down) boardButton(name); prev['_lb_' + name] = true; return; }
     if (prev['_lb_' + name] && !down) { delete prev['_lb_' + name]; return; }
+    // MESSAGES / OSK: the on-screen keyboard + an open message thread eat the pad
+    // (down-edges only). OSK.pad / DSDAMessages.handlePad return true if handled.
+    if (down && cab.page) {
+      if (window.OSK && OSK.isOpen() && OSK.pad(name.toLowerCase())) return;
+      if (window.DSDAMessages && DSDAMessages.threadOpen() && DSDAMessages.handlePad(name.toLowerCase())) return;
+    }
     // post-run share pill (arcade-social.js): Y = challenge, hold Y = share, while it's showing
     if (name === 'Y') {
       var st = window.DSDA && window.DSDA.shareToast;
@@ -903,6 +909,22 @@
     var now = performance.now();
     var dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
 
+    // ---- MESSAGES / OSK directions (edge + hold-repeat) ----
+    // the OSK + an open message thread aren't "menus" in menuActive(), so route
+    // the D-pad to them before the menu branch.
+    if (cab.page && ((window.OSK && OSK.isOpen()) || (window.DSDAMessages && DSDAMessages.threadOpen()))) {
+      var mdo = {
+        left: pressed(gp, BTN.LEFT) || (gp.axes[0] || 0) < -ON, right: pressed(gp, BTN.RIGHT) || (gp.axes[0] || 0) > ON,
+        up: pressed(gp, BTN.UP) || (gp.axes[1] || 0) < -ON, down: pressed(gp, BTN.DOWN) || (gp.axes[1] || 0) > ON
+      };
+      var msgR = (window.OSK && OSK.isOpen()) ? function (d) { OSK.pad(d); } : function (d) { DSDAMessages.handlePad(d); };
+      Object.keys(mdo).forEach(function (d) {
+        var k = '_msg_' + d;
+        if (mdo[d] && !prev[k]) { prev[k] = now + 220; msgR(d); }
+        else if (mdo[d] && now >= prev[k]) { prev[k] = now + 130; msgR(d); }
+        else if (!mdo[d]) prev[k] = 0;
+      });
+    }
     // ---- menu-mode / leaderboard directions (edge + hold-repeat) ----
     var inMenu = !board.open && menuActive() && !keyMenu();
     if (board.open || inMenu) {
