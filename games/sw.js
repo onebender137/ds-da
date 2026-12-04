@@ -49,7 +49,8 @@
 // v49: profile hub 1.5 — full-screen console dashboard (account page).
 // v50: hub 1.5 polish — pfp fix, vivid hero, rail room, bar fits.
 // v51: hub polish 2 — readable tabs (dim art off HOME), challenges layout, pad ring follows tab.
-const CACHE = 'dsda-arcade-v51';
+// v52: HOME boards drop-down shows handles, not initials.
+const CACHE = 'dsda-arcade-v52';
 const CORE = [
   './',
   './manifest.webmanifest',
