@@ -57,7 +57,8 @@
 // v58: ADD FRIEND shows sent / friends state, no double-sends.
 // v60: 🤝 FRIENDS tag on friends' cards.
 // v61: Bioblocks challenges live (arcade-challenge v9).
-const CACHE = 'dsda-arcade-v61';
+// v62: MESSAGES tab + on-screen keyboard (gamepad v20, arcade-messages v1, osk v1).
+const CACHE = 'dsda-arcade-v62';
 const CORE = [
   './',
   './manifest.webmanifest',
