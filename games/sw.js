@@ -52,7 +52,8 @@
 // v52: HOME boards drop-down shows handles, not initials.
 // v53: gamepad v18 — profile hint bar retired.
 // v54: light-theme board lists readable.
-const CACHE = 'dsda-arcade-v54';
+// v55: in-dash radio in the profile system bar.
+const CACHE = 'dsda-arcade-v55';
 const CORE = [
   './',
   './manifest.webmanifest',

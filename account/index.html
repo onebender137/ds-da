@@ -918,9 +918,8 @@
   .sysbar-tabs { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
     mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .sb-right > .hs-verified { display: none !important; }   /* ✓ belongs on PROFILE, not floating in the bar */
-  .sb-radio { max-width: clamp(150px, 13vw, 240px); }
   @media (max-width: 1600px) { .sb-clock { display: none; } }
-  @media (max-width: 1400px) { .sb-handle { display: none; } .sb-radio-np { display: none; } .sb-radio { padding: 0 10px; } }
+  @media (max-width: 1400px) { .sb-handle { display: none; } }
 
   /* DSDA Radio: the full player only shows when the 📻 chip opens it, dropped under the chip */
   .console-mode #radioBox.dsda-radio { top: 84px; bottom: auto; left: auto; right: clamp(14px, 2vw, 32px); width: 260px; }
@@ -1025,6 +1024,60 @@
   html[data-theme="light"] .gb-list li:hover { background: rgba(154,123,26,.08); }
   html[data-theme="light"] .boards-drop { background: #fffdf7; box-shadow: 0 10px 30px rgba(60,45,10,.15); }
   html[data-theme="light"] .boards-drop .k { color: #6b5a30; }
+
+  /* ============ in-dash radio in the system bar (Claude, Dec 4) ============ */
+  .sb-radio { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 2px; height: 48px; padding: 0 4px;
+    border-left: 1px solid rgba(255,255,255,.08); border-right: 1px solid rgba(255,255,255,.08); max-width: none;
+    --sbr-accent: #00e5ff; }
+  .sb-radio[hidden] { display: none; }
+  .sbr-btn { all: unset; box-sizing: border-box; width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px; color: var(--muted); cursor: pointer; transition: color .12s, background .12s; }
+  .sbr-btn:hover, .sbr-btn:focus-visible { color: var(--sbr-accent); background: rgba(255,255,255,.06); }
+  .sbr-play { width: 36px; height: 36px; font-size: 13px; color: var(--ink); border: 1px solid rgba(255,255,255,.14); }
+  .sb-radio.on .sbr-play { color: #05111c; background: var(--sbr-accent); border-color: transparent; box-shadow: 0 0 14px color-mix(in srgb, var(--sbr-accent) 55%, transparent); }
+  /* the LCD: dark inset glass-free display, glows in the station's accent when playing */
+  .sbr-lcd { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+    width: clamp(170px, 14vw, 260px); height: 40px; padding: 3px 12px; margin: 0 4px; border-radius: 8px;
+    background: linear-gradient(180deg, #04070d, #0a1220); border: 1px solid rgba(255,255,255,.07);
+    box-shadow: inset 0 1px 6px rgba(0,0,0,.7); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .sbr-lcd:hover, .sbr-lcd:focus-visible { border-color: color-mix(in srgb, var(--sbr-accent) 60%, transparent); }
+  .sbr-top { display: flex; align-items: baseline; gap: 7px; min-width: 0; line-height: 1; }
+  .sbr-freq { font-size: 12px; font-weight: 800; color: var(--sbr-accent); letter-spacing: .5px; flex: none;
+    text-shadow: 0 0 8px color-mix(in srgb, var(--sbr-accent) 60%, transparent); }
+  .sbr-name { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #dff7ff;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .sbr-np { font-size: 9.5px; color: rgba(223,247,255,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .3px; line-height: 1.1; }
+  .sbr-np:empty { display: none; }
+  /* mini tuning scale with the station needle */
+  .sbr-dial { position: relative; height: 4px; flex: none; border-radius: 2px;
+    background: repeating-linear-gradient(90deg, rgba(223,247,255,.28) 0 1px, transparent 1px 7px); }
+  .sbr-needle { position: absolute; top: -2px; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px;
+    background: #ff3b5c; box-shadow: 0 0 6px #ff3b5c; transition: left .35s cubic-bezier(.3,.9,.3,1.1); }
+  /* little EQ bars while playing */
+  .sbr-eq { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; flex: none; opacity: 0; }
+  .sbr-eq i { width: 2px; background: var(--sbr-accent); border-radius: 1px; height: 30%; }
+  .sb-radio.on .sbr-eq { opacity: 1; }
+  .sb-radio.on .sbr-eq i { animation: sbrEq .9s ease-in-out infinite; }
+  .sb-radio.on .sbr-eq i:nth-child(2) { animation-delay: -.3s; } .sb-radio.on .sbr-eq i:nth-child(3) { animation-delay: -.6s; }
+  @keyframes sbrEq { 0%,100% { height: 25%; } 50% { height: 100%; } }
+  @media (prefers-reduced-motion: reduce) { .sb-radio.on .sbr-eq i { animation: none; height: 70%; } .sbr-needle { transition: none; } }
+  /* light theme: cream LCD, teal readout */
+  html[data-theme="light"] .sb-radio { border-color: rgba(0,0,0,.08); --sbr-accent: #0b8aa6; }
+  html[data-theme="light"] .sbr-lcd { background: linear-gradient(180deg, #eef3ef, #e3ebe6); border-color: rgba(0,0,0,.1); box-shadow: inset 0 1px 4px rgba(0,0,0,.12); }
+  html[data-theme="light"] .sbr-name { color: #1b2a2e; }
+  html[data-theme="light"] .sbr-np { color: rgba(27,42,46,.6); }
+  html[data-theme="light"] .sbr-freq { text-shadow: none; }
+  html[data-theme="light"] .sbr-dial { background: repeating-linear-gradient(90deg, rgba(27,42,46,.3) 0 1px, transparent 1px 7px); }
+  html[data-theme="light"] .sbr-btn { color: #6b6350; }
+  html[data-theme="light"] .sbr-play { color: #2a2418; border-color: rgba(0,0,0,.15); }
+  html[data-theme="light"] .sb-radio.on .sbr-play { color: #fff; }
+  /* narrower screens: keep the controls, shrink the display */
+  @media (max-width: 1700px) { .sb-handle { display: none; } .sbr-lcd { width: 156px; }
+    .sb-arcade { font-size: 0; padding: 0 14px; } .sb-arcade::before { content: '◀'; font-size: 13px; } }
+  @media (max-width: 1500px) { .sbr-np { display: none; } }
+  @media (max-width: 1400px) { .sbr-lcd { width: 112px; } .sbr-freq { display: none; } #c-sbr-prev { display: none; } }
+  @media (max-width: 1050px) { .sbr-lcd { display: none; } }
+  @media (max-width: 700px) { .sb-radio { display: none; } }
 </style>
 </head>
 <body>
@@ -1075,7 +1128,16 @@
           <span id="c-hs-verified" class="hs-verified" style="display:none">✓</span>
           <span id="c-hs-pts" hidden>0</span>
           <span id="c-hs-streak" hidden>—</span>
-          <button type="button" class="sb-radio" id="c-sb-radio" hidden title="DSDA Radio — A opens the dial">📻<span class="sb-radio-np" id="c-sb-radio-np">—</span></button>
+          <div class="sb-radio" id="c-sb-radio" hidden role="group" aria-label="DSDA Radio">
+            <button type="button" class="sbr-btn" id="c-sbr-prev" aria-label="Previous station" title="Previous station">⏮</button>
+            <button type="button" class="sbr-btn sbr-play" id="c-sbr-play" aria-label="Play radio" title="Play / pause">▶</button>
+            <button type="button" class="sbr-lcd" id="c-sbr-lcd" title="DSDA Radio — open the dial">
+              <span class="sbr-top"><b class="sbr-freq" id="c-sbr-freq">--.-</b><span class="sbr-name" id="c-sbr-name">DSDA RADIO</span><i class="sbr-eq" aria-hidden="true"><i></i><i></i><i></i></i></span>
+              <span class="sbr-dial" aria-hidden="true"><i class="sbr-needle" id="c-sbr-needle"></i></span>
+              <span class="sbr-np" id="c-sb-radio-np"></span>
+            </button>
+            <button type="button" class="sbr-btn" id="c-sbr-next" aria-label="Next station" title="Next station">⏭</button>
+          </div>
           <span class="sb-count" id="c-hs-msgs" hidden title="Messages — coming soon">💬 <b>0</b></span>
           <span class="sb-count" id="c-hs-reqs" hidden title="Requests — coming soon">🔔 <b>0</b></span>
           <a class="sb-user" id="c-hs-pfp" href="/account/" title="My profile">
@@ -1741,23 +1803,36 @@
   }
   function initRadio() {
     try { DSDARadio.init({ mount: 'radioBox', manifest: '/radio/stations.json' }); } catch (e) {}
-    var chip = $('c-sb-radio');
+    // in-dash stereo in the system bar: ⏮ ▶ [freq · station · dial · now playing] ⏭
+    var box = $('c-sb-radio');
     function refresh() {
       try {
         var cur = DSDARadio.cur;
-        if (cur && cur.station) {
-          chip.hidden = false;
-          $('c-sb-radio-np').textContent = cur.track ? (cur.track.title || cur.station.name || 'DSDA Radio') : (cur.station.name || 'DSDA Radio');
-          return;
-        }
-      } catch (e) {}
-      chip.hidden = true;
+        if (!cur || !cur.station) { box.hidden = true; return; }
+        box.hidden = false;
+        var st = cur.station;
+        $('c-sbr-freq').textContent = st.frequency ? Number(st.frequency).toFixed(1) : '--.-';
+        $('c-sbr-name').textContent = (st.name || 'DSDA Radio').replace(/\s*\d+(\.\d+)?\s*$/, '');
+        $('c-sb-radio-np').textContent = cur.track ? (cur.track.title || '') : '';
+        var on = !!DSDARadio.playing;
+        box.classList.toggle('on', on);
+        var pl = $('c-sbr-play'); pl.textContent = on ? '❚❚' : '▶'; pl.setAttribute('aria-label', on ? 'Pause radio' : 'Play radio');
+        if (st.accent) box.style.setProperty('--sbr-accent', st.accent);
+        var sc = DSDARadio._scale, nd = $('c-sbr-needle');
+        if (sc && st.frequency && sc.max > sc.min) { nd.style.left = Math.max(2, Math.min(98, (st.frequency - sc.min) / (sc.max - sc.min) * 100)) + '%'; nd.style.display = ''; }
+        else nd.style.display = 'none';
+      } catch (e) { box.hidden = true; }
     }
-    refresh(); setInterval(refresh, 2000);
-    chip.onclick = function () {
+    function act(fn) { return function (e) { e.stopPropagation(); try { fn(); } catch (x) {} setTimeout(refresh, 60); setTimeout(refresh, 600); }; }
+    $('c-sbr-play').onclick = act(function () { DSDARadio.toggle(); });
+    $('c-sbr-prev').onclick = act(function () { DSDARadio.prevStation(); });
+    $('c-sbr-next').onclick = act(function () { DSDARadio.nextStation(); });
+    // the display itself opens the full dial (station list, knob, volume)
+    $('c-sbr-lcd').onclick = function () {
       var head = $('radioBox') && $('radioBox').querySelector('.radio-head');
       if (head) head.click();
     };
+    refresh(); setInterval(refresh, 1000);
   }
   function initBootSting() {
     var el = $('c-boot');
