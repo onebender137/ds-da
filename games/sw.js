@@ -59,7 +59,8 @@
 // v61: Bioblocks challenges live (arcade-challenge v9).
 // v62: MESSAGES tab + on-screen keyboard (gamepad v20, arcade-messages v1, osk v1).
 // v63: messages — a chat never shows another chat's bubbles.
-const CACHE = 'dsda-arcade-v63';
+// v64: 💬 MESSAGE on friends' cards; ◀ BACK on someone's card.
+const CACHE = 'dsda-arcade-v64';
 const CORE = [
   './',
   './manifest.webmanifest',

@@ -1317,7 +1317,7 @@
       <!-- action row: someone else's card only (phase 2 fills ADD FRIEND / MESSAGE) -->
       <div class="hub-actions" id="c-hub-actions" style="display:none">
         <button type="button" class="ha" id="c-ha-friend" data-soon="Friends land in phase 2">＋ ADD FRIEND</button>
-        <button type="button" class="ha" id="c-ha-message" disabled data-soon="Messages land in phase 3">💬 MESSAGE</button>
+        <button type="button" class="ha" id="c-ha-message" disabled title="Friends only">💬 MESSAGE</button>
         <a class="ha" id="c-challenge" href="#" style="display:none">⚔ CHALLENGE ME</a>
         <button type="button" class="ha" id="c-tip" style="display:none">💸 TIP</button>
       </div>
@@ -1626,7 +1626,7 @@
 <script>window.DSDA_SOCIAL_DATA_ONLY = true;</script>
 <script src="/games/arcade-social.js?v=27"></script>
 <script src="/games/osk.js?v=1" defer></script><!-- shared on-screen keyboard (pad-complete inputs) -->
-<script src="/games/arcade-messages.js?v=4" defer></script><!-- phase 3 MESSAGES tab -->
+<script src="/games/arcade-messages.js?v=5" defer></script><!-- phase 3 MESSAGES tab -->
 <script>
 (function () {
   'use strict';
@@ -2146,6 +2146,15 @@
     initConsoleChrome();
     frInit(account, isOwner);
     if (window.DSDAMessages && DSDAMessages.init) DSDAMessages.init(account.id, isOwner);
+    // arrived from someone's card via 💬 MESSAGE → open that chat
+    try {
+      var qp = new URLSearchParams(location.search), mid = qp.get('msg');
+      if (isOwner && mid && window.DSDAMessages && DSDAMessages.openThread) {
+        setTab('messages', true);
+        DSDAMessages.openThread(mid, qp.get('h') || '');
+        history.replaceState(null, '', '/account/');   // a refresh shouldn't reopen it
+      }
+    } catch (e) {}
   }
   function syncSettingsLabels() {
     $('c-set-rumble-v').textContent = flagGet('dsda-pad-rumble', true) ? 'ON' : 'OFF';
@@ -3034,6 +3043,16 @@
         // card. A logged-out visitor gets no back button; viewing your own id
         // can't happen here (boot() redirects ?player=<own id> to /account/).
         $('c-back-to-mine').style.display = (loggedInId && loggedInId !== id) ? 'inline-block' : 'none';
+        var sbBack = document.querySelector('.sb-arcade');
+        if (sbBack) {
+          sbBack.textContent = '◀ BACK';
+          sbBack.setAttribute('href', loggedInId ? '/account/' : '/games/');
+          sbBack.onclick = function (e) {
+            // came here from inside the arcade (a board, your friends list…) → go right back there
+            var ref = ''; try { ref = document.referrer ? new URL(document.referrer).origin : ''; } catch (x) {}
+            if (ref === location.origin && history.length > 1) { e.preventDefault(); history.back(); }
+          };
+        }
         show('card');
       })
       .catch(function (e) { $('card-label').textContent = 'ERROR'; show('login'); msg('Could not load that player: ' + e.message, 'err'); });
@@ -3744,6 +3763,16 @@
           chip.textContent = tag; chip.hidden = !tag; chip.className = 'fr-chip' + (st === 'friends' ? ' on' : '');
         }
         addBtn.classList.toggle('ha-done', m[1]);
+        // MESSAGE: friends only (the Worker refuses anyone else); opens the chat on your own MESSAGES tab
+        var msgBtn = $('c-ha-message');
+        if (msgBtn) {
+          var canMsg = !isOwner && st === 'friends';
+          msgBtn.disabled = !canMsg;
+          msgBtn.title = canMsg ? 'Message ' + (FR.cardHandle || '') : 'Friends only';
+          msgBtn.onclick = canMsg ? function () {
+            location.href = '/account/?msg=' + encodeURIComponent(cardId) + '&h=' + encodeURIComponent(FR.cardHandle || '');
+          } : null;
+        }
       };
       setState(isOwner ? 'friends' : (window.__dsdaCardFriendState || 'none'));
       addBtn.onclick = function () {
