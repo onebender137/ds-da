@@ -882,7 +882,7 @@
       return;
     }
     active = true;
-    if (cab.page) hintShow(true);
+    // the profile's bottom hint bar is retired (Bender: it covered the stat strip); the connect toast lists the controls
     if (!announced) {
       announced = true;
       toast(cab.page ? '🎮 Controller · A = select · B = back · LB/RB = tabs · right stick = scroll'
