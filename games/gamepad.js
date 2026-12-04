@@ -118,9 +118,11 @@
     // Machine Elves (popper/machine-elves.html): NOT a cursor game — a cursor you point at
     // the target is an aimbot (Angel137, Dec 3). Stick / D-pad ← → turn the wand like the
     // keyboard (held = auto-repeat; slight tilt = slow fine aim), hold A = charge,
-    // release = fire. Menus: ↑↓ + A. Start pauses.
+    // release = fire. Menus: ↑↓ + A; ← → on the difficulty row flips the path.
+    // Start = Enter: confirms the selected item on every menu (menu, scores,
+    // help, pause, game over) — the game's own keydown handler drives all of them.
     popper: {
-      menus: ['#menu', '#scores', '#help', '#pause', '#overlay'], keyMenus: true, stick: 'lr', A: 'space', B: 'esc', START: 'p', BACK: 'm', repeat: ['left', 'right'] },
+      menus: ['#menu', '#scores', '#help', '#pause', '#overlay'], keyMenus: true, stick: 'lr', A: 'space', B: 'esc', START: 'enter', BACK: 'm', repeat: ['left', 'right'] },
     blockcrush: {
       menus: ['[id$="Ov"]'], cursor: true, dpad: 'cursor', B: 'esc', START: 'esc', BACK: 'm' },
     hustlers: {
