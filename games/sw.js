@@ -56,7 +56,8 @@
 // v56: radio v12 carries over between pages; challenge pages get the pad + radio (gamepad v19).
 // v58: ADD FRIEND shows sent / friends state, no double-sends.
 // v60: 🤝 FRIENDS tag on friends' cards.
-const CACHE = 'dsda-arcade-v60';
+// v61: Bioblocks challenges live (arcade-challenge v9).
+const CACHE = 'dsda-arcade-v61';
 const CORE = [
   './',
   './manifest.webmanifest',
