@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=20" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gamepad.js?v=21" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Machine Elves — DMT Ball Dribble</title>
 <!-- link-share card (iMessage/Telegram/X) -->
@@ -264,6 +264,9 @@
   .card button.primary:hover { filter: brightness(1.15);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.3), 0 8px 30px rgba(255,45,149,0.45); }
   .card button:disabled { opacity: 0.5; cursor: default; }
+  /* keyboard/controller focus highlight on the game-over card (matches .mbtn.sel) */
+  .card button.sel { border-color: var(--accent); background: rgba(0,40,60,0.45);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 0 26px rgba(0,229,255,0.3); }
   #savedMsg { color: #39ff88; font-size: 12px; margin-top: 6px; min-height: 16px; }
   #shareMsg { color: var(--gold); font-size: 12px; margin-top: 6px; min-height: 16px; }
   /* instructions modal — scrollable, left-aligned */
@@ -363,6 +366,7 @@
   @keyframes btnRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
   /* difficulty selector: two compact radio-style buttons above START */
   .diff-sel { display: flex; gap: 6px; margin-bottom: 2px; }
+  .diff-sel.navsel { box-shadow: 0 0 20px rgba(0,229,255,0.4); border-radius: 10px; }
   .diff-btn { flex: 1; font-family: var(--mono); font-size: 10.5px; letter-spacing: 2.5px; padding: 8px 6px;
     background: rgba(18,25,45,0.72); border: 1px solid var(--border); color: var(--muted);
     border-radius: 8px; cursor: pointer; transition: all .16s ease; font-weight: 600; }
@@ -463,6 +467,54 @@
 #overlay > *, #scores > * { margin: auto; }
 @media (max-width: 520px) {
   #overlay .tops > li:nth-child(n+6) { display: none; }
+}
+
+/* ── landscape phones (any short wide viewport): menu / board / game-over must
+   fit ONE screen — no scroll. Title, buttons, cards and lists all compress. ── */
+@media (orientation: landscape) and (max-height: 480px) {
+  #menu { gap: 6px; }
+  .menu-title { font-size: clamp(26px, 7.5vh, 60px); }
+  .menu-tag { font-size: 10px; letter-spacing: 4px; margin-top: 6px; padding: 4px 14px; }
+  .menu-btns { gap: 6px; margin-top: 10px; width: min(80vw, 330px); }
+  .diff-btn { padding: 6px 6px; font-size: 9.5px; }
+  .mbtn { padding: 8px 14px; font-size: 12.5px; }
+  .menu-hint, .menu-legend { display: none; }
+
+  #scores .card { padding: 12px 18px; }
+  #scores .card h2 { font-size: clamp(20px, 6.5vh, 34px); margin-bottom: 2px; }
+  .scores-diff { margin: 0 0 8px; font-size: 10px; }
+  .board-cols { gap: 10px; }
+  .board-col { padding: 8px 10px 6px; }
+  .board-head { font-size: 13px; }
+  .board-sub { margin: 2px 0 4px; font-size: 7.5px; }
+  .board-tier { margin: 5px 0 2px; font-size: 7.5px; }
+  .board-col ol.tops li { font-size: 10px; padding: 1px 3px; }
+  .board-col ol.tops li:nth-child(n+4) { display: none; }
+  .global-note { margin: 2px 0 0; }
+  #scoresBack { padding: 7px; font-size: 12.5px; margin-top: 8px; }
+
+  #overlay .card { padding: 12px 18px; }
+  #overlay .card h2 { font-size: clamp(18px, 5.5vh, 34px); margin-bottom: 2px; }
+  #overlay .card .final { font-size: 11px; margin-bottom: 2px; }
+  #overlay .card .final b { font-size: 13px; }
+  #overlay .card b#finalScore { font-size: 20px; }
+  #overlay .card #newHigh { margin: 0 auto 6px; font-size: 9px; padding: 4px 10px; }
+  #overlay .card label { margin: 6px 0 3px; font-size: 9px; }
+  #initials { font-size: 18px; padding: 4px; letter-spacing: 6px; }
+  #overlay .card button { padding: 6px; font-size: 12px; margin-top: 5px; }
+  /* the board's full top-10 lives on the scores screen — the game-over card
+     drops its mini-list on short screens so the card fits one screen */
+  #overlay .card .sub, #overlay .tops { display: none; }
+  #savedMsg, #shareMsg { margin-top: 2px; font-size: 10px; min-height: 12px; }
+
+  #pause .card { padding: 14px 20px; }
+  #pause .card h2 { font-size: 22px; }
+  #pause .card .final { font-size: 12px; }
+  #pause .card button { padding: 8px; font-size: 13px; margin-top: 7px; }
+
+  .help-card { max-height: 92vh; }
+  .help-sec { margin-bottom: 8px; }
+  .help-sec p { font-size: 11px; line-height: 1.5; }
 }
 
 /* ── LOADING SCREEN ─────────────────────────────────────────────
@@ -1175,6 +1227,8 @@ let shotsThisPush = 0, pendingPush = false;
 let currentColor = 0, nextColor = 1;
 let menuSel = 0;
 const menuButtons = [];
+let overSel = 2;               // game-over card focus index (Play Again by default)
+const overButtons = [];        // [save, share, playAgain, toMenu] — wired at boot
 let bannerTimer = 0, menuTime = 0;
 let fireflies = null;
 let wand = null, wandTip = null, tipOrb = null;
@@ -2512,6 +2566,9 @@ function gameOver() {
   const mine = top.findIndex(e => e.n === dsdaInits());
   if (mine >= 0 && elTopList.children[mine]) elTopList.children[mine].classList.add('me');
   elOverlay.classList.remove('hidden');
+  // keyboard/controller focus starts on Play Again (index within the *visible* list —
+  // SAVE is disabled until initials exist, so its index shifts)
+  setOverSel(Math.max(0, overSelList().indexOf(elPlayAgain)));
   const lbl = document.querySelector('label[for="initials"]');
   // --- challenge run: the score already went to run/finish (arcade-challenge.js
   // hooks game_over) — no board save, no initials; show the attempt + a way back.
@@ -2584,19 +2641,42 @@ async function resetGame() {
 }
 
 // ---------------- menu & high scores ----------------
+// nav stop 0 is the INITIATE/MASTER difficulty row; stops 1+ are menuButtons
 function setMenuSel(i) {
-  menuSel = (i + menuButtons.length) % menuButtons.length;
-  menuButtons.forEach((b, k) => b.classList.toggle('sel', k === menuSel));
+  menuSel = (i + 1 + menuButtons.length) % (1 + menuButtons.length);
+  menuButtons.forEach((b, k) => b.classList.toggle('sel', k === menuSel - 1));
+  const row = document.querySelector('#menu .diff-sel');
+  if (row) row.classList.toggle('navsel', menuSel === 0);   // glow the row while it's the cursor target
 }
 function activateMenu() {
   if (!menuButtons.length) return;
   sfx.ensure();
   sfx.menuOk();
-  const id = menuButtons[menuSel].id;
+  if (menuSel === 0) { (difficulty === 'master' ? $('diffInitiate') : $('diffMaster')).click(); return; }
+  const id = menuButtons[menuSel - 1].id;
   if (id === 'menuStart') startGameFromMenu();
   else if (id === 'menuScores') showScores();
   else if (id === 'menuHelp') showHelp();
   else if (id === 'menuSite') window.location.href = 'https://ds-da.ca/games/';
+}
+// game-over card keyboard/controller nav: skip disabled + hidden buttons
+function overSelList() {
+  return overButtons.filter(b => b && !b.disabled && b.style.display !== 'none');
+}
+function setOverSel(i) {
+  const list = overSelList();
+  if (!list.length) return;
+  overSel = (i + list.length) % list.length;
+  overButtons.forEach(b => { if (b) b.classList.toggle('sel', b === list[overSel]); });
+}
+function activateOverSel() {
+  const list = overSelList();
+  if (!list.length) return;
+  sfx.ensure();
+  sfx.menuOk();
+  const b = list[overSel];
+  b.click();
+  b.blur();
 }
 let helpReturnTo = 'menu';   // where "Back" returns after the help (menu | pause)
 function showHelp(returnTo) {
@@ -2641,6 +2721,7 @@ function backToMenu() {
   hideBanner();
   setDanger(false);
   setMenuSel(0);
+  overButtons.forEach(b => { if (b) b.classList.remove('sel'); });
   elMenu.classList.remove('hidden');
   // the menu is quiet: quitting out mid-match (pause -> Main Menu) ends the radio the
   // same way a finished match does, and clears the pause bookmark so a stale
@@ -3006,11 +3087,28 @@ function hideBanner() { elBanner.classList.remove('show'); }
 // ---------------- input ----------------
 function onKey(e) {
   if (inputFrozen) return;
-  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'KeyW', 'Enter'].includes(e.code)) e.preventDefault();
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'Enter'].includes(e.code)) e.preventDefault();
   sfx.ensure();
   MusicSys.tryStart();
   const ae = document.activeElement;
   if (ae && ae.tagName === 'BUTTON') ae.blur();
+  // instructions: Esc/P/Enter/Space all close it — from the menu OR the pause card
+  // (checked first so the main-menu nav behind the overlay can't fire through it)
+  if (!elHelp.classList.contains('hidden')) {
+    if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Enter' || e.code === 'Space') {
+      if (helpReturnTo === 'pause') { elHelp.classList.add('hidden'); $('pause').classList.remove('hidden'); }
+      else backToMenu();
+      return;
+    }
+    return;
+  }
+  // game over: ↑↓ move between the card's buttons, Enter/Space activates, Esc = main menu
+  if (!elOverlay.classList.contains('hidden')) {
+    if (e.code === 'Escape') { e.preventDefault(); backToMenu(); return; }
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { e.preventDefault(); setOverSel(overSel + (e.code === 'ArrowDown' ? 1 : -1)); sfx.menuNav(); return; }
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activateOverSel(); return; }
+    return;
+  }
   if (!elScores.classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); backToMenu(); }
     return;
@@ -3018,12 +3116,18 @@ function onKey(e) {
   if (phase === 'menu' && !elMenu.classList.contains('hidden')) {
     if (e.code === 'ArrowUp') { setMenuSel(menuSel - 1); sfx.menuNav(); return; }
     if (e.code === 'ArrowDown') { setMenuSel(menuSel + 1); sfx.menuNav(); return; }
+    // the difficulty row is nav stop 0: ← → flips the path (pad D-pad sends arrows)
+    if (menuSel === 0 && !e.repeat && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+      (difficulty === 'master' ? $('diffInitiate') : $('diffMaster')).click();
+      sfx.menuNav();
+      return;
+    }
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activateMenu(); return; }
     return;
   }
-  // help opened from the pause menu: P/Esc closes it and returns to the pause card
-  if (!elHelp.classList.contains('hidden') && helpReturnTo === 'pause') {
-    if (e.code === 'Escape' || e.code === 'KeyP') { elHelp.classList.add('hidden'); $('pause').classList.remove('hidden'); return; }
+  // pause card: Esc/P/Enter/Space all resume (a controller's B is Esc)
+  if (phase === 'paused' && !$('pause').classList.contains('hidden')) {
+    if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); togglePause(); return; }
     return;
   }
   if (phase !== 'play') return;
@@ -3396,9 +3500,10 @@ function boot() {
   elToMenu.addEventListener('click', e => { backToMenu(); e.currentTarget.blur(); });
 
   menuButtons.push($('menuStart'), $('menuScores'), $('menuHelp'), $('menuSite'));
+  overButtons.push(elSave, elShare, elPlayAgain, elToMenu);
   menuButtons.forEach((b, k) => {
     b.addEventListener('mouseenter', () => {
-      setMenuSel(k);
+      setMenuSel(k + 1);
       const r = b.getBoundingClientRect();
       menuElfReact(r.left + r.width / 2, r.top + r.height / 2, 1);
     });
