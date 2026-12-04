@@ -615,22 +615,22 @@ const DSDARadio = {
     this._bubbles = {};   // station index -> bubble el (dest mode)
     labelSpecs.forEach(spec => {
       const o = spec.o;
-      const isDest = this.destMode && o.st.destination;
+      const isDest = this.destMode && !!(o.st.name || o.st.destination);
       const lbl = document.createElement('div');
       lbl.className = isDest ? 'radio-dest' : 'radio-stn-label';
       if (isDest) {
-        // travel-destination bubble: pill node on the route line, colored by
-        // the station's accent. The destination text is untrusted manifest
-        // data -> text node, not innerHTML.
+        // destination bubble: pill node on the route line, colored by the
+        // station's accent. Shows the station's NAME (it IS the
+        // destination). Text is untrusted manifest data -> text node.
         lbl.style.setProperty('--dest-c', o.st.accent || '#00e5ff');
         lbl.innerHTML = '<span class="radio-dest-ico">✈</span>';
-        lbl.appendChild(document.createTextNode(o.st.destination));
+        lbl.appendChild(document.createTextNode(o.st.name || o.st.destination));
         this._bubbles[o.i] = lbl;
       } else {
         lbl.textContent = o.st.frequency;
       }
       lbl.style.left = spec.pct + '%';
-      lbl.title = o.st.name + ' — ' + o.st.frequency + ' FM';
+      lbl.title = o.st.name;
       lbl.setAttribute('role', 'button');
       lbl.setAttribute('aria-label', 'Tune to ' + o.st.name);
       lbl.addEventListener('pointerdown', (e) => e.stopPropagation());  // don't start a knob drag
