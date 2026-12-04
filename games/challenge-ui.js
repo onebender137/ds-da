@@ -37,7 +37,8 @@
     dropblock: { label: '🧱 DropBlock',     path: '/games/dropblock/' },
     popper:    { label: '🍄 Machine Elves', path: '/games/popper/machine-elves.html' },
     pipebombs: { label: '💣 Pipebombs',     path: '/games/pipebombs/' },
-    slipstream:{ label: '🏎️ Slipstream',    path: '/games/slipstream/' }
+    slipstream:{ label: '🏎️ Slipstream',    path: '/games/slipstream/' },
+    bioblocks: { label: '🧪 Bioblocks',     path: '/games/bioblocks/' }
   };
   function gameLabel(g) { return CABS[g] ? CABS[g].label : g; }
   function gamesLabel(gs) { return (gs || []).map(gameLabel).join('  ·  '); }

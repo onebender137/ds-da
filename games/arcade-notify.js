@@ -17,7 +17,7 @@
 
   var API = (window.DSDA_API_BASE || '');
   var POLL_MS = 90e3, RESULT_DAYS = 7, KEEP_DAYS = 45;
-  var GAMES = { tappycat: ['TappyCat', '🐱'], dropblock: ['DropBlock', '🧱'], popper: ['Machine Elves', '🍄'], pipebombs: ['Pipebombs', '💣'], slipstream: ['Slipstream', '🏎️'] };
+  var GAMES = { tappycat: ['TappyCat', '🐱'], dropblock: ['DropBlock', '🧱'], popper: ['Machine Elves', '🍄'], pipebombs: ['Pipebombs', '💣'], slipstream: ['Slipstream', '🏎️'], bioblocks: ['Bioblocks', '🧪'] };
   var path = location.pathname;
   var MODE = /^\/challenge\/(index\.html)?$/.test(path) ? 'challenge' : /^\/account\//.test(path) ? 'account' : 'hall';
 

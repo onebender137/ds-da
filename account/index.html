@@ -1217,6 +1217,17 @@
   /* light theme: the primary friend actions keep their colour (ACCEPT / ADD / JOIN) */
   html[data-theme="light"] .fr-btn.primary, html[data-theme="light"] .fr-btn.join { background: #10a070; border-color: #10a070; color: #fff; }
   html[data-theme="light"] .fr-btn.danger { color: #b3261e; border-color: rgba(179,38,30,.35); }
+  /* ADD FRIEND once it's done: calm, unclickable */
+  .ha.ha-done, .ha:disabled { opacity: .7; cursor: default; filter: saturate(.6); }
+  .fr-btn:disabled { opacity: .65; cursor: default; }
+  /* friend tag next to someone's name on their card */
+  .fr-chip { display: inline-flex; align-items: center; margin-left: 12px; padding: 4px 11px; border-radius: 999px; vertical-align: middle;
+    font: 700 clamp(11px, .85vw, 13px)/1 var(--mono, ui-monospace, monospace); letter-spacing: 1.5px; white-space: nowrap;
+    color: #ffd54a; border: 1px solid rgba(255,213,74,.45); background: rgba(255,213,74,.08); }
+  .fr-chip.on { color: #6cffb2; border-color: rgba(108,255,178,.5); background: rgba(108,255,178,.1); box-shadow: 0 0 14px rgba(108,255,178,.18); }
+  .fr-chip[hidden] { display: none; }
+  html[data-theme="light"] .fr-chip { color: #7a5c14; border-color: rgba(154,123,26,.45); background: rgba(201,162,39,.1); }
+  html[data-theme="light"] .fr-chip.on { color: #0b7a52; border-color: rgba(16,160,112,.5); background: rgba(16,160,112,.1); box-shadow: none; }
 </style>
 </head>
 <body>
@@ -1341,7 +1352,7 @@
                 <div class="avatar" id="c-avatar" role="img" aria-label="Player avatar"><span class="glyph" id="c-glyph">?</span><span class="pen" aria-hidden="true">✎</span><span class="tier" id="c-tier">ROOKIE</span></div>
               </div>
               <div class="pf-id-info">
-                <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span></div>
+                <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span><span class="fr-chip" id="c-fr-chip" hidden></span></div>
                 <div class="addr" id="c-addr">—</div>
               </div>
             </div>
@@ -1836,7 +1847,7 @@
   }
   var HUB_ALL = ['home', 'profile', 'friends', 'messages', 'challenges', 'trophies', 'wallet'];
   /* ============ 1.5 console: hero, game rail, stat strip, boards, chrome ============ */
-  var CHAL_ELIGIBLE = { tappycat: 1, dropblock: 1, popper: 1, pipebombs: 1, slipstream: 1 };
+  var CHAL_ELIGIBLE = { tappycat: 1, dropblock: 1, popper: 1, pipebombs: 1, slipstream: 1, bioblocks: 1 };
   var RAIL = [], RAIL_FOCUS = -1, HERO_FRONT = true;
 
   // relative time ("2h ago") for the hero meta line
@@ -3000,11 +3011,13 @@
   // ---- load a public card (viewing someone else via ?player=ID) ----
   function loadPublicCard(id) {
     show('loading');
-    fetch((window.DSDA_API_BASE || '') + '/api/account/profile/' + id)
+    var _tk = ''; try { _tk = localStorage.getItem('dsda-token') || ''; } catch (e) {}
+    fetch((window.DSDA_API_BASE || '') + '/api/account/profile/' + id, _tk ? { headers: { 'Authorization': 'Bearer ' + _tk } } : undefined)
       .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
       .then(function (res) {
         if (res.status !== 200 || !res.j.profile) { $('card-label').textContent = 'PLAYER NOT FOUND'; show('login'); msg(/^[\w-]{36}$/.test(id) ? 'No player at that link.' : 'That link looks cut off — the player id is incomplete. Ask for the full link.', 'err'); return; }
         var p = res.j.profile;
+        window.__dsdaCardFriendState = res.j.friend_state || 'none';
         // Public view: no token, no private daily/streak. Render with a stub account.
         renderCard({ id: p.id, handle: p.handle, address: p.address }, p, null);
         $('card-label').textContent = 'VIEWING ' + (p.handle || 'PLAYER').toUpperCase();
@@ -3520,7 +3533,9 @@
       '<button type="button" class="fr-btn" data-fract="challenge">⚔</button>',
       ' data-pad-x="⚔ CHALLENGE"');
   }
+  var FR_SENT = {};   // ids I've requested (from pending_out + this session)
   function frSuggItem(f) {
+    if (FR_SENT[f.id]) return frItem(f, 'request sent', '<button type="button" class="fr-btn" disabled>✓ SENT</button>', '');
     return frItem(f, 'suggested for you', '<button type="button" class="fr-btn primary" data-fract="add">＋ ADD</button>',
       ' data-pad-x="＋ ADD"');
   }
@@ -3528,6 +3543,7 @@
   var FR_LAST = {};
   function renderFriends(j, sugg) {
     FR_LAST = {}; if (j && j.ok) (j.accepted || []).forEach(function (f) { if (f.presence) FR_LAST[f.id] = f.presence; });
+    if (j && j.ok) (j.pending_out || []).forEach(function (f) { FR_SENT[f.id] = 1; });
     var online = [], offline = [], reqs = [];
     if (j && j.ok) {
       (j.accepted || []).forEach(function (f) { ((f.presence && f.presence.online) ? online : offline).push(f); });
@@ -3559,14 +3575,17 @@
   function frOpenCard(id) { location.href = '/account/?player=' + encodeURIComponent(id); }
   function frChallenge(handle) { location.href = '/challenge/new.html?opponent=' + encodeURIComponent(handle); }
   function frJoin(game) { location.href = '/games/' + encodeURIComponent(game) + '/'; }
+  var FR_INFLIGHT = {};
   function frRequest(handle) {
-    return frSend('/api/friends/request', 'POST', { handle: handle }).then(function (j) {
+    if (FR_INFLIGHT[handle]) return FR_INFLIGHT[handle];   // no double-sends from fast taps
+    return (FR_INFLIGHT[handle] = frSend('/api/friends/request', 'POST', { handle: handle }).then(function (j) {
+      delete FR_INFLIGHT[handle];
       if (j && j.ok) { toast('👋 Request sent to ' + handle); loadFriends(); }
       else if (j && j._status === 429) toast('⏳ ' + (j.error || 'request limit reached'));
       else if (j && j.error === 'blocked') toast('Already handled');
       else if (j && j.error) toast(j.error);
       return j;
-    });
+    }, function (e) { delete FR_INFLIGHT[handle]; throw e; }));
   }
   function frRespond(id, accept) {
     return frSend('/api/friends/respond', 'POST', { player_id: id, accept: accept }).then(function (j) {
@@ -3592,7 +3611,14 @@
         var act = btn.getAttribute('data-fract');
         if (act === 'accept') frRespond(id, true);
         else if (act === 'decline') frRespond(id, false);
-        else if (act === 'add') frRequest(handle);
+        else if (act === 'add') {
+          if (btn.disabled) return;
+          btn.disabled = true; btn.textContent = 'SENDING…';
+          frRequest(handle).then(function (r) {
+            if (r && r.ok) { FR_SENT[id] = 1; btn.textContent = r.status === 'accepted' ? '✓ FRIENDS' : '✓ SENT'; btn.classList.remove('primary'); }
+            else { btn.disabled = false; btn.textContent = '＋ ADD'; }
+          }, function () { btn.disabled = false; btn.textContent = '＋ ADD'; });
+        }
         else if (act === 'challenge') frChallenge(handle);
         else if (act === 'join') {
           var g = (FR_LAST[id] && FR_LAST[id].game) || '';
@@ -3703,7 +3729,32 @@
     var addBtn = $('c-ha-friend');
     if (addBtn) {
       addBtn.removeAttribute('data-soon');
-      addBtn.onclick = function () { if (FR.cardHandle) frRequest(FR.cardHandle); };
+      var cardId = (account && account.id) || '';
+      var setState = function (st) {
+        var map = { none: ['＋ ADD FRIEND', false], pending_out: ['✓ REQUEST SENT', true], pending_in: ['✓ ACCEPT REQUEST', false],
+                    friends: ['🤝 FRIENDS', true], blocked: ['BLOCKED', true] };
+        var m = map[st] || map.none;
+        addBtn.textContent = m[0]; addBtn.disabled = m[1]; addBtn.dataset.state = st;
+        // name tag on their card: 🤝 FRIENDS / 👋 WANTS TO BE FRIENDS (never on your own card)
+        var chip = $('c-fr-chip');
+        if (chip) {
+          var tag = isOwner ? '' : (st === 'friends' ? '🤝 FRIENDS' : st === 'pending_in' ? '👋 WANTS TO BE FRIENDS' : st === 'pending_out' ? '⏳ REQUEST SENT' : '');
+          chip.textContent = tag; chip.hidden = !tag; chip.className = 'fr-chip' + (st === 'friends' ? ' on' : '');
+        }
+        addBtn.classList.toggle('ha-done', m[1]);
+      };
+      setState(isOwner ? 'friends' : (window.__dsdaCardFriendState || 'none'));
+      addBtn.onclick = function () {
+        if (addBtn.disabled || !FR.cardHandle) return;
+        var st = addBtn.dataset.state;
+        addBtn.disabled = true; addBtn.textContent = 'SENDING…';
+        var done = function (r) {
+          if (r && r.ok) setState(st === 'pending_in' || r.status === 'accepted' ? 'friends' : 'pending_out');
+          else setState(st);
+        };
+        if (st === 'pending_in') frRespond(cardId, true).then(done, function () { setState(st); });
+        else frRequest(FR.cardHandle).then(done, function () { setState(st); });
+      };
     }
     if (isOwner) {
       loadFriends();

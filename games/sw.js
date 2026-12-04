@@ -54,7 +54,10 @@
 // v54: light-theme board lists readable.
 // v55: in-dash radio in the profile system bar.
 // v56: radio v12 carries over between pages; challenge pages get the pad + radio (gamepad v19).
-const CACHE = 'dsda-arcade-v57';
+// v58: ADD FRIEND shows sent / friends state, no double-sends.
+// v60: 🤝 FRIENDS tag on friends' cards.
+// v61: Bioblocks challenges live (arcade-challenge v9).
+const CACHE = 'dsda-arcade-v61';
 const CORE = [
   './',
   './manifest.webmanifest',
