@@ -414,6 +414,7 @@
   window.DSDAMessages = {
     handlePad: msHandlePad,
     threadOpen: function () { return !!S.openId; },
+    openThread: function (id, name) { if (id) msOpenThread(id, name || '', ''); },
     init: msInit,
     loadThreads: msLoadThreads,
     updateBadge: msUpdateBadge
