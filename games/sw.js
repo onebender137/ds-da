@@ -51,7 +51,8 @@
 // v51: hub polish 2 — readable tabs (dim art off HOME), challenges layout, pad ring follows tab.
 // v52: HOME boards drop-down shows handles, not initials.
 // v53: gamepad v18 — profile hint bar retired.
-const CACHE = 'dsda-arcade-v53';
+// v54: light-theme board lists readable.
+const CACHE = 'dsda-arcade-v54';
 const CORE = [
   './',
   './manifest.webmanifest',
