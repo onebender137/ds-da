@@ -132,11 +132,14 @@
       // D-pad ↑↓ = club; X = shot; LB/RB = club −/+; Y = target cam; B = pause
       cursor: true, dpad: 'keys', X: 'space', LB: 'q', RB: 'e', Y: 't', B: 'esc', START: 'esc', BACK: 'v'
     },
-    // Bioblocks: the game runs its own DAS off keydown/keyup, so directions are plain holds.
-    // stick is left/right/down only — a sloppy thumb never rotates a piece.
+    // Bioblocks (Bender's layout, 2026-12-03): A = rotate CW, X = rotate CCW,
+    // hold B = soft drop (fast, not instant), Y / LB = hold piece, D-pad ↑ = hard drop,
+    // ↓ = soft drop. The game runs its own DAS off keydown/keyup, so directions are
+    // plain holds; the stick is left/right/down only, so a thumb never hard-drops.
     bioblocks: {
       menus: ['#menu', '#pause', '#over', '#records', '#scoresOv', '#bootFail'],
-      stick: 'lrd', A: 'space', RT: 'space', B: 'x', Y: 'x', X: 'z', LB: 'c', RB: 'c', START: 'p',
+      stick: 'lrd', dirKeys: { up: 'space' },
+      A: 'x', X: 'z', B: 'down', Y: 'c', LB: 'c', START: 'p',
       confirm: ['#btnResume', '#btnAgain', '#btnStart']
     },
     beaverz: {
@@ -714,8 +717,11 @@
         left: pressed(gp, BTN.LEFT) || mx0 < -ON, right: pressed(gp, BTN.RIGHT) || mx0 > ON,
         up: pressed(gp, BTN.UP) || my0 < -ON, down: pressed(gp, BTN.DOWN) || my0 > ON
       };
-      // drop any arrow keys still held from gameplay
-      ['left', 'right', 'up', 'down'].forEach(function (d) { if (prev['dir_' + d]) { prev['dir_' + d] = false; send('keyup', d); } });
+      // drop every key still held from gameplay (arrows AND held buttons — e.g. B = soft drop
+      // held through a top-out must not stay "down" into the next game)
+      ['left', 'right', 'up', 'down'].forEach(function (d) { if (prev['dir_' + d]) { prev['dir_' + d] = false; send('keyup', (cab.dirKeys && cab.dirKeys[d]) || d); } });
+      if (!frame.wasMenu) releaseAll();
+      frame.wasMenu = true;
       Object.keys(md).forEach(function (d) {
         var k = '_m_' + d;
         if (md[d] && !prev[k]) { prev[k] = now + 380; (board.open ? boardDir : moveFocus)(d); }
@@ -733,7 +739,7 @@
         if (cur.on) { cur.on = false; cur.movedAt = 0; drawCursor(); }
       }
       requestAnimationFrame(frame); return;
-    } else if (focusEl && !menuActive()) setFocus(null);
+    } else { frame.wasMenu = false; if (focusEl && !menuActive()) setFocus(null); }
     if (cab.cursor) {
       // left stick: fast cursor (squared response), right stick: fine aim
       var sz = Math.min(innerWidth, innerHeight);
@@ -769,7 +775,7 @@
     Object.keys(dirs).forEach(function (d) {
       var p = dirs[d] && !typing();
       if (p !== !!prev['dir_' + d]) {
-        prev['dir_' + d] = p; send(p ? 'keydown' : 'keyup', d);
+        prev['dir_' + d] = p; send(p ? 'keydown' : 'keyup', (cab.dirKeys && cab.dirKeys[d]) || d);
         if (p) rep[d] = now + 220;   // first repeat after a short delay, like a keyboard
       } else if (p && cab.repeat && cab.repeat.indexOf(d) >= 0 && now >= (rep[d] || 0)) {
         // held: repeat. D-pad = 30/s; stick = 6..34/s by tilt, so a slight tilt aims finely.
