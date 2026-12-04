@@ -134,8 +134,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _serve_html(self):
         path = self.path.split('?')[0]
-        if path in ('', '/'):
-            path = '/index.html'
+        if path in ('', '/') or path.endswith('/'):
+            path = posixpath.normpath(posixpath.join(path.lstrip('/'), 'index.html'))
+            path = '/' + path
         fpath = posixpath.normpath(os.path.join(ROOT, path.lstrip('/')))
         try:
             with open(fpath, 'rb') as f:
