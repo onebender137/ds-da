@@ -685,6 +685,7 @@
 
   function frame() {
     var gp = readPads();
+    try { diagTick(gp); } catch (e) {}
     if (!gp) {
       if (active !== null) { releaseAll(); active = null; prev = {}; stickDir = {}; }
       requestAnimationFrame(frame);
@@ -797,6 +798,50 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) releaseAll(); });
   window.addEventListener('gamepaddisconnected', function () { releaseAll(); });
   requestAnimationFrame(frame);
+
+  /* ==================== controller readout (diagnostics) ====================
+     ?pad=1 on any cabinet, or hold Select + ☰ for 1.5s: shows every connected pad
+     raw (id, mapping, axes, buttons), what this file decoded, the keys it sent, and
+     any key events the page got that did NOT come from here (isTrusted — e.g. an OS
+     turning a thumbstick into arrow keys). Screenshot it to diagnose a pad. */
+  var diag = { on: /[?&]pad=1\b/.test(location.search), el: null, sent: [], native: [], comboAt: 0 };
+  var _send0 = send;
+  send = function (type, name) { if (diag.on && type === 'keydown') { diag.sent.unshift(name); diag.sent.length = Math.min(diag.sent.length, 8); } return _send0(type, name); };
+  ['keydown'].forEach(function (t) {
+    window.addEventListener(t, function (e) {
+      if (!diag.on || !e.isTrusted) return;
+      diag.native.unshift(e.code + (e.repeat ? '(r)' : '')); diag.native.length = Math.min(diag.native.length, 8);
+    }, true);
+  });
+  function diagTick(gp) {
+    var combo = gp && pressed(gp, BTN.BACK) && pressed(gp, BTN.START);
+    if (combo) { if (!diag.comboAt) diag.comboAt = performance.now(); else if (performance.now() - diag.comboAt > 1500) { diag.on = !diag.on; diag.comboAt = 1e15; } }
+    else diag.comboAt = 0;
+    if (!diag.on) { if (diag.el) diag.el.style.display = 'none'; return; }
+    if (!diag.el) {
+      diag.el = document.createElement('pre'); diag.el.id = 'dsda-pad-diag';
+      diag.el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:2147483003;margin:0;padding:10px 12px;max-width:min(560px,96vw);max-height:80vh;overflow:auto;' +
+        'background:rgba(4,8,16,.92);color:#9dff20;font:11px/1.45 ui-monospace,Menlo,Consolas,monospace;border:1px solid #00e5ff;border-radius:10px;pointer-events:none;white-space:pre-wrap';
+      document.body.appendChild(diag.el);
+    }
+    diag.el.style.display = '';
+    var raw = navigator.getGamepads ? navigator.getGamepads() : [], out = ['🎮 PAD READOUT  (Select+☰ 1.5s to hide)  cabinet: ' + (m && m[1])];
+    for (var i = 0; i < raw.length; i++) {
+      var g = raw[i]; if (!g) continue;
+      var b = []; for (var k = 0; k < g.buttons.length; k++) if (g.buttons[k] && (g.buttons[k].pressed || g.buttons[k].value > 0.5)) b.push(k);
+      out.push('#' + i + ' ' + (g.mapping || 'NON-standard') + ' · ' + String(g.id).slice(0, 48));
+      out.push('   axes  ' + Array.prototype.map.call(g.axes, function (v, k) { return k + ':' + (v >= 0 ? ' ' : '') + v.toFixed(2); }).join(' '));
+      out.push('   btns  ' + (b.length ? b.join(',') : '–') + '   hat ' + JSON.stringify(hat(g)));
+    }
+    if (gp) {
+      var d = { up: pressed(gp, BTN.UP), down: pressed(gp, BTN.DOWN), left: pressed(gp, BTN.LEFT), right: pressed(gp, BTN.RIGHT) };
+      out.push('decoded  D-pad ' + Object.keys(d).filter(function (k) { return d[k]; }).join('+') + '   stick x ' + gp.axes[0].toFixed(2) + ' y ' + gp.axes[1].toFixed(2) +
+        '   R ' + gp.axes[2].toFixed(2) + ',' + gp.axes[3].toFixed(2));
+    }
+    out.push('sent by gamepad.js  ' + (diag.sent.join(' ') || '–'));
+    out.push('NATIVE keys (not from us)  ' + (diag.native.join(' ') || '–'));
+    diag.el.textContent = out.join('\n');
+  }
 
   window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll, cursor: function () { return { x: cur.x, y: cur.y, on: cur.on, down: !!cur.down }; },
     cursorTo: function (x, y) { if (cab.cursor) cursorMove(x - cur.x, y - cur.y); },
