@@ -47,7 +47,8 @@
 // v46: share pill follows the arcade light/dark choice (arcade-social v26).
 // v47: gamepad v15 — per-screen keyMenus; Slipstream's finish card is pad-navigable.
 // v49: profile hub 1.5 — full-screen console dashboard (account page).
-const CACHE = 'dsda-arcade-v49';
+// v50: hub 1.5 polish — pfp fix, vivid hero, rail room, bar fits.
+const CACHE = 'dsda-arcade-v50';
 const CORE = [
   './',
   './manifest.webmanifest',
