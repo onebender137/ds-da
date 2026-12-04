@@ -447,13 +447,9 @@
   touch-action: pan-y;
 }
 .screen > .panel { margin: auto; }
-@media (max-width: 520px) {
-  #gameover-screen .lb-list > li:nth-child(n+6) { display: none; }
-}
-
 /* --- game over: fits one screen, no page scroll (2026-12-03) ---
-   actions under the score, boards side-by-side when wide, 5 rows each,
-   and if the screen is still too short the boards scroll inside the panel
+   actions under the score, single top-cats board (global),
+   and if the screen is still too short the board scrolls inside the panel
    (buttons never leave the screen). Full top 10 is on the ☰ boards drop-down. */
 #gameover-screen { align-items: center; justify-content: center; padding: 12px 0; overflow: hidden; }
 #gameover-screen > .panel {
@@ -481,11 +477,9 @@
 #gameover-screen .lb-title { margin: 8px 0 4px; font-size: 11px; }
 #gameover-screen .lb-list { width: 100%; max-width: 300px; }
 #gameover-screen .lb-list li { padding: 6px 12px; margin: 3px 0; font-size: 11px; }
-#gameover-screen .lb-list > li:nth-child(n+6) { display: none; }
 #gameover-screen .lb-list li .name { letter-spacing: 1px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
 #gameover-screen .lb-list li .rank { width: 28px; flex: none; }
 #gameover-screen .footer-brand { margin-top: 8px; }
-@media (min-width: 640px) { .go-boards { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) {
   #gameover-screen > .panel { padding: 14px 14px 10px; }
   .go-actions .btn { padding: 12px 18px; font-size: 13px; }
@@ -540,8 +534,6 @@
                 Don't bonk, don't fall. 😹
             </div>
             <div class="lb-title">★ TOP CATS ★</div>
-            <ul class="lb-list" id="start-leaderboard"></ul>
-            <div class="lb-title">★ GLOBAL TOP CATS ★</div>
             <ul class="lb-list" id="start-global"></ul>
             <div class="footer-brand">A <a href="/games">DS-DA ARCADE</a> GAME</div>
         </div>
@@ -569,10 +561,6 @@
             <div class="go-boards">
                 <div class="go-board">
                     <div class="lb-title">★ TOP CATS ★</div>
-                    <ul class="lb-list" id="leaderboard-list"></ul>
-                </div>
-                <div class="go-board">
-                    <div class="lb-title">★ GLOBAL TOP CATS ★</div>
                     <ul class="lb-list" id="global-list"></ul>
                 </div>
             </div>
@@ -673,8 +661,6 @@ const nameInput      = document.getElementById('name-input');
 const DSDA_INITS_KEY = 'dsda-initials';
 const dsdaInits = () => { try { return (localStorage.getItem(DSDA_INITS_KEY) || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3); } catch (e) { return ''; } };
 function setSaveEnabled() { document.getElementById('save-score-btn').disabled = !nameInput.value.trim(); }
-const leaderboardList = document.getElementById('leaderboard-list');
-const startLeaderboard = document.getElementById('start-leaderboard');
 const mockBubble     = document.getElementById('mock-bubble');
 const popupsEl       = document.getElementById('popups');
 const flashEl        = document.getElementById('flash');
@@ -740,26 +726,32 @@ function submitGlobal(name, s) {
       return r.json().then(function (j) { return j && j.deduped ? 'deduped' : 'ok'; }, function () { return 'ok'; });
     }, function () { return 'board-offline'; });
 }
-function renderGlobalBoard(el, rows) {
+function renderGlobalBoard(el, rows, youName) {
     el.innerHTML = '';
     if (!rows || !rows.length) {
         const li = document.createElement('li');
         li.className = 'lb-empty';
-        li.innerText = 'NO GLOBAL SCORES YET';
+        li.innerText = 'NO SCORES YET';
         el.appendChild(li);
         return;
     }
     rows.slice(0, 10).forEach((e, i) => {
         const li = document.createElement('li');
         const n = e.h || String(e.n || '???').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3).padEnd(3, '?');
+        if (youName && String(e.n || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === youName) li.classList.add('you');
         li.innerHTML = `<span class="rank">${i + 1}.</span><span class="name">${n}${e.h?'<span class="member-badge" title="'+e.h+'">◆</span>':''}</span><span class="pts">${e.s}</span>`;
         el.appendChild(li);
     });
 }
+function myInits() {
+    const m = memberHandle();
+    return (m && window.DSDA && DSDA.memberInits ? DSDA.memberInits() : dsdaInits()).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+}
 function loadGlobalBoard() {
     return fetchGlobalBoard().then(g => {
-        renderGlobalBoard(startGlobalEl, g ? g.top : []);
-        renderGlobalBoard(globalListEl, g ? g.top : []);
+        const you = myInits();
+        renderGlobalBoard(startGlobalEl, g ? g.top : [], you);
+        renderGlobalBoard(globalListEl, g ? g.top : [], you);
         return g;
     });
 }
@@ -1112,7 +1104,6 @@ function init() {
     best = parseInt(localStorage.getItem('tappycat_best') || '0', 10);
     bestDisplay.innerText = 'BEST ' + best;
 
-    renderLeaderboard(startLeaderboard, 5);
     loadGlobalBoard();
 
     // Graphics: live changes (pixel ratio + shadows apply now; antialias on next load)
@@ -3603,8 +3594,7 @@ function gameOver(reason) {
     finalScoreEl.innerText = score;
     finalBestEl.innerText = 'BEST ' + best;
 
-    const lb = getLeaderboard();
-    const qualifies = score > 0 && (lb.length < 10 || score > lb[lb.length - 1].score);
+    const qualifies = score > 0;   // single global board — every real score gets initials
     const member = memberHandle();
     saveMsgEl.innerText = '';
     shareMsgEl.innerText = '';
@@ -3656,7 +3646,6 @@ function gameOver(reason) {
     setTimeout(() => {
         hud.classList.remove('visible');
         gameoverScreen.classList.remove('hidden');
-        renderLeaderboard(leaderboardList, 10);
         loadGlobalBoard();
         if (!chActive) {
             if (member) { if (score > 0) saveScore(); }
@@ -3816,15 +3805,9 @@ function updateCatLife(delta, t) {
 }
 
 // ============================================================
-//  LEADERBOARD — 3-letter arcade style, top 10
+//  LEADERBOARD — 3-letter arcade style, top 10 (global board only;
+//  the local localStorage board was retired 2026-12-04)
 // ============================================================
-function getLeaderboard() {
-    try {
-        const data = localStorage.getItem('tappycat_leaderboard');
-        return data ? JSON.parse(data) : [];
-    } catch (e) { return []; }
-}
-
 function saveScore() {
     const member = memberHandle();
     let name = (member ? DSDA.memberInits() : (nameInput.value || dsdaInits())).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
@@ -3832,43 +3815,14 @@ function saveScore() {
     if (!member) try { localStorage.setItem(DSDA_INITS_KEY, name); } catch (e) {}
     while (name.length < 3) name += 'A';
 
-    const lb = getLeaderboard();
-    const entry = { name: name, score: score, date: new Date().toLocaleDateString(), you: true };
-    if (member) entry.h = member;
-    lb.forEach(e => delete e.you);
-    lb.push(entry);
-    lb.sort((a, b) => b.score - a.score);
-    if (lb.length > 10) lb.length = 10;
-    localStorage.setItem('tappycat_leaderboard', JSON.stringify(lb));
-
     initialsEntry.classList.add('hidden');
-    renderLeaderboard(leaderboardList, 10);
     playSaveSound();
 
     track('score_submit', { score: score });
-    saveMsgEl.innerText = 'SUBMITTING TO GLOBAL…';
+    saveMsgEl.innerText = 'SUBMITTING TO TOP CATS…';
     submitGlobal(name, score).then(res => {
-        saveMsgEl.innerText = res === 'ok' ? 'ON THE GLOBAL BOARD' + (member ? ' AS ' + member.toUpperCase() + ' \u25c6' : '') + ' ✓' : res === 'deduped' ? 'PERSONAL BEST STANDS — NOT REPOSTED' : res === 'challenge' ? 'CHALLENGE RUN — NOT ON GLOBAL BOARD' : 'SAVED LOCALLY · GLOBAL: ' + res;
+        saveMsgEl.innerText = res === 'ok' ? 'ON THE TOP CATS BOARD' + (member ? ' AS ' + member.toUpperCase() + ' \u25c6' : '') + ' ✓' : res === 'deduped' ? 'PERSONAL BEST STANDS — NOT REPOSTED' : res === 'challenge' ? 'CHALLENGE RUN — NOT ON TOP CATS BOARD' : 'GLOBAL: ' + res;
         if (res === 'ok') loadGlobalBoard();   // the over-screen board was fetched before this post landed
-    });
-}
-
-function renderLeaderboard(target, max) {
-    const lb = getLeaderboard();
-    target.innerHTML = '';
-    if (lb.length === 0) {
-        const li = document.createElement('li');
-        li.className = 'lb-empty';
-        li.innerText = 'NO SCORES YET';
-        target.appendChild(li);
-        return;
-    }
-    lb.slice(0, max).forEach((entry, i) => {
-        const li = document.createElement('li');
-        if (entry.you) li.classList.add('you');
-        const displayName = entry.h || String(entry.name || 'AAA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3).padEnd(3, 'A');
-        li.innerHTML = `<span class="rank">${i + 1}.</span><span class="name">${displayName}${entry.h?'<span class="member-badge" title="'+entry.h+'">◆</span>':''}</span><span class="pts">${entry.score}</span>`;
-        target.appendChild(li);
     });
 }
 
