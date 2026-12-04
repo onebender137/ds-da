@@ -60,7 +60,8 @@
 // v62: MESSAGES tab + on-screen keyboard (gamepad v20, arcade-messages v1, osk v1).
 // v63: messages — a chat never shows another chat's bubbles.
 // v64: 💬 MESSAGE on friends' cards; ◀ BACK on someone's card.
-const CACHE = 'dsda-arcade-v64';
+// v65: arcade hall fits landscape phones; pad-picked grid card never clipped.
+const CACHE = 'dsda-arcade-v65';
 const CORE = [
   './',
   './manifest.webmanifest',
