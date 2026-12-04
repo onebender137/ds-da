@@ -53,7 +53,8 @@
 // v53: gamepad v18 — profile hint bar retired.
 // v54: light-theme board lists readable.
 // v55: in-dash radio in the profile system bar.
-const CACHE = 'dsda-arcade-v55';
+// v56: radio v12 carries over between pages; challenge pages get the pad + radio (gamepad v19).
+const CACHE = 'dsda-arcade-v56';
 const CORE = [
   './',
   './manifest.webmanifest',
