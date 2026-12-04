@@ -142,6 +142,7 @@
     S.chipIndex = -1; S.lastTs = 0;
     var sheet = $('ms-sheet');
     if (!sheet) return;
+    var box0 = $('ms-msgs'); if (box0) box0.innerHTML = '';   // never show the previous chat while this one loads
     sheet.classList.add('on');
     $('ms-sheet-name').textContent = S.openName;
     var pfpImg = $('ms-sheet-pfp');
@@ -176,13 +177,20 @@
   }
 
   function msLoadMessages(before) {
+    var forId = S.openId;                 // the conversation this request belongs to
+    if (!forId) return;
     var qs = before ? '?before=' + encodeURIComponent(before) : '';
-    msApi('/messages/' + S.openId + qs, 'GET').then(function (res) {
+    msApi('/messages/' + forId + qs, 'GET').then(function (res) {
+      if (S.openId !== forId) return;     // you switched chats while this was loading — drop it
       var box = $('ms-msgs');
       if (!box) return;
       var msgs = (res.j && res.j.messages) || [];
-      var first = msgs.length > 0;
-      if (first) box.innerHTML = '';
+      if (!before) {
+        // a fresh load ALWAYS replaces what's on screen, even when this chat is empty
+        // (it used to clear only if there were messages, so the last chat's bubbles stayed up)
+        box.innerHTML = '';
+        if (!msgs.length) box.appendChild(el('div', 'ms-empty-thread', 'No messages yet — say hi 👋'));
+      }
       msgs.forEach(function (m) {
         if (m.created_at > S.lastTs) S.lastTs = m.created_at;
         box.appendChild(msBubble(m));
@@ -220,8 +228,11 @@
     if (!S.openId) return;
     body = (body || '').trim().slice(0, MAX_BODY);
     if (!body) return;
-    msApi('/messages/' + S.openId, 'POST', { kind: kind, body: body }).then(function (res) {
+    var sentTo = S.openId;
+    msApi('/messages/' + sentTo, 'POST', { kind: kind, body: body }).then(function (res) {
+      if (res.j && res.j.ok && S.openId !== sentTo) { msLoadThreads(); return; }   // switched chats mid-send
       if (res.j && res.j.ok) {
+        var emp = $('ms-msgs') && $('ms-msgs').querySelector('.ms-empty-thread'); if (emp) emp.remove();
         // echo from local state (the API returns message:null when blocked,
         // so we render the bubble from the typed text — no missing echo)
         var box = $('ms-msgs');
