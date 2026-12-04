@@ -98,6 +98,10 @@ const DSDARadio = {
     this.el = document.getElementById(mountId);
     if (!this.el) { console.warn('[DSDARadio] mount #' + mountId + ' not found'); return; }
     this.manifestUrl = opts.manifest || '../../radio/stations.json';
+    // destinations (hub page): the dial shows travel-destination bubbles
+    // instead of frequency numbers — same knob/scan engine underneath.
+    // MUST be set before buildUI() -> _buildScale() reads it.
+    this.destMode = !!opts.destinations;
     // restore the player's saved volume (persists across games + sessions)
     try {
       const sv = parseFloat(localStorage.getItem('dsda_radio_volume'));
@@ -331,6 +335,26 @@ const DSDARadio = {
       'transform:translateX(-50%);box-shadow:0 0 8px var(--radio-accent,#00e5ff);cursor:ew-resize;z-index:2;}' +
       '#radioBox.dsda-radio .radio-knob-handle{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:18px;height:18px;' +
       'border-radius:50%;background:var(--radio-accent,#00e5ff);box-shadow:0 0 10px var(--radio-accent,#00e5ff);}' +
+      // --- destination-bubble dial (dest mode, hub page) ----------------
+      // The dial becomes a route line with pill "destination" nodes (one per
+      // station, colored by its accent) instead of MHz ticks + freq numbers.
+      // Ticks aren't even rendered in dest mode; the display:none is belt.
+      // The strip lets the route pan sideways on small screens.
+      '#radioBox.dsda-radio .radio-scale-dest{overflow-x:auto;overflow-y:hidden;touch-action:pan-x;}' +
+      '#radioBox.dsda-radio .radio-scale-strip{position:relative;height:100%;min-width:100%;}' +
+      '#radioBox.dsda-radio .radio-scale-dest .radio-tick{display:none;}' +
+      '#radioBox.dsda-radio .radio-scale-dest .radio-scale-track{top:38px;height:0;background:none;border:none;' +
+      'border-top:2px dashed rgba(128,128,160,.5);border-radius:0;}' +
+      // (innerHTML below is a static icon span — destination text is a text node)
+      '#radioBox.dsda-radio .radio-dest{position:absolute;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;' +
+      'font-size:11px;font-weight:800;letter-spacing:.8px;white-space:nowrap;padding:3px 8px;border-radius:999px;cursor:pointer;' +
+      'color:var(--dest-c,#00e5ff);background:rgba(8,8,15,.78);' +
+      'border:1px solid color-mix(in srgb, var(--dest-c,#00e5ff) 60%, transparent);' +
+      'transition:box-shadow .15s,background .15s,color .15s;}' +
+      '#radioBox.dsda-radio .radio-dest:hover{box-shadow:0 0 10px color-mix(in srgb, var(--dest-c,#00e5ff) 55%, transparent);}' +
+      '#radioBox.dsda-radio .radio-dest.active{background:var(--dest-c,#00e5ff);color:#05050a;' +
+      'box-shadow:0 0 16px color-mix(in srgb, var(--dest-c,#00e5ff) 75%, transparent);}' +
+      '#radioBox.dsda-radio .radio-dest-ico{font-size:9px;line-height:1;opacity:.9;}' +
       '@keyframes dsdaRadioLive{0%,100%{opacity:1}50%{opacity:.35}}';
     document.head.appendChild(s);
   },
@@ -354,6 +378,12 @@ const DSDARadio = {
     if (this._knobEl && !this._knobDragging && c && c.station.frequency) {
       this._knobPct = this._knobPctFor(this.station);
       this._knobEl.style.left = this._knobPct + '%';
+    }
+    // light up the bubble for the tuned-in station (dest mode)
+    if (this._bubbles) {
+      for (const k in this._bubbles) {
+        this._bubbles[k].classList.toggle('active', parseInt(k, 10) === this.station);
+      }
     }
     if (this.els.play) this.els.play.textContent = this.playing ? '❚❚' : '▶';
     if (c && c.station.accent && this.el) {
@@ -520,18 +550,32 @@ const DSDARadio = {
 
     const el = document.createElement('div');
     el.className = 'radio-scale';
+    if (this.destMode) el.classList.add('radio-scale-dest');
     el.setAttribute('role', 'slider');
     el.setAttribute('aria-label', 'Radio tuning dial — drag to scan stations');
-    // the scale track
+    // dest mode: an inner strip carries the dial face so it can be wider
+    // than the box on small screens (the route pans sideways).
+    let face = el;
+    if (this.destMode) {
+      const strip = document.createElement('div');
+      strip.className = 'radio-scale-strip';
+      el.appendChild(strip);
+      face = strip;
+      this._stripEl = strip;
+    }
+    // the scale track (in dest mode the CSS turns it into a dashed route line)
     const track = document.createElement('div');
     track.className = 'radio-scale-track';
-    el.appendChild(track);
-    // tick marks: 1 MHz minor, 5 MHz major
-    for (let f = Math.ceil(min); f <= Math.floor(max); f++) {
-      const tick = document.createElement('div');
-      tick.className = 'radio-tick' + (f % 5 === 0 ? ' radio-tick-major' : '');
-      tick.style.left = this._freqToPct(f) + '%';
-      el.appendChild(tick);
+    face.appendChild(track);
+    // tick marks: 1 MHz minor, 5 MHz major (hidden in dest mode — the
+    // destination bubbles are the whole dial, no MHz furniture)
+    if (!this.destMode) {
+      for (let f = Math.ceil(min); f <= Math.floor(max); f++) {
+        const tick = document.createElement('div');
+        tick.className = 'radio-tick' + (f % 5 === 0 ? ' radio-tick-major' : '');
+        tick.style.left = this._freqToPct(f) + '%';
+        face.appendChild(tick);
+      }
     }
     // station frequency labels — TAP one to jump straight to that station
     // (a reliable way to pick a station without dragging the knob precisely).
@@ -542,7 +586,18 @@ const DSDARadio = {
     const labelSpecs = freqs
       .map(o => ({ o, pct: this._freqToPct(parseFloat(o.st.frequency)) }))
       .sort((a, b) => a.pct - b.pct);
-    const MIN_GAP = 22;   // pct; keeps 5-char labels clear on the ~220px open scale
+    // dest mode: the bubbles are a travel-destination selector, not a MHz
+    // scale — space them EVENLY (a route with equal stops) so 8 wide pills
+    // never crowd the right half. Position->frequency accuracy is decorative
+    // here; the lock/snap math follows suit (_knobDistMHz).
+    if (this.destMode) {
+      const n = Math.max(1, labelSpecs.length);
+      labelSpecs.forEach((s, i) => { s.pct = (i + 0.5) * 100 / n; });
+    }
+    // pct; keeps labels clear. In dest mode the bubbles are much wider than
+    // 4-char freq numbers, so a fixed 22% gap would cascade — cap it at
+    // ~95% of the even spacing so the full set always fits.
+    const MIN_GAP = this.destMode ? Math.min(22, (100 / Math.max(1, freqs.length)) * 0.95) : 22;
     for (let i = 1; i < labelSpecs.length; i++) {
       if (labelSpecs[i].pct - labelSpecs[i-1].pct < MIN_GAP) {
         const mid = (labelSpecs[i].pct + labelSpecs[i-1].pct) / 2;
@@ -557,24 +612,36 @@ const DSDARadio = {
     // must match the label's on-screen position, not the raw frequency)
     this._labelPct = {};
     labelSpecs.forEach(spec => { this._labelPct[spec.o.i] = spec.pct; });
+    this._bubbles = {};   // station index -> bubble el (dest mode)
     labelSpecs.forEach(spec => {
       const o = spec.o;
+      const isDest = this.destMode && o.st.destination;
       const lbl = document.createElement('div');
-      lbl.className = 'radio-stn-label';
-      lbl.textContent = o.st.frequency;
+      lbl.className = isDest ? 'radio-dest' : 'radio-stn-label';
+      if (isDest) {
+        // travel-destination bubble: pill node on the route line, colored by
+        // the station's accent. The destination text is untrusted manifest
+        // data -> text node, not innerHTML.
+        lbl.style.setProperty('--dest-c', o.st.accent || '#00e5ff');
+        lbl.innerHTML = '<span class="radio-dest-ico">✈</span>';
+        lbl.appendChild(document.createTextNode(o.st.destination));
+        this._bubbles[o.i] = lbl;
+      } else {
+        lbl.textContent = o.st.frequency;
+      }
       lbl.style.left = spec.pct + '%';
-      lbl.title = 'Tune to ' + o.st.name;
+      lbl.title = o.st.name + ' — ' + o.st.frequency + ' FM';
       lbl.setAttribute('role', 'button');
       lbl.setAttribute('aria-label', 'Tune to ' + o.st.name);
       lbl.addEventListener('pointerdown', (e) => e.stopPropagation());  // don't start a knob drag
       lbl.addEventListener('click', (e) => { e.stopPropagation(); this.setStation(o.i); });
-      el.appendChild(lbl);
+      face.appendChild(lbl);
     });
     // the draggable knob (pointer)
     const knob = document.createElement('div');
     knob.className = 'radio-knob';
     knob.innerHTML = '<div class="radio-knob-handle"></div>';  // static structure
-    el.appendChild(knob);
+    face.appendChild(knob);
     this._scaleEl = el;
     this._knobEl = knob;
     // park the knob on the current station's label (or center)
@@ -610,7 +677,7 @@ const DSDARadio = {
     return this._freqToPct(parseFloat(st.frequency));
   },
   _knobMove(e) {
-    const rect = this._scaleEl.getBoundingClientRect();
+    const rect = (this._stripEl || this._scaleEl).getBoundingClientRect();
     if (rect.width === 0) return;   // folded/hidden — no measurable width
     let pct = (e.clientX - rect.left) / rect.width * 100;
     pct = Math.max(0, Math.min(100, pct));
@@ -618,14 +685,28 @@ const DSDARadio = {
     this._knobEl.style.left = pct + '%';
     this._tuneToKnob();
   },
+  // MHz-equivalent distance from the knob to a station.
+  // Non-dest: true frequency math (the dial is a real MHz scale).
+  // Dest mode: bubbles sit at EVEN positions, not their true frequencies,
+  // so distance is measured in dial position and scaled to the frequency
+  // span — LOCK_TOL / FADE_RANGE keep their meaning, and a knob parked
+  // exactly on a bubble reads 0 MHz (locked, no static).
+  _knobDistMHz(i) {
+    const st = this.manifest.stations[i];
+    if (this.destMode && this._labelPct && this._labelPct[i] != null) {
+      const span = this._scale.max - this._scale.min;
+      return Math.abs(this._knobPct - this._labelPct[i]) / 100 * span;
+    }
+    const freq = this._pctToFreq(this._knobPct);
+    return Math.abs(freq - parseFloat(st.frequency));
+  },
   // While dragging: lock onto a station when close (clear audio), otherwise
   // cross-fade the current station out and the static in (the scan fuzz).
   _tuneToKnob() {
-    const freq = this._pctToFreq(this._knobPct);
     let best = -1, bestDist = Infinity;
     this.manifest.stations.forEach((st, i) => {
       if (st.type === 'broadcast' && st.frequency) {
-        const d = Math.abs(freq - parseFloat(st.frequency));
+        const d = this._knobDistMHz(i);
         if (d < bestDist) { bestDist = d; best = i; }
       }
     });
@@ -641,11 +722,10 @@ const DSDARadio = {
   },
   // On release: snap the knob to the nearest station and tune in.
   _knobSnap() {
-    const freq = this._pctToFreq(this._knobPct);
     let best = 0, bestDist = Infinity;
     this.manifest.stations.forEach((st, i) => {
       if (st.type === 'broadcast' && st.frequency) {
-        const d = Math.abs(freq - parseFloat(st.frequency));
+        const d = this._knobDistMHz(i);
         if (d < bestDist) { bestDist = d; best = i; }
       }
     });
