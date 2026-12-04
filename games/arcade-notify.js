@@ -29,12 +29,12 @@
   // ---- seen store (per account, per device) ----
   function key(a) { return 'dsda-notify:' + (a.id || a.handle || 'me'); }
   function load(a) {
-    try { var s = JSON.parse(localStorage.getItem(key(a)) || 'null'); if (s && s.v === 1) { s.open = s.open || {}; return s; } } catch (e) {}
-    return { v: 1, inv: {}, res: {}, open: {}, init: 0 };
+    try { var s = JSON.parse(localStorage.getItem(key(a)) || 'null'); if (s && s.v === 1) { s.open = s.open || {}; s.freq = s.freq || {}; return s; } } catch (e) {}
+    return { v: 1, inv: {}, res: {}, open: {}, freq: {}, init: 0 };
   }
   function save(a, s) {
     var cut = Date.now() - KEEP_DAYS * 864e5;
-    ['inv', 'res', 'open'].forEach(function (k) { for (var id in (s[k] || {})) if (s[k][id] < cut) delete s[k][id]; });
+    ['inv', 'res', 'open', 'freq'].forEach(function (k) { for (var id in (s[k] || {})) if (s[k][id] < cut) delete s[k][id]; });
     try { localStorage.setItem(key(a), JSON.stringify(s)); } catch (e) {}
   }
 
@@ -152,6 +152,54 @@
     if (!(ms > 0)) return '';
     return ms > 36e5 ? Math.round(ms / 36e5) + 'h left' : Math.max(1, Math.round(ms / 6e4)) + 'm left';
   }
+
+  // ---- presence + friends (phase 2, v5) ----
+  function currentGame() {
+    var m = path.match(/^\/games\/([^/]+)\/?/);
+    return m ? m[1] : null;
+  }
+  function presenceBeat(game) {
+    var t = tok(); if (!t) return;
+    fetch(API + '/api/presence', { method: 'POST', cache: 'no-store',
+      headers: { 'Authorization': '***' + t, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ game: game || null }) }).catch(function () {});
+  }
+  var playedThisSession = {}; // "playing X" toasts: once per friend per session (resets on reload)
+  function friendToast(kind, f) {
+    var w = ui();
+    var g = (f.presence && f.presence.game) || '';
+    var a = document.createElement('a');
+    a.className = 'dn' + (kind === 'play' ? ' open' : ' res');
+    a.href = kind === 'req' ? '/account/' : '/games/' + encodeURIComponent(g) + '/';
+    a.innerHTML = '<span class="ic">' + (kind === 'req' ? '👋' : '🟢') + '</span><span class="tx"><span class="k">' +
+      (kind === 'req' ? 'FRIEND REQUEST' : 'FRIEND ONLINE') + '</span>' +
+      '<div class="m"><b>' + esc(f.handle) + '</b>' + (kind === 'play' ? ' is playing ' + esc(gName(g)) : '') + '</div></span>' +
+      '<span class="go">' + (kind === 'req' ? 'VIEW' : 'JOIN') + '</span>' +
+      '<button class="x" type="button" aria-label="Dismiss">×</button>';
+    a.querySelector('.x').addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation(); a.classList.add('out'); setTimeout(function () { a.remove(); }, 300);
+    });
+    w.appendChild(a);
+    setTimeout(function () { if (a.isConnected) { a.classList.add('out'); setTimeout(function () { a.remove(); }, 300); } }, 14000);
+  }
+  function friendsToasts(j, a) {
+    if (!j || !j.ok) return;
+    var s = load(a), changed = false;
+    (j.pending_in || []).forEach(function (f) {
+      if (!s.freq[f.id]) { s.freq[f.id] = Date.now(); changed = true; if (MODE !== 'account') friendToast('req', f); }
+    });
+    // "playing X" toasts: off by default, once per friend per session
+    try {
+      if (localStorage.getItem('dsda-friend-presence-toasts') === 'on' && MODE !== 'account') {
+        (j.accepted || []).forEach(function (f) {
+          var p = f.presence || {};
+          if (p.online && p.game && !playedThisSession[f.id]) { playedThisSession[f.id] = 1; friendToast('play', f); }
+        });
+      }
+    } catch (e) {}
+    if (changed) save(a, s);
+  }
+
   function describe(c, me, kind) {
     var games = (c.games || []);
     var gtxt = games.map(function (g) { return gEm(g) + ' ' + gName(g); }).join(' + ') || 'a challenge';
@@ -189,11 +237,15 @@
       return Promise.all([
         fetch(API + '/api/challenge/mine', { headers: { 'dsda-token': t }, cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }),
         // public list of live open-link challenges; absent (404) until the Worker serves it
-        fetch(API + '/api/challenge/open', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+        fetch(API + '/api/challenge/open', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+        // friends (phase 2): presence + request/playing toasts; absent (404) until the Worker serves it
+        fetch(API + '/api/friends', { headers: { 'Authorization': '***' + t }, cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
       ]);
     })
       .then(function (rs) {
         busy = false;
+        presenceBeat(currentGame());   // phase 2: heartbeat (game from the path, null in menus)
+        friendsToasts(rs[2], a);       // phase 2: 👋 request + 🟢 playing toasts
         var j = rs[0], openList = (rs[1] && rs[1].challenges) || [];
         if (!j) return;
         var list = (j && j.challenges) || [];
@@ -244,6 +296,8 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
     window.addEventListener('DSDA:account-login', poll);
     window.addEventListener('DSDA:account-logout', function () { who = null; dot(0); if (wrap) wrap.innerHTML = ''; shown = {}; });
+    // phase 2: send {game} immediately on game_start (arcade-social dispatches it)
+    window.addEventListener('DSDA:game-start', function (e) { presenceBeat((e.detail && e.detail.game) || currentGame()); });
   }
   // test hook: window.__dsdaNotify.poll()
   window.__dsdaNotifyPoll = poll;

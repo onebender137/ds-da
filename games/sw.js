@@ -54,7 +54,7 @@
 // v54: light-theme board lists readable.
 // v55: in-dash radio in the profile system bar.
 // v56: radio v12 carries over between pages; challenge pages get the pad + radio (gamepad v19).
-const CACHE = 'dsda-arcade-v56';
+const CACHE = 'dsda-arcade-v57';
 const CORE = [
   './',
   './manifest.webmanifest',
