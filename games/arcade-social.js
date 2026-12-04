@@ -175,6 +175,10 @@
     '.dsda-x-bar .t{position:absolute;left:16px;right:16px;bottom:2px;height:2px;border-radius:2px;pointer-events:none;background:linear-gradient(90deg,#ffd54a,#6cffb2);transform-origin:left center;opacity:.8}' +
     '.dsda-x-bar.hold{box-shadow:0 8px 26px rgba(0,0,0,.5),0 0 0 2px #6cffb2,0 0 22px rgba(108,255,178,.5)}' +
     '.dsda-x-bar.hit{box-shadow:0 8px 26px rgba(0,0,0,.5),0 0 0 2px #ffd54a,0 0 26px rgba(255,213,74,.7)}' +
+    // light theme (the arcade's ☀️/🌙 choice, localStorage 'dsda-theme')
+    '.dsda-x-bar.lt{color:#1a2430;background:linear-gradient(120deg,rgba(8,145,178,.10),rgba(255,255,255,0) 45%,rgba(219,39,119,.08)),#fff;border-color:rgba(154,123,26,.5);box-shadow:0 8px 26px rgba(0,0,0,.22)}' +
+    '.dsda-x-bar.lt .m small{color:#5f6d78}.dsda-x-bar.lt .s{color:#0b5a40;background:#e6fbf2;border-color:rgba(16,150,100,.45)}' +
+    '.dsda-x-bar.lt .t{background:linear-gradient(90deg,#c99a12,#10a070)}' +
     '@keyframes dsdaBarFuse{from{transform:scaleX(1)}to{transform:scaleX(0)}}' +
     '@media (max-width:380px){.dsda-x-bar .s{display:none}}' +
     '.dsda-x-toast.champ{pointer-events:none;font-size:12px;padding:7px 13px;border-radius:999px;gap:8px;max-width:100%;color:#1d1200;background:linear-gradient(90deg,#ffe27a,#ffb02e);box-shadow:0 6px 20px rgba(0,0,0,.4),0 0 18px rgba(255,200,60,.35)}' +
@@ -440,6 +444,18 @@
       clearTimeout(holdT); holdT = 0; fireBar('challenge');
     }
   }
+  // same rule as the rest of the arcade: a page's data-theme wins, then theme.js's html.dark,
+  // then the saved choice (theme.js defaults to light)
+  function barTheme() {
+    if (!bar) return;
+    var root = document.documentElement, dt = root.getAttribute('data-theme'), t;
+    if (dt) t = dt;
+    else if (root.classList.contains('dark')) t = 'dark';
+    else { try { t = localStorage.getItem('dsda-theme') || 'light'; } catch (e) { t = 'dark'; } }
+    bar.classList.toggle('lt', t === 'light');
+  }
+  window.addEventListener('dsda-theme-change', barTheme);
+  window.addEventListener('storage', function (e) { if (e.key === 'dsda-theme') barTheme(); });
   function showBar(game, score, params) {
     try {
       injectCSS();
@@ -476,7 +492,7 @@
         var k = pad.ps ? '<span class="k ps">△</span>' : '<span class="k">Y</span>';
         sm.innerHTML = k + ' challenge · hold ' + k + ' share';
       } else sm.textContent = 'Send it to a friend';
-      bar.classList.remove('hold', 'hit');
+      bar.classList.remove('hold', 'hit'); barTheme();
       void bar.offsetWidth; setTimeout(function () { bar.classList.add('on'); }, 20);
       var t = barFuse(); if (t) { t.style.animation = 'none'; void t.offsetWidth; t.style.animation = 'dsdaBarFuse ' + BAR_MS + 'ms linear forwards'; }
       runBar(BAR_MS);
