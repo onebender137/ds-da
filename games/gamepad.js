@@ -51,7 +51,7 @@
   //        fire it; 'all'). The D-pad always sends all four.
   var CABS = {
     dropblock: {
-      menus: ['#menu', '#pause', '#scores'], keyMenus: true,
+      menus: ['#menu', '#howto', '#pause', '#scores', '#overlay'], keyMenus: true,
       stick: 'lrd', A: 'space', B: 'esc', START: 'p', BACK: 'm',
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },

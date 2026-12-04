@@ -194,6 +194,9 @@
   .card button.primary { background: linear-gradient(135deg, #2b4bd8, #7a3bd8); border: none; font-size: 14px;
     box-shadow: 0 6px 20px rgba(80,90,255,0.3); }
   .card button.primary:hover { filter: brightness(1.15); }
+  /* keyboard/pad cursor on card buttons (pause + game over) */
+  .card button.sel { border-color: var(--accent); background: rgba(45,70,150,0.45); box-shadow: 0 0 24px rgba(110,168,255,0.28); }
+  .card button.primary.sel { background: linear-gradient(135deg, #2b4bd8, #7a3bd8); border-color: rgba(255,255,255,0.35); filter: brightness(1.12); }
   .card button:disabled { opacity: 0.5; cursor: default; transform: none; }
   #savedMsg { color: #4ade80; font-size: 12px; margin-top: 6px; min-height: 16px; }
   #shareMsg { color: #ffd166; font-size: 12px; margin-top: 6px; min-height: 16px; }
@@ -323,6 +326,52 @@
 @media (max-width: 520px) {
   #overlay .tops > li:nth-child(n+6) { display: none; }
 }
+/* --- landscape phone: every menu fits one screen, no scroll (2026-12-04) --- */
+@media (orientation: landscape) and (max-height: 480px) {
+  /* main menu: compact title + tight buttons, hints off */
+  #menu { gap: 6px; }
+  .menu-title { font-size: clamp(26px, 5vw, 44px); }
+  .menu-tag { font-size: 10px; letter-spacing: 3px; }
+  .menu-btns { margin-top: 4px; gap: 6px; }
+  .mbtn { padding: 8px 13px 8px 30px; font-size: 12px; letter-spacing: 2px; }
+  .mbtn.primary { font-size: 13px; }
+  .menu-hint { display: none; }
+  /* compact in-play HUD (844px wide never hits the ≤768px mobile query) */
+  #hud { top: 10px; right: 10px; width: auto; padding: 8px 12px; display: flex; flex-direction: row; align-items: center; gap: 12px; }
+  #hud .stat { border-bottom: none; padding: 0; gap: 5px; }
+  #hud .stat span { font-size: 8px; letter-spacing: 1px; }
+  #hud .stat b { font-size: 15px; }
+  #hud .dot { width: 18px; height: 18px; }
+  #hud .sub, #hud .tops, #hud .keys { display: none; }
+  #titleBox { top: 10px; left: 10px; padding: 10px 12px; }
+  /* how-to card */
+  #howto .howto-card { width: min(70vw, 340px); max-height: 94vh; padding: 10px 14px; font-size: 11px; line-height: 1.45; }
+  #howto h4 { margin-bottom: 4px; }
+  #howto .row b { min-width: 78px; font-size: 10px; }
+  #howto .howto-card button { margin-top: 8px; padding: 8px; }
+  /* pause + scores cards */
+  .card { padding: 12px 18px; }
+  .card h2 { font-size: 22px; margin-bottom: 4px; }
+  .card button { margin-top: 7px; padding: 8px; font-size: 12px; }
+  #pause .card p { font-size: 10px; }
+  #scores .card { max-height: calc(100vh - 12px); }
+  #scores .tops { max-height: 118px; }
+  #scores .tops li { font-size: 11px; padding: 2px 4px; }
+  .global-note { font-size: 10px; }
+  /* game over: drop the mini leaderboard (the full board is one button away) */
+  #overlay .card { padding: 12px 18px; }
+  #overlay .card h2 { font-size: 26px; }
+  #overlay .final { font-size: 11px; }
+  #overlay .final b { font-size: 30px; }
+  #overlay .card .substat { font-size: 10px; }
+  #newHigh { font-size: 11px; margin-bottom: 4px; }
+  #overlay .card label { margin: 8px 0 4px; font-size: 10px; }
+  #initials { font-size: 18px; letter-spacing: 8px; padding: 6px 4px; }
+  #overlay .card h3.sub, #overlay .tops { display: none; }
+  #overlay .card button { margin-top: 6px; padding: 7px; font-size: 11px; }
+  #savedMsg, #shareMsg { min-height: 0; font-size: 10px; margin-top: 3px; }
+  .gonode { width: 11px; height: 11px; }
+}
 .member-badge{color:var(--gold,#c9a227);font-size:0.7em;margin-left:3px;vertical-align:middle;}
 </style>
 </head>
@@ -424,7 +473,7 @@
 
 <script src="sim.js?v=1"></script>
 <script src="../gfx.js?v=2"></script>
-<script src="../gamepad.js?v=20" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gamepad.js?v=21" defer></script><!-- shared controller support (games/gamepad.js) -->
 
 <script type="module">
 'use strict';
@@ -489,7 +538,7 @@ function setSaveEnabled() { elSave.disabled = !elInitials.value.replace(/[^a-zA-
 elInitials.addEventListener('input', () => { elInitials.value = elInitials.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); setSaveEnabled(); });
 const elShare = $('shareBtn'), elShareMsg = $('shareMsg');
 const elTopList = $('topList'), elPlayAgain = $('playAgain'), elNewHigh = $('newHigh');
-const elMenu = $('menu'), elScores = $('scores');
+const elMenu = $('menu'), elScores = $('scores'), elHowto = $('howto');
 const elGlobalTop = $('globalTop'), elLocalTop = $('localTop'), elGlobalNote = $('globalNote');
 const elScoresBack = $('scoresBack'), elToMenu = $('toMenu');
 const elSound = $('soundBtn'), elBootErr = $('booterr');
@@ -1473,6 +1522,7 @@ function onGameOverUI() {
   setDanger(false);
   updatePreview();
   elOverlay.classList.remove('hidden');
+  { const gv = goVisibleButtons(); goSel = Math.max(0, gv.indexOf(elPlayAgain)); paintGoSel(); }  // cursor starts on Play Again
   // Logged-in members: no initials prompt — auto-save through the normal board
   // post; arcade-account.js attaches the session so the Worker files it under
   // the account handle. (Skipped in challenge mode.)
@@ -1704,6 +1754,37 @@ function activateMenu() {
   else if (id === 'menuSite') window.location.href = 'https://ds-da.ca/games/';
 }
 
+// ---- card-menu nav (pause + game over) — the pad is just a keyboard (keyMenus) ----
+const pauseButtons = [];
+let pauseSel = 0;
+function setPauseSel(i, silent) {
+  if (!pauseButtons.length) return;
+  pauseSel = (i + pauseButtons.length) % pauseButtons.length;
+  pauseButtons.forEach((b, k) => b.classList.toggle('sel', k === pauseSel));
+  if (!silent) sfx.menuNav();
+}
+function activatePause() {
+  const b = pauseButtons[pauseSel]; if (!b) return;
+  sfx.menuOk(); b.click(); b.blur();
+}
+let goSel = 0;
+function goVisibleButtons() {
+  return Array.from(elOverlay.querySelectorAll('button, a[href]')).filter(b => !b.disabled && b.offsetParent !== null);
+}
+function paintGoSel() {
+  const sel = goVisibleButtons()[goSel];
+  Array.from(elOverlay.querySelectorAll('button, a[href]')).forEach(b => b.classList.toggle('sel', b === sel));
+}
+function setGoSel(i) {
+  const btns = goVisibleButtons(); if (!btns.length) return;
+  goSel = (i + btns.length) % btns.length;
+  paintGoSel(); sfx.menuNav();
+}
+function activateGo() {
+  const b = goVisibleButtons()[goSel]; if (!b) return;
+  sfx.menuOk(); b.click(); b.blur();
+}
+
 let radioWasPlaying = false;  // was the DSDARadio playing before a pause/menu (so we can resume it)
 
 // Radio lifecycle: menu = silent, game start = random DropBlock station,
@@ -1751,6 +1832,7 @@ function togglePause() {
   } else if (phase === 'falling' || phase === 'clearing' || phase === 'settling') {
     pausedFrom = phase; phase = 'paused';
     $('pause').classList.remove('hidden');
+    setPauseSel(0, true);
     heldLeft = heldRight = false; keysDown.clear();
     sfx.pause();
     AudioEngine.duck(0.6, 0.2);
@@ -2107,12 +2189,29 @@ function onKey(e) {
   const now = performance.now() / 1000;
   const ae = document.activeElement;
   if (ae && ae.tagName === 'BUTTON') ae.blur();
+  // how-to card (from menu OR pause) — topmost overlay; any confirm key closes it
+  if (!elHowto.classList.contains('hidden')) {
+    if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); $('howto').classList.add('hidden'); }
+    return;
+  }
   if (!elScores.classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); backToMenu(); }
     return;
   }
+  if (phase === 'over' && !elOverlay.classList.contains('hidden')) {
+    // card nav: Save / Share / Play Again / Main Menu (skips disabled + hidden)
+    if (e.code === 'ArrowUp') { setGoSel(goSel - 1); return; }
+    if (e.code === 'ArrowDown') { setGoSel(goSel + 1); return; }
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activateGo(); return; }
+    if (e.code === 'Escape') { e.preventDefault(); backToMenu(); return; }
+    return;
+  }
   if (phase === 'paused') {
-    if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); togglePause(); }
+    // card nav: Resume / How to Play / Main Menu
+    if (e.code === 'ArrowUp') { setPauseSel(pauseSel - 1); return; }
+    if (e.code === 'ArrowDown') { setPauseSel(pauseSel + 1); return; }
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activatePause(); return; }
+    if (e.code === 'KeyP' || e.code === 'Escape') { e.preventDefault(); togglePause(); return; }
     return;
   }
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat && (phase === 'falling' || phase === 'clearing' || phase === 'settling')) { togglePause(); return; }
@@ -2444,7 +2543,8 @@ function boot() {
   elShare.addEventListener('click', shareScore);
   elPlayAgain.addEventListener('click', playAgain);
   elInitials.addEventListener('keydown', e => {
-    if (e.key === 'Enter') saveScore();
+    if (e.key === 'Enter') { saveScore(); e.stopPropagation(); return; }
+    if (e.code === 'Escape' || e.code.indexOf('Arrow') === 0) return;  // let the game-over card nav handle it
     e.stopPropagation();
   });
   elSound.addEventListener('click', e => { toggleSound(); e.currentTarget.blur(); });
@@ -2479,6 +2579,8 @@ function boot() {
     b.addEventListener('mouseenter', () => setMenuSel(k));
     b.addEventListener('click', e => { setMenuSel(k); activateMenu(); e.currentTarget.blur(); });
   });
+  pauseButtons.push(...['pauseResume', 'pauseHow', 'pauseMenu'].map($).filter(Boolean));
+  setPauseSel(0, true);
 
   buildTitleCandies();
   buildMenuDemo();
