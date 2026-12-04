@@ -154,6 +154,8 @@
   var cab = m && CABS[m[1]];
   // the gamer profile (/account/): the whole page is one pad-driven menu, B = back to the arcade
   if (!cab && /^\/account\/?(index\.html)?$/.test(location.pathname)) { cab = { menus: ['body'], page: true }; m = ['', 'account']; }
+  // challenge pages (view + create): same pad-driven page mode — D-pad between buttons, A = press, B = back
+  if (!cab && /^\/challenge\/(index\.html|new\.html)?$/.test(location.pathname)) { cab = { menus: ['body'], page: true }; m = ['', 'challenge']; }
   if (!cab) return;   // cabinet not mapped yet (phase 2) — do nothing
 
   // ---- helpers ----
@@ -816,7 +818,7 @@
   var guideArm = 0;
   function goProfile() { releaseAll(); location.href = '/account/'; }
   function onGuide(name, inMenu) {
-    if (cab.page) { if (name === 'GUIDE') { releaseAll(); location.href = '/games/'; } return; }
+    if (cab.page) { if (name === 'GUIDE') { releaseAll(); location.href = m[1] === 'account' ? '/games/' : '/account/'; } return; }
     if (inMenu || board.open) { goProfile(); return; }
     if (name === 'R3') return;                       // R3 never leaves a live run
     if (performance.now() - guideArm < 4000) { goProfile(); return; }

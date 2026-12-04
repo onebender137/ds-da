@@ -65,6 +65,7 @@ const DSDARadio = {
   node: null,      // live AudioBufferSourceNode
   _buffers: {},    // url -> decoded AudioBuffer (decode once, retune instantly)
   _resume: null,   // {url, at} so pause/unpause doesn't restart the loop
+  _startAt: null,  // seconds to start the next <audio> track at (page-to-page carry-over)
   _nodeStartedAt: 0,
   _nodeOffset: 0,
   // --- broadcast (live clock) path state ---
@@ -112,6 +113,61 @@ const DSDARadio = {
     if (!this.persistent) this.el.classList.add('folded');
     const head = this.el.querySelector('.radio-head');
     if (head) head.setAttribute('aria-expanded', String(!this.persistent));
+    // carry-over: every arcade section is its own page, and the browser stops audio on every
+    // page change. Save where we are on the way out, pick it back up on the way in.
+    const save = () => this._saveState();
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
+    setInterval(() => { if (this.playing) save(); }, 5000);
+    if (opts.resume !== false) this._restoreState();
+  },
+
+  _saveState() {
+    try {
+      const st = this.manifest && this.manifest.stations[this.station];
+      if (!st) return;
+      const c = this.cur;
+      let at = null;
+      if (this.node) at = this._seamlessPos();
+      else if (this.audio && this.audio.src && !this.audio.paused) at = this.audio.currentTime;
+      else if (this._resume) at = this._resume.at;
+      localStorage.setItem('dsda_radio_state', JSON.stringify({
+        key: String(st.frequency || st.name), track: this.track,
+        url: (c && c.track && c.track.url) || null, at: (at != null && isFinite(at)) ? at : null,
+        playing: !!this.playing, t: Date.now()
+      }));
+    } catch (e) {}
+  },
+
+  async _restoreState() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem('dsda_radio_state') || 'null'); } catch (e) {}
+    if (!s || !s.playing || !this.manifest || Date.now() - (s.t || 0) > 30 * 60 * 1000) return;
+    const i = this.manifest.stations.findIndex(st => String(st.frequency || st.name) === s.key);
+    if (i < 0) return;
+    const st = this.manifest.stations[i];
+    this.station = i; this._src = null; this._resume = null;
+    if (this._isBroadcast(st)) {
+      this._bcast = null;              // live clock: re-tunes to wherever the broadcast is now
+    } else {
+      const n = st.tracks.length;
+      this.track = (Number.isInteger(s.track) && s.track >= 0 && s.track < n) ? s.track : 0;
+      const url = st.tracks[this.track].url;
+      const at = (s.at != null && s.url === url) ? s.at + (Date.now() - s.t) / 1000 : null;
+      if (at != null) { if (this._isSeamless(st)) this._resume = { url, at }; else this._startAt = at; }
+    }
+    // some browsers leave Web Audio's resume() pending (not rejected) until a tap, so don't wait forever
+    const done = await Promise.race([this._loadAndPlay().then(() => true), new Promise(r => setTimeout(() => r(false), 2500))]);
+    const suspended = () => !!(this.ctx && this.ctx.state === 'suspended');
+    if (done && this.playing && !suspended()) return;
+    // this browser wants a tap first: start on the very next one, anywhere on the page
+    const evs = ['pointerdown', 'keydown', 'touchstart'];
+    const go = () => {
+      evs.forEach(ev => window.removeEventListener(ev, go, true));
+      try { if (suspended()) this.ctx.resume(); } catch (e) {}
+      setTimeout(() => { if (!this.playing) this.play(); }, 350);
+    };
+    evs.forEach(ev => window.addEventListener(ev, go, true));
   },
 
   async loadManifest() {
@@ -660,7 +716,9 @@ const DSDARadio = {
         if (this._src !== c.track.url) {
           this._src = c.track.url;
           this.audio.src = c.track.url;
+          if (this._startAt != null) { try { this.audio.currentTime = this._startAt; } catch (e) {} }
         }
+        this._startAt = null;
         await this.audio.play();
       }
       this.playing = true;
@@ -670,6 +728,7 @@ const DSDARadio = {
     }
     this._applyVolume();   // restore the station/static mix (e.g. after pause)
     this.render();
+    this._saveState();
   },
 
   async play() {
@@ -689,6 +748,7 @@ const DSDARadio = {
     if (this._staticGain) this._staticGain.gain.value = 0;   // static off while paused
     this.playing = false;
     this.render();
+    this._saveState();
   },
   async toggle() {
     if (this.playing) this.pause();
