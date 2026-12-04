@@ -38,7 +38,7 @@
   var API = (window.DSDA_API_BASE || '') + '/api/challenge';
   var TOKEN_KEY = 'dsda-token';
   var GAME = (location.pathname.match(/\/games\/([a-z0-9-]+)/) || [])[1] || '';
-  var EM = { tappycat: '🐱', dropblock: '🧱', popper: '🍄', pipebombs: '💣', slipstream: '🏎️' };
+  var EM = { tappycat: '🐱', dropblock: '🧱', popper: '🍄', pipebombs: '💣', slipstream: '🏎️', bioblocks: '🧪' };
 
   function tok() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
   function member() {
@@ -102,7 +102,9 @@
   var MODE_RULES = {
     slipstream: { label: 'NORMAL RUN', keep: '#menuStart', lock: ['#menuSunday', '#menuEndless'], anchor: '#menu .menu-btns' },
     popper:     { label: 'INITIATE',   keep: '#diffInitiate', lock: ['#diffMaster'], anchor: '.diff-sel' },
-    pipebombs:  { label: 'STANDARD',   keep: '#diffRow [data-d="standard"]', lock: ['#diffRow [data-d="casual"]', '#diffRow [data-d="over"]'], anchor: '#diffRow' }
+    pipebombs:  { label: 'STANDARD',   keep: '#diffRow [data-d="standard"]', lock: ['#diffRow [data-d="casual"]', '#diffRow [data-d="over"]'], anchor: '#diffRow' },
+    // Bioblocks challenges start at LV 1 (the sim forces it); show the other start levels locked
+    bioblocks:  { label: 'LEVEL 1',    keep: '.diffBtn[data-lv="1"]', lock: ['.diffBtn[data-lv="3"]', '.diffBtn[data-lv="5"]', '.diffBtn[data-lv="8"]'], anchor: '.seg[aria-label="Starting level"]' }
   };
   var MODE_RULE = MODE_RULES[GAME] || null;
   var lockedBtns = [], modeNote = null;
