@@ -567,6 +567,7 @@ details.controls[open] summary::before{content:'▾ '}
  </div>
 </div>
 
+<script src="sim.js?v=1"></script><!-- Phase 0: deterministic 60 Hz game sim (source of truth); the cabinet below is a renderer over it -->
 <script type="module">
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -876,6 +877,7 @@ const SAFE_KEY='dsda:bioblocks:safe';
 (function(){try{const q=new URLSearchParams(location.search).get('safe');if(q==='1')localStorage.setItem(SAFE_KEY,'1');else if(q==='0')localStorage.removeItem(SAFE_KEY);}catch(e){}})();
 const SAFE=(()=>{try{return localStorage.getItem(SAFE_KEY)==='1';}catch(e){return false;}})();
 const DIAG=new URLSearchParams(location.search).get('diag')==='1';
+const DEV=new URLSearchParams(location.search).has('dev'); // dev-only __tl hooks (test/record); never on the live page
 const GFX=window.DSDAGfx?DSDAGfx.profile('bioblocks'):null;   /* house graphics tier (games/gfx.js) — AUTO/HIGH/LOW */
 let camBaseZ=30,uScaleP=800,quality=1,baseDPR=GFX?GFX.pixelRatio:Math.min(devicePixelRatio||1,COARSE?1.6:2);
 const atomTexList=[];
@@ -1213,33 +1215,67 @@ const G={
  par:{x:0,y:0,tx:0,ty:0},
  saved:false
 };
-const inp={l:{h:false,t:0,a:0},r:{h:false,t:0,a:0},soft:false,lastDir:0};
+// v1's `const inp={...}` moved into the sim (das + soft live in sim.js)
 const fxTimeouts=[];
 function fxLater(fn,ms){fxTimeouts.push(setTimeout(fn,ms))}
 function clearFxTimeouts(){fxTimeouts.forEach(clearTimeout);fxTimeouts.length=0}
 function emptyGrid(){return Array.from({length:ROWS},()=>Array(COLS).fill(null))}
-function bagDraw(){
- if(!G.bag.length){G.bag=[...TYPES];for(let i=G.bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[G.bag[i],G.bag[j]]=[G.bag[j],G.bag[i]];}}
- return G.bag.pop();
-}
-function fits(cells,px,py){
- for(const [cx,cy] of cells){
-  const gx=px+cx,gy=py+cy;
-  if(gx<0||gx>=COLS||gy>=ROWS)return false;
-  if(gy>=0&&G.grid[gy][gx])return false;
- }
- return true;
-}
-function dropDist(){let d=0;while(fits(G.piece.cells,G.piece.px,G.piece.py+d+1))d++;return d}
+// ---------------- Phase 0 sim engine ----------------
+// ALL gameplay state lives in sim.js (BioSim) — deterministic 60 Hz, one
+// mulberry32, tick-only time, 12-bit input mask (BITS_MAX 0xFFF). The renderer
+// owns meshes + cosmetics and syncs from simState (syncFromSim + sim events).
+// Genesis lock: mechanic changes need Cory's sign-off; sim.test.js proves
+// equivalence vs v1 @ 848b770 at 60 Hz.
+let simState = BioSim.init(cryptoSeed(), { startLevel: G.startLevel }); // menu-state sim; startGame() re-inits per run
+let simAcc = 0;               // fixed-timestep accumulator (rAF delta -> 60 Hz steps)
+let challengeSeed = null;     // set by the challenge harness; null = crypto seed per run
+let lastSeed = null;          // seed of the current run (the gate recorder needs it)
+function cryptoSeed() { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] >>> 0; }
+// Phase 1: challenges read the sim tick to timestamp the [tick,bits] input log
+window.__dsdaTick = () => (simState && simState.tick != null) ? simState.tick : 0;
 
-/* ---------- active piece ---------- */
-function makePiece(type){
+// input capture — the sim sees only the per-tick 12-bit mask (encodeBits);
+// edges land in pendingPress, levels in the held flags.
+const pendingPress = new Set();
+let heldL = false, heldR = false, softHeld = false;
+let lastKeyT = 0, lastDownT = 0;
+const KEY_TIMEOUT = 1.5; // self-heals phantom keys (lost keyups happen on remote sessions)
+// 12-bit mask (sim.js header): bit0 L-press · bit1 L-hold · bit2 R-press · bit3 R-hold
+// · bit4 soft-hold · bit5 hard · bit6 rot-CW · bit7 rot-CCW · bit8 hold · bit9 drag-L
+// · bit10 drag-R · bit11 soft-drag-step
+function encodeBits() {
+  let b = 0;
+  if (heldL) b |= 2;
+  if (heldR) b |= 8;
+  if (softHeld) b |= 16;
+  for (const p of pendingPress) {
+    if (p === 'left') b |= 1;
+    else if (p === 'right') b |= 4;
+    else if (p === 'hard') b |= 32;
+    else if (p === 'rotR') b |= 64;
+    else if (p === 'rotL') b |= 128;
+    else if (p === 'hold') b |= 256;
+    else if (p === 'dragL') b |= 512;
+    else if (p === 'dragR') b |= 1024;
+    else if (p === 'softdrag') b |= 2048;
+  }
+  return b;
+}
+function clearInput() { heldL = false; heldR = false; softHeld = false; pendingPress.clear(); }
+
+/* ---------- active piece (renderer view of simState.piece) ---------- */
+function makePiece(type) {
  const def=PIECES[type];
  const group=new THREE.Group();pieceLayer.add(group);
- const px=type==='I'?3:type==='O'?4:3,py=0;
- const p={type,def,cells:def.cells.map(c=>[...c]),rot:0,px,py,group,atoms:[],bonds:[],rings:[],target:new THREE.Vector3(wx(px),wy(py),0)};
+ const sp=simState.piece;
+ // spawn-kill: the sim emitted the spawn event then nulled the piece (it didn't
+ // fit). Fall back to the sim's default spawn position so the visual matches v1.
+ const px=sp?sp.px:(type==='I'?3:type==='O'?4:3);
+ const py=sp?sp.py:0;
+ const cells=(sp?sp.cells:def.cells).map(c=>[...c]);
+ const p={type,def,cells,rot:sp?sp.rot:0,px,py,group,atoms:[],bonds:[],rings:[],target:new THREE.Vector3(wx(px),wy(py),0)};
  group.position.copy(p.target);
- def.cells.forEach(([cx,cy],i)=>{
+ cells.forEach(([cx,cy],i)=>{
   const a=acquireAtom(type,group);
   a.mesh.position.set(cx,-cy,0);a.sprite.position.copy(a.mesh.position);
   a.from=a.mesh.position.clone();a.to=a.mesh.position.clone();a.t=1;a.pop=0;
@@ -1248,8 +1284,6 @@ function makePiece(type){
  });
  def.pairs.forEach(([i,j])=>{const b=acquireBond(group);b.i=i;b.j=j;p.bonds.push(b);});
  G.piece=p;
- G.gravAcc=0;G.lockT=0;G.resets=0;G.grounded=false;G.lowestY=py;
- if(fits(p.cells,px,py+1)){p.py++;p.target.set(wx(px),wy(p.py),0);}
  computeGhost();refreshSpecimen();
  topBarMat.emissiveIntensity=3;
  audio.spawn();
@@ -1264,114 +1298,22 @@ function syncPieceTargets(){
  const p=G.piece;if(!p)return;
  p.target.set(wx(p.px),wy(p.py),0);
 }
-function afterSuccessfulShift(){
- const p=G.piece;
- if(p.py>G.lowestY){G.lowestY=p.py;G.resets=0;}
- if(fits(p.cells,p.px,p.py+1)){G.grounded=false;G.lockT=0;}
- else if(G.resets<MAX_RESETS){G.lockT=0;G.resets++;}
- computeGhost();
-}
-function tryMove(dx){
- const p=G.piece;if(!p||G.mode!=='PLAYING')return false;
- if(fits(p.cells,p.px+dx,p.py)){p.px+=dx;syncPieceTargets();afterSuccessfulShift();audio.move();return true}
- return false;
-}
-function tryRotate(dir){
- const p=G.piece;if(!p||G.mode!=='PLAYING')return false;
- const nc=rotCells(p.cells,p.def.n,dir);
- const to=(p.rot+dir+4)%4;
- const kicks=p.type==='O'?[[0,0]]:(p.type==='I'?K_I:K_J)[`${p.rot}${to}`];
- for(const [kx,ky] of kicks){
-  const nx=p.px+kx,ny=p.py-ky;
-  if(fits(nc,nx,ny)){
-   p.cells=nc;p.rot=to;p.px=nx;p.py=ny;syncPieceTargets();
-   nc.forEach(([cx,cy],i)=>{
-    const a=p.atoms[i];a.from.copy(a.mesh.position);a.to.set(cx,-cy,0);a.t=0;
-   });
-   afterSuccessfulShift();audio.rotate(dir===1);
-   return true;
-  }
- }
- return false;
-}
-function softStep(){
- const p=G.piece;if(!p||G.mode!=='PLAYING')return;
- if(fits(p.cells,p.px,p.py+1)){p.py++;addScore(1);G.gravAcc=0;syncPieceTargets();afterSuccessfulShift();audio.soft();}
-}
-function hardDrop(){
- const p=G.piece;if(!p||G.mode!=='PLAYING')return;
- const d=dropDist();
- const oldY=p.group.position.y;
- if(d>0){
-  addScore(2*d);
-  const cols=new Map();
-  p.cells.forEach(([cx,cy])=>{const gx=p.px+cx;if(!cols.has(gx)||cy<cols.get(gx))cols.set(gx,cy);});
-  p.py+=d;syncPieceTargets();
-  p.group.position.copy(p.target);
-  p.atoms.forEach(a=>{a.t=1;a.pop=1;a.mesh.position.copy(a.to);a.sprite.position.copy(a.to);});
-  cols.forEach((cy,gx)=>{
-   const topY=wy(p.py+cy)+d;
-   fireStreak(wx(gx),(topY+wy(p.py+cy))/2,Math.max(.5,topY-wy(p.py+cy)),p.def.css);
-  });
- }
- p.cells.forEach(([cx,cy])=>burst(wx(p.px+cx),wy(p.py+cy)-.3,.3,p.def.css,6,3,.5,.1));
- addTrauma(.16);G.bloomPulse=Math.max(G.bloomPulse,.18);
- audio.hard();
- lockPiece();
-}
-function holdSwap(){
- if(G.mode!=='PLAYING'||!G.piece)return;
- if(G.usedHold){audio.deny();$('holdBox').classList.add('locked');$('mHoldBox').classList.add('locked');fxLater(()=>{$('holdBox').classList.remove('locked');$('mHoldBox').classList.remove('locked')},350);return}
- const cur=G.piece.type;
- releasePiece();
- if(G.hold){const h=G.hold;G.hold=cur;makePiece(h);}
- else{G.hold=cur;spawnNext();}
- G.usedHold=true;refreshHold();audio.hold();
-}
-function spawnNext(){
- const type=G.queue.shift();G.queue.push(bagDraw());refreshQueue();
- const p=makePiece(type);
- if(!fits(p.cells,p.px,p.py)){releasePiece();gameOver();return}
-}
-function addScore(n){G.score+=n}
 
-/* ---------- lock & clear ---------- */
-function lockPiece(){
- const p=G.piece;if(!p)return;
- G.stats.pieces++;
- let lockOut=true;
- const newCells=[];
- p.cells.forEach(([cx,cy],i)=>{
-  const gx=p.px+cx,gy=p.py+cy;
-  if(gy<0){return}
-  if(gy>=HIDDEN)lockOut=false;
-  const a=p.atoms[i];
-  const worldPos=p.group.position.clone().add(a.mesh.position);
-  const na=acquireAtom(p.type,atomLayer);
-  na.mesh.position.copy(worldPos);na.sprite.position.copy(worldPos);
-  na.mesh.scale.setScalar(1);na.sprite.scale.set(1.7,1.7,1);
-  const cell={gx,gy,atom:na,target:new THREE.Vector3(wx(gx),wy(gy),0),settled:false,squash:0,dying:false,deathT:0,bonds:[],type:p.type};
-  G.grid[gy][gx]=cell;G.cells.push(cell);newCells.push(cell);
- });
- p.def.pairs.forEach(([i,j])=>{
-  const a=newCells[i],b=newCells[j];
-  if(!a||!b)return;
-  const bm=acquireBond(bondLayer);
-  const bond={a,b,mesh:bm.mesh,bm,dead:false};
-  a.bonds.push(bond);b.bonds.push(bond);G.bonds.push(bond);
- });
- releasePiece();
- G.usedHold=false;refreshHold();
- audio.lock();
- if(lockOut){gameOver();return}
- const full=[];
- for(let r=0;r<ROWS;r++)if(G.grid[r].every(c=>c))full.push(r);
- if(full.length){startClear(full);}
- else{
-  G.combo=-1;refreshBadges();
-  updateDanger();
-  spawnNext();
- }
+/* ---------- locked cells (renderer view of simState.grid) ---------- */
+// One visual per sim cell OBJECT — persistent across clears (v1's G.cells
+// pattern: the same atom moves when its cell shifts down).
+const cellVisual = new Map(); // sim cell {gx,gy,type} -> visual cell
+function createCellVisual(simCell, gx, gy) {
+ // gx/gy = LOCK-TIME position (from the event's immutable ev.cells). simCell is
+ // the live sim object used ONLY for identity (the clear can shift its gy in the
+ // same step, so we must not read its position for placement).
+ const a=acquireAtom(simCell.type,atomLayer);
+ a.mesh.position.set(wx(gx),wy(gy),0);a.sprite.position.copy(a.mesh.position);
+ a.mesh.scale.setScalar(1);a.sprite.scale.set(1.7,1.7,1);
+ const cell={gx,gy,atom:a,target:new THREE.Vector3(wx(gx),wy(gy),0),settled:false,squash:0,dying:false,deathT:0,bonds:[],type:simCell.type,sim:simCell};
+ cellVisual.set(simCell,cell);
+ G.cells.push(cell);
+ return cell;
 }
 function releaseBondObj(bond){
  if(bond.dead)return;bond.dead=true;
@@ -1380,84 +1322,185 @@ function releaseBondObj(bond){
  bond.a.bonds=bond.a.bonds.filter(x=>x!==bond);
  bond.b.bonds=bond.b.bonds.filter(x=>x!==bond);
 }
-function startClear(rows){
- const n=rows.length;
- G.mode='CLEARING';G.clearT=0;G.clearRows=rows;
- /* scoring */
- G.combo++;G.stats.maxCombo=Math.max(G.stats.maxCombo,G.combo);
- let pts=[0,100,300,500,800][n]*G.level;
- let b2b=false;
- if(n===4){G.b2bChain=G.lastTetris?G.b2bChain+1:1;G.lastTetris=true;G.stats.tetrises++;if(G.b2bChain>=2){pts=Math.floor(pts*1.5);b2b=true;}}
- else{G.b2bChain=0;G.lastTetris=false;}
- if(G.combo>=1)pts+=50*G.combo*G.level;
- addScore(pts);
- G.lines+=n;
- const newLevel=G.startLevel+Math.floor(G.lines/10);
- const leveled=newLevel>G.level;G.level=newLevel;
- /* dying cells + bond break */
- const rowSet=new Set(rows);
- const dying=G.cells.filter(c=>rowSet.has(c.gy));
- dying.forEach(c=>{
-  c.dying=true;c.deathT=0;
-  [...c.bonds].forEach(releaseBondObj);
-  burst(c.atom.mesh.position.x,c.atom.mesh.position.y,.3,PIECES[c.type].css,10+4*n,4+n,.9,.15);
-  G.grid[c.gy][c.gx]=null;
- });
- /* shift survivors */
- const survivors=G.cells.filter(c=>!c.dying);
- G.grid=emptyGrid();
- survivors.forEach(c=>{
-  const shift=rows.filter(r=>r>c.gy).length;
-  if(shift>0){c.gy+=shift;c.target.set(wx(c.gx),wy(c.gy),0);c.settled=false;}
-  G.grid[c.gy][c.gx]=c;
- });
- const perfect=survivors.length===0;
- if(perfect){const bonus=2000*G.level;addScore(bonus);G.stats.perfects++;}
- /* FX scaled by n */
- const css=CLEAR_CSS[n];
- rows.forEach(r=>fireRing(0,wy(r),css,7+n*2.5,.45+n*.06));
- if(n===4)fireRing(0,0,'#ffffff',26,.7);
- flashScreen(css,.14+.11*n,n===4);
- addTrauma(.2+.17*n);
- G.bloomPulse=Math.max(G.bloomPulse,.3+.35*n);
- if(n===4&&!RM)G.timeScale=.32;
- audio.clear(n,G.combo);
- showBanner(CLEAR_NAMES[n],`+${fmt(pts)}${b2b?' · B2B ×1.5':''}`,n);
- popup(`+${fmt(pts)}`,css,50,42+rand(-6,6));
- if(G.combo>=1)popup(`COMBO ×${G.combo}`,'#9dff20',50,58);
- if(perfect){
-  fxLater(()=>{showBanner('PURE SYNTHESIS',`+${fmt(2000*G.level)} CHAMBER CLEARED`,5);audio.perfect();flashScreen('#0affd0',.4,true);
-   for(let i=0;i<10;i++)burst(rand(-4.5,4.5),rand(-9,9),.4,'#0affd0',10,5,1.1,.13);},450);
+// v1's startClear/finishClear/updateDanger live in sim.js now — the renderer
+// reacts to sim events (handleSimEvents) and mirrors scalars (syncFromSim).
+
+/* ---------- sim events -> renderer FX (v1's state-function FX, verbatim) ---------- */
+function handleSimEvents(){
+ const evs=simState.events;
+ for(const ev of evs){
+  try{
+  switch(ev.t){
+   case 'spawn':
+    releasePiece();
+    makePiece(ev.type);
+    break;
+   case 'move': audio.move(); break;
+   case 'rotate': audio.rotate(ev.dir===1); break;
+   case 'soft': audio.soft(); break;
+   case 'harddrop': {
+    const p=G.piece;
+    if(p&&ev.rows>0){
+     p.group.position.copy(p.target);
+     p.atoms.forEach(a=>{a.t=1;a.pop=1;a.mesh.position.copy(a.to);a.sprite.position.copy(a.to);});
+     const cols=new Map();
+     p.cells.forEach(([cx,cy])=>{const gx=p.px+cx;if(!cols.has(gx)||cy<cols.get(gx))cols.set(gx,cy);});
+     cols.forEach((cy,gx)=>{
+      const topY=wy(p.py+cy)+ev.rows;
+      fireStreak(wx(gx),(topY+wy(p.py+cy))/2,Math.max(.5,topY-wy(p.py+cy)),p.def.css);
+     });
+    }
+    if(p)p.cells.forEach(([cx,cy])=>burst(wx(p.px+cx),wy(p.py+cy)-.3,.3,p.def.css,6,3,.5,.1));
+    addTrauma(.16);G.bloomPulse=Math.max(G.bloomPulse,.18);
+    audio.hard();
+    break;
+   }
+   case 'lock': {
+    // visuals appear exactly where the piece locked (v1 lockPiece shape).
+    // Key each visual on its sim cell OBJECT (ev.cellsObj) — NOT on the grid
+    // slot, which the sim has already rebuilt if this lock also cleared rows.
+    // ev.cells is the FULL list (incl. gy<0); ev.cellsObj is the gy>=0 subset,
+    // in the same order — walk both in lockstep.
+    let objIdx = 0;
+    const vis = ev.cells.map(([gx, gy]) => {
+      // v1 lockPiece gates on gy<0 ONLY — off-board side cells (gx<0) get a
+      // visual in v1 too, and cellsObj is the gy>=0 subset in order. Filtering
+      // on gx here would desync the lockstep and mis-key every later cell.
+      if (gy < 0) return null;
+      const sc = ev.cellsObj ? ev.cellsObj[objIdx++] : { gx, gy, type: ev.type };
+      const cell = createCellVisual(sc, gx, gy);
+      return cell;
+    });
+    releasePiece();
+    ev.pairs.forEach(([i, j]) => {
+      const a = vis[i], b = vis[j];
+      if (!a || !b) return;
+      const bm = acquireBond(bondLayer);
+      const bond = { a, b, mesh: bm.mesh, bm, dead: false };
+      a.bonds.push(bond); b.bonds.push(bond); G.bonds.push(bond);
+    });
+    audio.lock();
+    computeGhost();
+    break;
+   }
+   case 'clear': {
+    const rowSet=new Set(ev.rows);
+    G.cells.forEach(c=>{
+     if(rowSet.has(c.gy)&&!c.dying){
+      c.dying=true;c.deathT=0;
+      [...c.bonds].forEach(releaseBondObj);
+      burst(c.atom.mesh.position.x,c.atom.mesh.position.y,.3,PIECES[c.type].css,10+4*ev.n,4+ev.n,.9,.15);
+     }
+    });
+    // survivors: the sim already shifted their c.gy — retarget the atoms
+    G.cells.forEach(c=>{if(!c.dying){c.gy=c.sim.gy;c.target.set(wx(c.gx),wy(c.gy),0);c.settled=false;}});
+    const css=CLEAR_CSS[ev.n];
+    ev.rows.forEach(r=>fireRing(0,wy(r),css,7+ev.n*2.5,.45+ev.n*.06));
+    if(ev.n===4)fireRing(0,0,'#ffffff',26,.7);
+    flashScreen(css,.14+.11*ev.n,ev.n===4);
+    addTrauma(.2+.17*ev.n);
+    G.bloomPulse=Math.max(G.bloomPulse,.3+.35*ev.n);
+    if(ev.n===4&&!RM)G.timeScale=.32;
+    audio.clear(ev.n,ev.combo);
+    showBanner(CLEAR_NAMES[ev.n],`+${fmt(ev.pts)}${ev.b2b?' · B2B ×1.5':''}`,ev.n);
+    popup(`+${fmt(ev.pts)}`,css,50,42+rand(-6,6));
+    if(ev.combo>=1)popup(`COMBO ×${ev.combo}`,'#9dff20',50,58);
+    if(ev.perfect){
+     fxLater(()=>{showBanner('PURE SYNTHESIS',`+${fmt(2000*ev.level)} CHAMBER CLEARED`,5);audio.perfect();flashScreen('#0affd0',.4,true);
+      for(let i=0;i<10;i++)burst(rand(-4.5,4.5),rand(-9,9),.4,'#0affd0',10,5,1.1,.13);},450);
+    }
+    if(ev.leveled){
+     track('level_up',{level:ev.level});
+     fxLater(()=>{showBanner('CATALYST LV.'+ev.level,'REACTION RATE INCREASED',6);audio.levelup();G.bloomPulse=Math.max(G.bloomPulse,.5);
+      document.documentElement.style.setProperty('--lvhue',((ev.level-1)*9%360)+'deg');
+      audio.setIntensity(Math.min(4,1+Math.floor(ev.level/3)));},ev.n===4?900:550);
+    }
+    refreshStats();refreshBadges();
+    break;
+   }
+   case 'deny':
+    audio.deny();$('holdBox').classList.add('locked');$('mHoldBox').classList.add('locked');
+    fxLater(()=>{$('holdBox').classList.remove('locked');$('mHoldBox').classList.remove('locked')},350);
+    break;
+   case 'hold': refreshHold();audio.hold(); break;
+   case 'count': audio.count(); break;
+   case 'go': audio.go(); break;
+   case 'over': gameOver(); break;
+  }
+  }catch(e){
+   // LOUD: a render-handler throw is a visible glitch — log it, gtag it, and keep
+   // the event (no silent desync). The sim step itself is never wrapped: a sim
+   // error must crash the frame, not hide.
+   const msg=(e&&e.message?e.message:String(e))+' @ '+((e&&e.stack||'').split('\n')[1]||'').trim().slice(0,120);
+   console.error('[bioblocks] render event handler threw ('+ev.t+'): '+msg,e);
+   track('bb_render_err',{ev:ev.t,msg:msg.slice(0,180)});
+   window.__bbEventErr=msg;
+  }
  }
- if(leveled){
-  track('level_up',{level:G.level});
-  fxLater(()=>{showBanner('CATALYST LV.'+G.level,'REACTION RATE INCREASED',6);audio.levelup();G.bloomPulse=Math.max(G.bloomPulse,.5);
-   document.documentElement.style.setProperty('--lvhue',((G.level-1)*9%360)+'deg');
-   audio.setIntensity(Math.min(4,1+Math.floor(G.level/3)));},n===4?900:550);
- }
- refreshStats();refreshBadges();
+ evs.length=0;
 }
-function finishClear(){
- G.mode='PLAYING';
- updateDanger();
- spawnNext();
-}
-function updateDanger(){
- let minRow=ROWS;
- for(const c of G.cells)if(!c.dying&&c.gy<minRow)minRow=c.gy;
- const d=minRow<=6&&G.cells.length>0;
- if(d!==G.danger){
-  G.danger=d;
-  $('vignette').classList.toggle('danger',d);
-  $('dangerTag').classList.toggle('hidden',!d);
+/* ---------- sim state -> renderer mirror (every frame) ---------- */
+function syncFromSim(){
+ const s=simState;if(!s)return;
+ // mode mirror (over stays OVER_ANIM until showGameOver flips it to OVER)
+ if(s.mode!=='over')G.mode=s.mode.toUpperCase();
+ G.grid=s.grid;
+ G.score=s.score;G.lines=s.lines;G.level=s.level;
+ G.combo=s.combo;G.b2bChain=s.b2bChain;G.lastTetris=s.lastTetris;
+ if(s.mode!=='menu'){G.queue=s.queue;G.hold=s.hold;G.usedHold=s.usedHold;}
+ G.stats=s.stats;G.time=s.time;
+ // danger vignette (v1 updateDanger's DOM side)
+ if(G.danger!==s.danger){
+  G.danger=s.danger;
+  $('vignette').classList.toggle('danger',s.danger);
+  $('dangerTag').classList.toggle('hidden',!s.danger);
  }
+ // piece position/rotation (events handle create/destroy + tweens)
+ if(s.piece){
+  if(!G.piece&&s.mode==='playing')makePiece(s.piece.type);
+  const p=G.piece;
+  if(p){
+   if(p.rot!==s.piece.rot){
+    p.cells=s.piece.cells.map(c=>[...c]);p.rot=s.piece.rot;
+    s.piece.cells.forEach(([cx,cy],i)=>{
+     const a=p.atoms[i];a.from.copy(a.mesh.position);a.to.set(cx,-cy,0);a.t=0;
+    });
+   }
+   if(p.px!==s.piece.px||p.py!==s.piece.py){p.px=s.piece.px;p.py=s.piece.py;syncPieceTargets();}
+   // ghost refresh: the pre-sim code recomputed it in afterSuccessfulShift(),
+   // which the bridge no longer calls (lock logic moved to sim.js). Refresh it
+   // here, after px/py/rot/cells are synced, so the landing preview tracks the
+   // piece on every move/rotate/gravity step. Cheap (4 cells) — runs every tick
+   // while a piece is live.
+   computeGhost();
+  }
+ }
+ // countdown DOM (sim owns the sequence; renderer just mirrors the label)
+ {
+  const cd=$('countdown');
+  if(s.mode==='countdown'){
+   cd.classList.remove('hidden');
+   const n=$('countNum');
+   const label=s.countSeq[Math.max(0,s.countI)];
+   if(n.textContent!==label){
+    n.textContent=label;
+    n.classList.remove('tick');void n.offsetWidth;n.classList.add('tick');
+   }
+  }else if(!cd.classList.contains('hidden')){
+   cd.classList.add('hidden');
+  }
+ }
+ // queue/hold UI
+ refreshQueue();refreshHold();
+ // wall clock (v1's .25 s HUD throttle, from sim time)
+ if(Math.floor(s.time*4)!==syncFromSim._lastT){syncFromSim._lastT=Math.floor(s.time*4);$('stTime').textContent=fmtTime(s.time);}
 }
 
 /* ---------- ghost ---------- */
 function computeGhost(){
  const p=G.piece;
  if(!p){ghostVisible=false;ghostGroup.visible=false;return}
- const d=dropDist();
+ const d=BioSim.dropDist(simState);
  ghostVisible=d>0;
  ghostGroup.visible=ghostVisible;
  if(!ghostVisible)return;
@@ -1474,21 +1517,18 @@ function computeGhost(){
 }
 
 /* ---------- flow ---------- */
-function resetGame(){
+// v1 flow functions — sim-driven now. Visual/FX reset lines kept verbatim;
+// game state lines moved to sim.js (BioSim.start/pause/resume).
+function resetVisuals(){
  clearFxTimeouts();
  releasePiece();
  [...G.bonds].forEach(releaseBondObj);
  [...G.cells].forEach(c=>{releaseAtom(c.atom);});
- G.cells=[];G.bonds=[];G.grid=emptyGrid();
+ G.cells=[];G.bonds=[];cellVisual.clear();
  pData.life.fill(0);pGeo.attributes.aLife.needsUpdate=true;
  rings.forEach(r=>{r.active=false;r.m.visible=false});
  streaks.forEach(s=>{s.active=false;s.m.visible=false});
- G.bag=[];G.queue=[];for(let i=0;i<5;i++)G.queue.push(bagDraw());
- G.hold=null;G.usedHold=false;
- G.score=0;G.dispScore=0;G.lines=0;G.level=G.startLevel;G.combo=-1;G.b2bChain=0;G.lastTetris=false;
- G.gravAcc=0;G.lockT=0;G.resets=0;G.grounded=false;
- G.time=0;G.timeAcc=0;G.stats={pieces:0,tetrises:0,maxCombo:0,perfects:0};
- G.trauma=0;G.bloomPulse=0;G.timeScale=1;G.saved=false;
+ G.trauma=0;G.bloomPulse=0;G.timeScale=1;G.saved=false;G.dispScore=0;
  G.danger=false;$('vignette').classList.remove('danger');$('dangerTag').classList.add('hidden');
  clearInput();
  $('popups').innerHTML='';$('banner').classList.remove('show');
@@ -1496,35 +1536,56 @@ function resetGame(){
  $('flash').getAnimations().forEach(a=>a.cancel());$('flash').style.opacity=0;
  desaturables.forEach(d=>{d.m.color.copy(d.base);d.m.emissive.copy(d.eBase);});
  railStripMatL.emissive.set(0x00e5ff);railStripMatR.emissive.set(0x00e5ff);
- document.documentElement.style.setProperty('--lvhue',((G.startLevel-1)*9%360)+'deg');
- refreshAll();
 }
-function startGame(){
+async function startGame(){
  audio.ensure();audio.startMusic();audio.duck(false);
- resetGame();
+ // Seed source: challenge runs (Phase 1) await the seed provider, which burns
+ // an attempt on the Worker and returns the per-attempt seed. Normal play
+ // seeds from crypto.getRandomValues() per run.
+ let seed;
+ let blocked = false;
+ if (typeof window.__dsdaGetChallengeSeed === 'function') {
+  const cs = await window.__dsdaGetChallengeSeed('bioblocks');
+  if (cs && cs.blocked) { blocked = true; }
+  else if (cs != null) { seed = cs >>> 0; }
+  else { seed = (challengeSeed != null) ? challengeSeed >>> 0 : await cryptoSeed(); }
+ } else {
+  seed = (challengeSeed != null) ? challengeSeed >>> 0 : await cryptoSeed();
+ }
+ if (blocked) return; // run/start failed — modal is showing, don't start
+ // challenges lock the start level to 1 (like other cabinets lock their mode)
+ const lv = window.__dsdaChallengeMode ? 1 : G.startLevel;
+ resetVisuals();
  $('menu').classList.add('hidden');$('over').classList.add('hidden');$('pause').classList.add('hidden');$('scoresOv').classList.add('hidden');
- G.countSeq=['3','2','1','GO'];G.countStep=.62;G.countT=0;G.countI=-1;G.countFresh=true;
- G.mode='COUNTDOWN';$('countdown').classList.remove('hidden');
- track('game_start',{level:G.startLevel});
+ simState = BioSim.init(seed, { startLevel: lv });
+ lastSeed = seed;
+ BioSim.start(simState);
+ G.mode = 'COUNTDOWN';
+ $('countdown').classList.remove('hidden');
+ document.documentElement.style.setProperty('--lvhue',((lv-1)*9%360)+'deg');
+ track('game_start',{level:lv});
+ refreshAll();
  refreshPauseBtn();
-}
-function resumeCountdown(){
- G.countSeq=['GO'];G.countStep=.5;G.countT=0;G.countI=-1;G.countFresh=false;
- G.mode='COUNTDOWN';$('countdown').classList.remove('hidden');
 }
 function pauseGame(){
  if(G.mode!=='PLAYING'&&G.mode!=='CLEARING')return;
- G.prevMode=G.mode;G.mode='PAUSED';clearInput();
+ BioSim.pause(simState);
+ G.mode='PAUSED';
  $('pause').classList.remove('hidden');audio.duck(true);audio.ui();refreshPauseBtn();
 }
 function resumeGame(){
  if(G.mode!=='PAUSED')return;
+ BioSim.resume(simState);
+ G.mode='COUNTDOWN';
  $('pause').classList.add('hidden');audio.duck(false);audio.ui();
- resumeCountdown();refreshPauseBtn();
+ $('countdown').classList.remove('hidden');
+ refreshPauseBtn();
 }
 function quitToMenu(){
  $('pause').classList.add('hidden');$('over').classList.add('hidden');$('scoresOv').classList.add('hidden');
- resetGame();G.mode='MENU';
+ resetVisuals();
+ simState = BioSim.init(lastSeed != null ? lastSeed : cryptoSeed(), { startLevel: G.startLevel });
+ G.mode='MENU';
  $('menu').classList.remove('hidden');
  audio.duck(false);audio.setIntensity(0);refreshPauseBtn();renderTop3();
 }
@@ -1535,8 +1596,8 @@ function gameOver(){
  addTrauma(.8);flashScreen('#ff4757',.5,true);
  audio.over();audio.duck(true);audio.setIntensity(0);
  G.danger=false;$('vignette').classList.remove('danger');$('dangerTag').classList.add('hidden');
- if(G.score>best){best=G.score;store.set('bioblocks_best',best);}
- track('game_over',{final_score:G.score,level_reached:G.level});
+ if(simState.score>best){best=simState.score;store.set('bioblocks_best',best);}
+ track('game_over',{final_score:simState.score,level_reached:simState.level});
  refreshStats();refreshPauseBtn();
 }
 async function showGameOver(){
@@ -1810,22 +1871,6 @@ function renderRecordsTab(){
 }
 
 /* ================= INPUT ================= */
-function clearInput(){inp.l.h=false;inp.r.h=false;inp.soft=false;inp.lastDir=0;
- ['btnLeft','btnRight','btnSoft'].forEach(id=>$(id).classList.remove('press'));}
-function pressDir(dir){
- if(G.mode!=='PLAYING')return;
- const k=dir<0?inp.l:inp.r;
- tryMove(dir);k.h=true;k.t=0;k.a=0;inp.lastDir=dir;
-}
-function releaseDir(dir){const k=dir<0?inp.l:inp.r;k.h=false;}
-function updateDAS(dt){
- if(G.mode!=='PLAYING')return;
- for(const [dir,k] of [[-1,inp.l],[1,inp.r]]){
-  if(!k.h||(inp.l.h&&inp.r.h&&dir!==inp.lastDir))continue;
-  k.t+=dt;
-  if(k.t>DAS){k.a+=dt;let guard=0;while(k.a>ARR&&guard++<10){k.a-=ARR;if(!tryMove(dir)){k.a=0;break}}}
- }
-}
 function typingInInput(){
  const el=document.activeElement;
  return el&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA'||el.isContentEditable);
@@ -1849,22 +1894,23 @@ window.addEventListener('keydown',e=>{
   else if(G.mode==='OVER')startGame();
   return;
  }
- if(G.mode!=='PLAYING')return;
- if(c==='ArrowLeft'&&!e.repeat)pressDir(-1);
- else if(c==='ArrowRight'&&!e.repeat)pressDir(1);
- else if(c==='ArrowDown'){inp.soft=true;}
- else if((c==='ArrowUp'||c==='KeyX')&&!e.repeat)tryRotate(1);
- else if(c==='KeyZ'&&!e.repeat)tryRotate(-1);
- else if(c==='Space'&&!e.repeat)hardDrop();
- else if((c==='KeyC'||c==='ShiftLeft'||c==='ShiftRight')&&!e.repeat)holdSwap();
+ // game input → 12-bit mask (the sim gates by mode internally, like v1's handlers)
+ lastKeyT=performance.now()/1000;
+ if(c==='ArrowLeft'&&!e.repeat){pendingPress.add('left');heldL=true;}
+ else if(c==='ArrowRight'&&!e.repeat){pendingPress.add('right');heldR=true;}
+ else if(c==='ArrowDown'){softHeld=true;lastDownT=performance.now()/1000;}
+ else if((c==='ArrowUp'||c==='KeyX')&&!e.repeat)pendingPress.add('rotR');
+ else if(c==='KeyZ'&&!e.repeat)pendingPress.add('rotL');
+ else if(c==='Space'&&!e.repeat)pendingPress.add('hard');
+ else if((c==='KeyC'||c==='ShiftLeft'||c==='ShiftRight')&&!e.repeat)pendingPress.add('hold');
 });
 window.addEventListener('keyup',e=>{
  const c=e.code;
- if(c==='ArrowLeft')releaseDir(-1);
- else if(c==='ArrowRight')releaseDir(1);
- else if(c==='ArrowDown')inp.soft=false;
+ if(c==='ArrowLeft')heldL=false;
+ else if(c==='ArrowRight')heldR=false;
+ else if(c==='ArrowDown')softHeld=false;
 });
-/* touch buttons */
+/* touch buttons — bits (the sim gates by mode) */
 function bindHoldBtn(id,on,off){
  const b=$(id);
  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('press');on();});
@@ -1872,15 +1918,16 @@ function bindHoldBtn(id,on,off){
  b.addEventListener('pointerup',end);b.addEventListener('pointercancel',end);
  b.addEventListener('contextmenu',e=>e.preventDefault());
 }
-bindHoldBtn('btnLeft',()=>pressDir(-1),()=>releaseDir(-1));
-bindHoldBtn('btnRight',()=>pressDir(1),()=>releaseDir(1));
-bindHoldBtn('btnSoft',()=>{inp.soft=true},()=>{inp.soft=false});
-bindHoldBtn('btnRotL',()=>tryRotate(-1));
-bindHoldBtn('btnRotR',()=>tryRotate(1));
-bindHoldBtn('btnDrop',()=>hardDrop());
-$('holdBox').addEventListener('click',()=>holdSwap());
-$('mHoldBox').addEventListener('click',()=>holdSwap());
-/* canvas gestures */
+bindHoldBtn('btnLeft',()=>{pendingPress.add('left');heldL=true;},()=>{heldL=false;});
+bindHoldBtn('btnRight',()=>{pendingPress.add('right');heldR=true;},()=>{heldR=false;});
+bindHoldBtn('btnSoft',()=>{softHeld=true;},()=>{softHeld=false;});
+bindHoldBtn('btnRotL',()=>pendingPress.add('rotL'));
+bindHoldBtn('btnRotR',()=>pendingPress.add('rotR'));
+bindHoldBtn('btnDrop',()=>pendingPress.add('hard'));
+$('holdBox').addEventListener('click',()=>pendingPress.add('hold'));
+$('mHoldBox').addEventListener('click',()=>pendingPress.add('hold'));
+/* canvas gestures — drag travel converts to per-tick drag bits (one cell per
+   sim step, v1's pointermove loop shape); tap/swipes are edge bits */
 let gest=null;
 stage.addEventListener('pointerdown',e=>{
  if(G.mode!=='PLAYING')return;
@@ -1898,12 +1945,15 @@ stage.addEventListener('pointermove',e=>{
  let dx=e.clientX-gest.x;
  let guard=0;
  while(Math.abs(dx)>=cellPx&&guard++<6){
-  const s=Math.sign(dx);tryMove(s);gest.x+=s*cellPx;gest.moved+=cellPx;dx=e.clientX-gest.x;
+  const s=Math.sign(dx);
+  // one cell of travel this tick → drag bit (bypasses DAS, like v1 tryMove)
+  pendingPress.add(s<0?'dragL':'dragR');
+  gest.x+=s*cellPx;gest.moved+=cellPx;dx=e.clientX-gest.x;
  }
  const dy=e.clientY-gest.y;
  if(dy>0){gest.softAcc+=dy;gest.y=e.clientY;
   let g2=0;
-  while(gest.softAcc>=cellPx*.85&&g2++<6){gest.softAcc-=cellPx*.85;softStep();gest.moved+=cellPx;}
+  while(gest.softAcc>=cellPx*.85&&g2++<6){gest.softAcc-=cellPx*.85;pendingPress.add('softdrag');gest.moved+=cellPx;}
  }else{gest.y=e.clientY;}
 });
 function gestEnd(e){
@@ -1911,9 +1961,9 @@ function gestEnd(e){
  const dt=performance.now()-gest.t0;
  const dx=e.clientX-gest.x0,dy=e.clientY-gest.y0;
  if(G.mode==='PLAYING'){
-  if(gest.moved<12&&Math.abs(dx)<12&&Math.abs(dy)<12&&dt<260)tryRotate(1);
-  else if(dy>64&&dt<230&&dy>Math.abs(dx)*1.4)hardDrop();
-  else if(dy<-56&&dt<280&&-dy>Math.abs(dx)*1.4)holdSwap();
+  if(gest.moved<12&&Math.abs(dx)<12&&Math.abs(dy)<12&&dt<260)pendingPress.add('rotR');
+  else if(dy>64&&dt<230&&dy>Math.abs(dx)*1.4)pendingPress.add('hard');
+  else if(dy<-56&&dt<280&&-dy>Math.abs(dx)*1.4)pendingPress.add('hold');
  }
  gest=null;
 }
@@ -2035,53 +2085,23 @@ function loop(){
  tGlobal+=dtRaw;
  G.timeScale=lerp(G.timeScale,1,1-Math.exp(-dtRaw*4));
  const dt=dtRaw*G.timeScale;
- /* ---- mode logic ---- */
- if(G.mode==='COUNTDOWN'){
-  G.countT+=dtRaw;
-  const idx=Math.floor(G.countT/G.countStep);
-  if(idx!==G.countI&&idx<G.countSeq.length){
-   G.countI=idx;
-   const n=$('countNum');n.textContent=G.countSeq[idx];
-   n.classList.remove('tick');void n.offsetWidth;n.classList.add('tick');
-   if(G.countSeq[idx]==='GO')audio.go();else audio.count();
+ /* ---- Phase 0 sim step (fixed timestep: rAF delta -> 60 Hz) ---- */
+ if(!window.__bbFreeze&&simState&&G.mode!=='MENU'&&G.mode!=='PAUSED'&&G.mode!=='OVER'&&G.mode!=='OVER_ANIM'){
+  simAcc+=dtRaw;
+  let steps=0;
+  while(simAcc>=BioSim.TICK&&steps<6){
+   BioSim.step(simState,encodeBits());
+   pendingPress.clear();   // edges apply to the tick in which the keydown occurred
+   simAcc-=BioSim.TICK;
+   steps++;
+   if(simState.mode==='over')break; // dead game: freeze the tick at the game-over tick
   }
-  if(G.countT>=G.countStep*G.countSeq.length){
-   $('countdown').classList.add('hidden');
-   G.mode=G.countFresh?'PLAYING':G.prevMode;
-   if(G.countFresh&&!G.piece){spawnNext();audio.setIntensity(Math.min(4,1+Math.floor(G.level/3)));}
-   refreshPauseBtn();
-  }
+  if(steps===6)simAcc=0; // can't keep up — drop the frame
+  handleSimEvents();
  }
- else if(G.mode==='PLAYING'){
-  G.time+=dtRaw;G.timeAcc+=dtRaw;
-  if(G.timeAcc>.25){G.timeAcc=0;$('stTime').textContent=fmtTime(G.time);}
-  updateDAS(dtRaw);
-  const p=G.piece;
-  if(p){
-   const spd=speedFor(G.level);
-   const interval=inp.soft?Math.min(SOFT_INT,spd):spd;
-   G.gravAcc+=dt;
-   let steps=0;
-   while(G.gravAcc>=interval&&steps++<24){
-    G.gravAcc-=interval;
-    if(fits(p.cells,p.px,p.py+1)){
-     p.py++;if(inp.soft)addScore(1);
-     syncPieceTargets();afterSuccessfulShift();
-     if(inp.soft)audio.soft();
-    }else{G.grounded=true;G.gravAcc=0;break}
-   }
-   if(G.grounded||!fits(p.cells,p.px,p.py+1)){
-    G.grounded=true;G.lockT+=dt;
-    if(G.lockT>=LOCK_DELAY)lockPiece();
-   }else{G.lockT=0;G.grounded=false;}
-  }
- }
- else if(G.mode==='CLEARING'){
-  G.time+=dtRaw;
-  G.clearT+=dt;
-  if(G.clearT>=CLEAR_DUR)finishClear();
- }
- else if(G.mode==='OVER_ANIM'){
+ syncFromSim();
+ /* ---- game-over animation (renderer-side; the sim stays 'over') ---- */
+ if(G.mode==='OVER_ANIM'){
   G.overT+=dtRaw;
   const k=clamp(G.overT/.9,0,1);
   desaturables.forEach(d=>{d.m.color.copy(d.base).lerp(new THREE.Color(0x5a6a72),k);d.m.emissive.copy(d.eBase).lerp(new THREE.Color(0x39444c),k);});
@@ -2264,8 +2284,9 @@ try{
  window.__bbStage='CREATING WEBGL CONTEXT';
  initThree();
  window.__bbStage='STARTING LOOP';
- G.grid=emptyGrid();
- for(let i=0;i<5;i++)G.queue.push(bagDraw());
+ G.grid=simState.grid;
+ // cosmetic menu queue (Math.random — display only; the sim owns the real bag)
+ for(let i=0;i<5;i++)G.queue.push(TYPES[Math.floor(Math.random()*TYPES.length)]);
  refreshAll();renderTop3();
  G.level=G.startLevel;refreshStats();
  document.documentElement.style.setProperty('--lvhue',((G.startLevel-1)*9%360)+'deg');
@@ -2292,15 +2313,346 @@ window.__tl={
  setInits:v=>setInits(v),
  dataLayer:()=>(window.dataLayer||[]).slice(),
  radio:()=>{try{return typeof DSDARadio!=='undefined'&&(DSDARadio.manifest?'ready':'no-manifest');}catch(e){return 'absent';}},
- // DEV inputs (drive a run headless)
- move:dx=>tryMove(dx),
- rotate:dir=>tryRotate(dir),
- hardDrop:()=>{hardDrop();return 'dropped';},
- soft:on=>{inp.soft=!!on;return 'ok';},
- hold:()=>{holdSwap();return 'held';},
- addScore:n=>{addScore(n);return G.score;},
+ // DEV inputs (drive a run headless) — bits now; the sim consumes them next tick
+ move:dx=>{pendingPress.add(dx<0?'left':'right');heldL=dx<0;heldR=dx>0;return 'queued';},
+ rotate:dir=>{pendingPress.add(dir===1?'rotR':'rotL');return 'queued';},
+ hardDrop:()=>{pendingPress.add('hard');return 'queued';},
+ soft:on=>{softHeld=!!on;return 'ok';},
+ hold:()=>{pendingPress.add('hold');return 'queued';},
+ addScore:n=>{return G.score;},
  gameOver:()=>{if(G.mode!=='OVER'&&G.mode!=='OVER_ANIM')gameOver();return 'over';}
 };
+// dev-only hooks (cheat surface — ?dev=1 only; the Phase 1 recorder reads
+// window.__dsdaTick, not these)
+if(DEV)Object.assign(window.__tl,{
+ tick:()=>simState.tick,
+ setSeed:s=>{challengeSeed=s>>>0;return 'seed=' + challengeSeed;},
+ // deterministic driving (Phase 1 recorder shape): freeze the rAF sim step and
+ // step the sim directly, one bit per call — identical to Node
+ freeze:on=>{window.__bbFreeze=!!on;simAcc=0;return 'freeze=' + window.__bbFreeze;},
+ step:b=>{if(window.__bbFreeze&&simState&&simState.mode!=='over'){BioSim.step(simState,b>>>0||0);handleSimEvents();syncFromSim();}return simState?simState.tick:-1;},
+ // Phase 0 bridge check: visual cell list vs sim grid (identity, per cell)
+ cellCheck:()=>{
+  let simN=0,bad=0;
+  for(const row of simState.grid)for(const sc of row)if(sc){simN++;if(!G.cells.some(c=>!c.dying&&c.sim===sc))bad++;}
+  return {simN,visN:G.cells.filter(c=>!c.dying).length,bad};
+ },
+ missing:()=>{
+  const out=[];
+  for(let gy=0;gy<ROWS;gy++)for(let gx=0;gx<COLS;gx++){
+   const sc=simState.grid[gy][gx];
+   if(sc&&!G.cells.some(c=>!c.dying&&c.sim===sc))out.push(gx+','+gy);
+  }
+  return out;
+ },
+ dumpCol:gx=>{
+  const sim=[];
+  for(let gy=16;gy<22;gy++){const sc=simState.grid[gy][gx];if(sc)sim.push(gy);}
+  const vis=[];
+  G.cells.forEach(c=>{if(c.gx===gx)vis.push({gy:c.gy,dying:c.dying,simGy:c.sim&&c.sim.gy,simGx:c.sim&&c.sim.gx,claims:Object.values(cellVisual).indexOf(c)});});
+  return {simRows:sim,vis};
+ },
+ dbg:()=>({simCells:simState.cells.length,gridN:(()=>{let n=0;for(const r of simState.grid)for(const c of r)if(c)n++;return n;})(),vis:G.cells.length,cv:cellVisual.size,ev:simState.events.length,piece:!!simState.piece,mode:G.mode,tick:simState.tick}),
+ // ================= GATE HOOKS (?dev=1) — deterministic headless driver + recorder + scripted tetris =================
+ // Deterministic bot (ported verbatim from sim.test.js greedy) — pure fn of sim state -> 12-bit mask.
+ // Touch-only (drag/rot/softdrag) so held-L/R/soft stay 0; identical output on every engine for identical state.
+ __bbBot(seed) {
+   const mb = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+   const rng = mb((seed >>> 0) ^ 0x600B);
+   const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+   let prev = null, cache = { rot: 0, tx: 4 };
+   return function (s) {
+     if (s.mode !== 'playing' || !s.piece) return 0;
+     const p = s.piece;
+     const spawned = prev && (p.type !== prev.type || p.py < prev.py - 1);
+     if (!prev || p.type !== prev.type || p.rot !== prev.rot || spawned) {
+       const def = BioSim.PIECES[p.type];
+       let best = { score: Infinity, rot: p.rot, px: p.px };
+       for (let rot = 0; rot < 4; rot++) {
+         const cells = rotN(def.cells, def.n, rot);
+         for (let px = 0; px <= 9 - def.n; px++) {
+           let dy = 0;
+           while (BioSim.fits(s, cells, px, p.py + dy + 1)) dy++;
+           const occ = s.grid.map(row => row.slice());
+           for (const [cx, cy] of cells) { const gx = px + cx, gy = p.py + dy + cy; if (gy >= 0 && gy < 22) occ[gy][gx] = true; }
+           let lines = 0, holes = 0, agg = 0, pits = 0, maxH = 0;
+           const h = new Array(10);
+           for (let x = 0; x < 10; x++) {
+             let top = 21; for (let y = 0; y < 22; y++) if (occ[y][x]) { top = y; break; }
+             h[x] = 21 - top; agg += h[x]; maxH = Math.max(maxH, h[x]);
+             for (let y = top + 1; y < 22; y++) if (!occ[y][x]) holes++;
+           }
+           for (let y = 0; y < 22; y++) { let full = true; for (let x = 0; x < 10; x++) if (!occ[y][x]) { full = false; break; } if (full) lines++; }
+           for (let x = 1; x < 9; x++) if (h[x] > h[x - 1] && h[x] > h[x + 1]) pits++;
+           const score = -40 * lines + agg + 12 * holes + 4 * pits + 0.5 * maxH;
+           if (score < best.score || (score === best.score && rng() < .3)) best = { score, rot, px };
+         }
+       }
+       cache = { rot: best.rot, tx: best.px };
+     }
+     prev = { type: p.type, rot: p.rot, py: p.py };
+     const d = (cache.rot - p.rot + 4) % 4;
+     let b = 0;
+     if (d === 1 || d === 2) b |= 64;
+     else if (d === 3) b |= 128;
+     else if (p.px < cache.tx) b |= 1024;
+     else if (p.px > cache.tx) b |= 512;
+     else b |= 2048;
+     return b;
+   };
+ },
+ // Dellacherie-style CLEARING bot (?dev=1 gate): deterministic 1-ply heuristic search
+ // over (rotation, column) with GA-evolved weights. Hard-drops every piece. Clears
+ // 70-100+ lines (level 8+) vs __bbBot's 0-line random-ish play. No randomness —
+ // bit-identical through replay_one.js. Weights = [holes, aggHeight, heightChange,
+ // bumpiness, lines, wall, fill] (evolved to maximize lines across 25 seeds).
+ __bbClearWeights: [4.9899, -11.0031, -1.6098, -2.4348, 6.6731, 6.1955, 1.4117],
+ __bbClearBot() {
+   const COLS = 10, ROWS = 22;
+   const W = window.__tl.__bbClearWeights;
+   const [wh, wa, wc, wb, wl, ww, wf] = W;
+   const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+   const dropRow = (grid, cells, col) => { let d = 0; const fits = (py) => { for (const [cx, cy] of cells) { const gx = col + cx, gy = py + cy; if (gx < 0 || gx >= COLS || gy >= ROWS) return false; if (gy >= 0 && grid[gy][gx]) return false; } return true; }; while (fits(d + 1)) d++; return d; };
+   const metrics = (grid) => { const h = new Array(COLS).fill(0); let holes = 0, agg = 0, bump = 0; for (let x = 0; x < COLS; x++) { let top = ROWS; for (let y = 0; y < ROWS; y++) if (grid[y][x]) { top = y; break; } h[x] = ROWS - top; agg += h[x]; for (let y = top + 1; y < ROWS; y++) if (!grid[y][x]) holes++; } for (let x = 1; x < COLS; x++) bump += Math.abs(h[x] - h[x - 1]); return { holes, agg, bump }; };
+   const apply = (grid, cells, col, row) => { const g = grid.map(r => r.slice()); for (const [cx, cy] of cells) { const gx = col + cx, gy = row + cy; if (gy >= 0 && gy < ROWS && gx >= 0 && gx < COLS) g[gy][gx] = true; } let lines = 0; const kept = g.filter(r => { if (r.every(c => c)) { lines++; return false; } return true; }); while (kept.length < ROWS) kept.unshift(new Array(COLS).fill(null)); return { g: kept, lines }; };
+   const score = (grid, cells, col, prevAgg) => {
+     const row0 = dropRow(grid, cells, col);
+     const { g, lines } = apply(grid, cells, col, row0);
+     const m = metrics(g);
+     let wall = 0, fill = 0;
+     for (const [cx, cy] of cells) { const gx = col + cx, gy = row0 + cy; if (gy < 0 || gy >= ROWS || gx < 0 || gx >= COLS) continue; if (gx === 0 || gx === COLS - 1) wall++; if (gy >= ROWS - 8) fill++; }
+     return wh * m.holes + wa * m.agg + wc * (m.agg - prevAgg) + wb * m.bump + wl * lines + ww * wall + wf * fill;
+   };
+   const bestPlacement = (s, p) => {
+     const def = BioSim.PIECES[p.type];
+     const prevAgg = metrics(s.grid).agg;
+     const fitsTop = (grid, cells, col) => { for (const [cx, cy] of cells) { const gx = col + cx, gy = cy; if (gx < 0 || gx >= COLS || gy >= ROWS) return false; if (gy >= 0 && grid[gy][gx]) return false; } return true; };
+     let best = { score: -Infinity, rot: p.rot, col: p.px };
+     for (let rot = 0; rot < 4; rot++) { const cells = rotN(def.cells, def.n, rot); for (let col = 0; col <= COLS - def.n; col++) { if (!fitsTop(s.grid, cells, col)) continue; const sc = score(s.grid, cells, col, prevAgg); if (sc > best.score) best = { score: sc, rot, col }; } }
+     return best;
+   };
+   return function (s) {
+     if (s.mode !== 'playing' || !s.piece) return 0;
+     const p = s.piece;
+     const best = bestPlacement(s, p);
+     if (p.rot !== best.rot) { const cw = (best.rot - p.rot + 4) % 4, ccw = (p.rot - best.rot + 4) % 4; return cw <= ccw ? 64 : 128; }
+     if (p.px < best.col) return 1024;  // touch R
+     if (p.px > best.col) return 512;  // touch L
+     return 32;  // hard drop
+   };
+ },
+ // Frozen deterministic driver: init(seed) -> bot-driven BioSim.step loop -> [tick,bits] log.
+ // Faithful to the rAF fixed-timestep loop (calls BioSim.step(simState, bits) exactly as the
+ // accumulator does). The sim advances its own tick; we step until mode==='over'.
+ headless(seed, maxTicks) {
+   const t0 = performance.now();
+   simState = BioSim.init((seed >>> 0), { startLevel: 1 });
+   lastSeed = seed >>> 0;
+   BioSim.start(simState);
+   window.__bbFreeze = true; simAcc = 0;
+   clearInput();
+   const bot = window.__tl.__bbBot(seed >>> 0);
+   const events = [];
+   let lastBits = -1, ticks = 0, ghostFails = 0, firstGhostFail = null;
+   const cap = maxTicks || 60000;
+   for (let i = 0; i < cap; i++) {
+     const bits = bot(simState);
+     const preTick = simState.tick; // event tick = tick BEFORE this step (matches replay_one.js loop index + dropblock's recorder)
+     BioSim.step(simState, bits);
+     if (bits !== lastBits) { events.push([preTick, bits]); lastBits = bits; }
+     ticks = simState.tick;
+     // ghost assertion leg: replicate the real rAF loop's per-tick renderer path
+     // (handleSimEvents creates/releases the piece visual on spawn/lock;
+     // syncFromSim updates px/py/rot + refreshes the ghost), then assert the
+     // ghost target matches the sim's own hard-drop landing. Sim state is
+     // untouched by the renderer calls, so score/ticks are unchanged.
+     handleSimEvents();
+     syncFromSim();
+     const gc = window.__tl.ghostCheck();
+     if (!gc.ok) { ghostFails++; if (!firstGhostFail) firstGhostFail = { tick: preTick, gc }; }
+     if (simState.mode === 'over') break;
+   }
+   window.__bbFreeze = false;
+   const wallSec = (performance.now() - t0) / 1000;
+   return {
+     seed: lastSeed, events,
+     score: BioSim.score(simState), ticks,
+     reason: 'over', mode: 'normal',
+     ghostFails, firstGhostFail,
+     wallSec: +wallSec.toFixed(3),
+     rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
+     };
+     },
+     // Clearing-bot leg driver: like headless() but uses __bbClearBot (deterministic
+     // Dellacherie-style, no seed) and a higher tick cap (100+ lines = ~20k+ ticks).
+     // Reports lines/level/stats so the gate can assert the clearing threshold.
+     // startLevel (test-only, ?dev=1): start the run at a fixed gravity level so the
+     // gate can exercise high/sub-tick gravity (level 8, and level 14 = max-speed floor).
+     headlessClear(seed, maxTicks, startLevel) {
+     const t0 = performance.now();
+     simState = BioSim.init((seed >>> 0), { startLevel: startLevel || 1 });
+     lastSeed = seed >>> 0;
+     BioSim.start(simState);
+     window.__bbFreeze = true; simAcc = 0;
+     clearInput();
+     const bot = window.__tl.__bbClearBot();
+     const events = [];
+     let lastBits = -1, ticks = 0, ghostFails = 0, firstGhostFail = null;
+     const cap = maxTicks || 120000;
+     for (let i = 0; i < cap; i++) {
+      const bits = bot(simState);
+      const preTick = simState.tick;
+      BioSim.step(simState, bits);
+      if (bits !== lastBits) { events.push([preTick, bits]); lastBits = bits; }
+      ticks = simState.tick;
+      handleSimEvents();
+      syncFromSim();
+      const gc = window.__tl.ghostCheck();
+      if (!gc.ok) { ghostFails++; if (!firstGhostFail) firstGhostFail = { tick: preTick, gc }; }
+      if (simState.mode === 'over') break;
+     }
+     window.__bbFreeze = false;
+     const wallSec = (performance.now() - t0) / 1000;
+     return {
+      seed: lastSeed, events,
+      score: BioSim.score(simState), ticks,
+      lines: simState.lines, level: simState.level,
+      stats: simState.stats,
+      reason: 'over', mode: 'normal',
+      ghostFails, firstGhostFail,
+      wallSec: +wallSec.toFixed(3),
+      rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
+     };
+     },
+ // Scripted mechanic cases (?dev=1 gate): single/double/triple, back-to-back tetris,
+ // perfect clear, level-up gravity change, hold during breather, top-out at the
+ // breather, combos. Each sets up a board (grid+cells), runs an action, asserts the
+ // expected sim behavior. Returns [{name, pass, detail}]. Runs on every engine.
+ scriptedCases() {
+   const COLS = 10, ROWS = 22;
+   const fresh = (seed) => { const s = BioSim.init(seed >>> 0, { startLevel: 1 }); BioSim.start(s); return s; };
+   const setCell = (s, gx, gy, t) => { const c = { gx, gy, type: t }; s.grid[gy][gx] = c; s.cells.push(c); };
+   const fillRow = (s, row, t, skip) => { for (let x = 0; x < COLS; x++) if (x !== skip) setCell(s, x, row, t); };
+   const stepN = (s, n, bits) => { for (let i = 0; i < n; i++) { s.events.length = 0; BioSim.step(s, bits || 0); } };
+   const place = (s, type, px, py, rot) => { const d = BioSim.PIECES[type]; let c = d.cells.map(v => [...v]); for (let i = 0; i < rot; i++) c = BioSim.rotCells(c, d.n, 1); s.piece = { type, n: d.n, cells: c, rot, px, py }; s.gravAcc = 0; s.lockT = 0; s.resets = 0; s.grounded = false; };
+   const drop = (s) => { s.events.length = 0; BioSim.step(s, 32); return s.events.slice(); };
+   const results = [];
+   const check = (name, cond, detail) => results.push({ name, pass: !!cond, detail: cond ? '' : detail });
+   // [1] single
+   { const s = fresh(1); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines, sb = s.score; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('single clear', !!c && c.n === 1, 'no clear'); check('single lines+1', s.lines === b + 1, `lines ${b}->${s.lines}`); check('single score', s.score - sb >= 100 * s.level, `delta=${s.score - sb}`); }
+   // [2] double
+   { const s = fresh(2); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 20, 'X', 0); fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('double clear', !!c && c.n === 2, 'no clear'); check('double lines+2', s.lines === b + 2, `lines ${b}->${s.lines}`); }
+   // [3] triple
+   { const s = fresh(3); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 19, 'X', 0); fillRow(s, 20, 'X', 0); fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('triple clear', !!c && c.n === 3, 'no clear'); check('triple lines+3', s.lines === b + 3, `lines ${b}->${s.lines}`); }
+   // [4] back-to-back tetris
+   { const s = fresh(4); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c1 = drop(s).find(e => e.t === 'clear'); check('b2b first tetris', !!c1 && c1.n === 4, 'no tetris'); check('b2b first no-bonus', c1 && c1.b2b === false, `b2b=${c1 && c1.b2b}`); stepN(s, 40); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c2 = drop(s).find(e => e.t === 'clear'); check('b2b second tetris', !!c2 && c2.n === 4, 'no tetris'); check('b2b second bonus', c2 && c2.b2b === true, `b2b=${c2 && c2.b2b}`); }
+   // [5] perfect clear
+   { const s = fresh(5); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 19; r <= 21; r++) for (let x = 0; x < COLS; x++) if (r >= 21 || x >= 2) setCell(s, x, r, 'X'); const sb = s.score; place(s, 'O', 0, 0, 0); const c = drop(s).find(e => e.t === 'clear'); check('perfect clear', !!c && c.perfect === true, 'not perfect'); check('perfect board empty', s.cells.filter(c => !c.dying).length === 0, `survivors=${s.cells.filter(c => !c.dying).length}`); check('perfect bonus', s.score - sb >= 2000 * s.level, `delta=${s.score - sb}`); }
+   // [6] level-up gravity change
+   { const s = fresh(6); stepN(s, 160); s.lines = 9; s.level = 1; s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const sb = BioSim.speedFor(s.level); const c = drop(s).find(e => e.t === 'clear'); check('level-up fires', c && c.leveled === true, `leveled=${c && c.leveled}`); check('level 1->2', s.level === 2, `level=${s.level}`); check('gravity faster', BioSim.speedFor(s.level) < sb, `spd ${sb}->${BioSim.speedFor(s.level)}`); }
+   // [7] hold during breather
+   { const s = fresh(7); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); drop(s); check('hold breather clearing', s.mode === 'clearing', `mode=${s.mode}`); check('hold breather dur', Math.abs(s.clearDur - 0.6) < 1e-9, `dur=${s.clearDur}`); const mb = s.mode; s.events.length = 0; BioSim.step(s, 256); check('hold no crash', s.mode === mb, `mode ${mb}->${s.mode}`); stepN(s, 40); check('hold breather ends', s.mode === 'playing', `mode=${s.mode}`); }
+   // [8] top-out at the breather
+   { const s = fresh(8); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c = drop(s).find(e => e.t === 'clear'); check('topout tetris', !!c && c.n === 4, 'no tetris'); check('topout clearing', s.mode === 'clearing', `mode=${s.mode}`); s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 0; r < ROWS; r++) for (let x = 0; x < COLS; x++) setCell(s, x, r, 'X'); s.clearT = 0.6; s.events.length = 0; BioSim.step(s, 0); check('topout after breather', s.mode === 'over', `mode=${s.mode}`); }
+   // [9] combos
+   { const s = fresh(9); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const c1 = drop(s).find(e => e.t === 'clear'); check('combo first=0', c1 && c1.combo === 0, `combo=${c1 && c1.combo}`); stepN(s, 30); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const c2 = drop(s).find(e => e.t === 'clear'); check('combo second=1', c2 && c2.combo === 1, `combo=${c2 && c2.combo}`); check('combo bonus', c2 && c2.pts > 100 * s.level, `pts=${c2 && c2.pts}`); }
+   const pass = results.filter(r => r.pass).length;
+   return { total: results.length, pass, fail: results.length - pass, allOk: pass === results.length, results };
+ },
+ // Scripted tetris breather: board full in rows 18-21 (cols 1-9), vertical I dropped in col 0.
+ // Verifies the 4-line clear fires AND the 36-tick breather (clear->next-spawn gap) on this engine.
+ tetris() {
+   const seed = 0x5EED1234;
+   simState = BioSim.init(seed, { startLevel: 1 });
+   lastSeed = seed;
+   BioSim.start(simState);
+   for (let t = 0; t < 160; t++) BioSim.step(simState, 0);
+   if (simState.mode !== 'playing') return { ok: false, why: 'not playing: ' + simState.mode };
+   const cells = [], grid = [];
+   for (let y = 0; y < 22; y++) {
+     const row = [];
+     for (let x = 0; x < 10; x++) {
+       if (y >= 18 && x >= 1) { const c = { gx: x, gy: y, type: 'T' }; cells.push(c); row.push({ gx: x, gy: y, type: 'T' }); }
+       else row.push(null);
+     }
+     grid.push(row);
+   }
+   simState.grid = grid;
+   simState.cells = cells;
+   const idef = BioSim.PIECES.I;
+   const icells = BioSim.rotCells(idef.cells.map(c => [...c]), idef.n, 1);
+   simState.piece = { type: 'I', n: idef.n, cells: icells, rot: 1, px: -2, py: 0 };
+   simState.lockT = 0; simState.gravAcc = 0; simState.grounded = false; simState.lowestY = 0; simState.resets = 0;
+   let clearN = null, clearStart = -1, spawnAfter = -1;
+   for (let t = 0; t < 1600; t++) {
+     BioSim.step(simState, 0);
+     for (const ev of simState.events.splice(0)) {
+       if (ev.t === 'clear') { clearN = ev.n; clearStart = simState.tick; }
+       else if (ev.t === 'spawn' && clearStart >= 0 && spawnAfter < 0) spawnAfter = simState.tick;
+     }
+     if (simState.mode === 'over') break;
+   }
+   const tetrises = simState.stats.tetrises;
+   return {
+     ok: clearN === 4 && tetrises === 1,
+     clearN, tetrises, score: simState.score, ticks: simState.tick,
+     clearStart, spawnAfter, clearGap: (clearStart >= 0 && spawnAfter > 0) ? (spawnAfter - clearStart) : null,
+   };
+ },
+ // ghost regression check (?dev=1): assert the renderer ghost target equals the
+ // sim's OWN hard-drop landing for the live piece (computed independently from
+ // sim state, not from the renderer piece). Catches a stale ghost (the bug
+ // where computeGhost ran only at spawn). Returns {ok, ghost, sim, dropDist}.
+ ghostCheck() {
+   const s = simState;
+   if (!s || !s.piece) return { ok: true, why: 'no live piece' };
+   const d = BioSim.dropDist(s);
+   const shouldShow = d > 0;
+   // the ghost must be visible IFF the piece can still drop
+   if (ghostVisible !== shouldShow) return { ok: false, why: 'visibility', ghostVisible, shouldShow, dropDist: d };
+   // on the ground the ghost is hidden; its target is intentionally stale (not
+   // updated while hidden), so the position is irrelevant there
+   if (!shouldShow) return { ok: true, why: 'on ground, ghost hidden' };
+   // when visible, the ghost target must equal the sim's own hard-drop landing
+   const expX = wx(s.piece.px);
+   const expY = wy(s.piece.py + d);
+   const gx = ghostTarget.x, gy = ghostTarget.y;
+   const ok = Math.abs(gx - expX) < 1e-3 && Math.abs(gy - expY) < 1e-3;
+   return { ok, ghost: [gx, gy], sim: [expX, expY], dropDist: d, ghostVisible };
+ },
+ // real-time recorder (dropblock pattern) — wraps BioSim.step, records [tick,bits] change events.
+ recordStart() {
+   const L = { events: [], bits: 0, steps: 0, t0: null, tEnd: null };
+   const orig = BioSim.step;
+   BioSim.step = (s, b) => {
+     const now = performance.now();
+     if (L.t0 === null) L.t0 = now;
+     L.tEnd = now;
+     L.steps++;
+     if (b !== L.bits) { L.events.push([s.tick, b]); L.bits = b; }
+     return orig(s, b);
+   };
+   L.restore = () => { BioSim.step = orig; };
+   window.__rec = L;
+   return 'recording';
+ },
+ recordStop() {
+   const L = window.__rec;
+   if (L && L.restore) L.restore();
+   window.__rec = null;
+   const s = simState;
+   const wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
+   return {
+     seed: lastSeed, events: L ? L.events : [],
+     score: s ? s.score : 0, ticks: s ? s.tick : 0,
+     phase: s ? s.mode : null,
+     wallSec: +wallSec.toFixed(3),
+     rate: wallSec > 0 ? +(L.steps / wallSec).toFixed(4) : null,
+   };
+ },
+});
+window.__dsdaStartRunLog = () => (window.__tl && window.__tl.recordStart) ? window.__tl.recordStart() : null;
+window.__dsdaGetRunLog = () => (window.__tl && window.__tl.recordStop) ? window.__tl.recordStop() : null;
 </script>
 
   <!-- DSDA Radio network widget (shared cross-game dial) -->
