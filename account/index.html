@@ -1230,6 +1230,41 @@
   html[data-theme="light"] .fr-chip { color: #7a5c14; border-color: rgba(154,123,26,.45); background: rgba(201,162,39,.1); }
   html[data-theme="light"] .fr-chip.on { color: #0b7a52; border-color: rgba(16,160,112,.5); background: rgba(16,160,112,.1); box-shadow: none; }
   .ms-empty-thread { margin: auto; padding: 40px 0; text-align: center; color: var(--muted, #8b97a3); font-size: 15px; }
+
+  /* ===== RECENT notifications card (HOME, owner only) ===== */
+  .console #pane-home { position: relative; }
+  .nt-card { position: absolute; top: clamp(8px, 6vh, 96px); right: 0; width: clamp(280px, 25vw, 420px); z-index: 2;
+    max-height: calc(100% - clamp(8px, 6vh, 96px) - clamp(230px, 34vh, 380px)); display: flex; flex-direction: column;
+    background: rgba(8,13,22,.88); border: 1px solid rgba(201,162,39,.28); border-radius: 14px; overflow: hidden;
+    box-shadow: 0 14px 40px rgba(0,0,0,.45); }
+  .nt-card[hidden] { display: none; }
+  .nt-hd { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px 8px;
+    font: 700 clamp(11px, .85vw, 13px)/1 var(--mono, ui-monospace, monospace); letter-spacing: 2.5px; color: #e8c65a; }
+  .nt-n { color: #94a3b8; letter-spacing: 1px; }
+  .nt-list { overflow-y: auto; padding: 0 8px 8px; scrollbar-width: thin; }
+  .nt-item { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: center; width: 100%; padding: 10px 10px;
+    border-radius: 10px; cursor: pointer; color: #e6edf2; }
+  .nt-item + .nt-item { border-top: 1px solid rgba(255,255,255,.05); }
+  .nt-item:hover, .nt-item:focus-visible, .nt-item.dsda-pad-focus { background: rgba(201,162,39,.12); }
+  .nt-ic { flex: none; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 17px; background: rgba(255,255,255,.06); }
+  .nt-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .nt-m { font-size: clamp(13px, .95vw, 15px); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nt-m b { color: #fff; }
+  .nt-s { font-size: clamp(11px, .8vw, 12.5px); color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nt-go { flex: none; font: 700 11px/1 var(--mono, ui-monospace, monospace); letter-spacing: 1.5px; color: #e8c65a; }
+  .nt-empty { padding: 14px 16px 18px; color: #94a3b8; font-size: 14px; }
+  html[data-theme="light"] .nt-card { background: #fff; border-color: rgba(154,123,26,.28); box-shadow: 0 10px 30px rgba(60,45,10,.12); }
+  html[data-theme="light"] .nt-hd { color: #7a5c14; }
+  html[data-theme="light"] .nt-item { color: #1f1a10; }
+  html[data-theme="light"] .nt-m b { color: #000; }
+  html[data-theme="light"] .nt-s, html[data-theme="light"] .nt-n, html[data-theme="light"] .nt-empty { color: #6b6350; }
+  html[data-theme="light"] .nt-ic { background: rgba(154,123,26,.1); }
+  html[data-theme="light"] .nt-go { color: #8a6a10; }
+  /* narrower screens: a normal block under the stats instead of a floating column */
+  @media (max-width: 1100px) {
+    .nt-card { position: static; width: auto; max-height: 320px; margin: 14px 0 0; order: 99; }
+  }
 </style>
 </head>
 <body>
@@ -1335,6 +1370,11 @@
               <a class="ha" id="c-ha-chal" href="#" data-pad-x="🎯 CHALLENGE" style="display:none">🎯 CHALLENGE</a>
             </div>
           </div>
+          <!-- RECENT: your own notifications (owner only; never on someone else's card) -->
+          <aside class="nt-card" id="c-notif" hidden aria-label="Recent notifications">
+            <div class="nt-hd"><span>🔔 RECENT</span><span class="nt-n" id="c-notif-n"></span></div>
+            <div class="nt-list" id="c-notif-list"></div>
+          </aside>
           <div class="rail" id="c-rail">
             <div class="rail-track" id="c-jump-grid"></div>
           </div>
@@ -2146,6 +2186,7 @@
     initConsoleChrome();
     frInit(account, isOwner);
     if (window.DSDAMessages && DSDAMessages.init) DSDAMessages.init(account.id, isOwner);
+    if (window.__dsdaRecent) window.__dsdaRecent.init(account, isOwner);
     // arrived from someone's card via 💬 MESSAGE → open that chat
     try {
       var qp = new URLSearchParams(location.search), mid = qp.get('msg');
@@ -3793,6 +3834,98 @@
       frHandleAddParam();
     }
   }
+
+  // ===== RECENT notifications card — owner's HOME only; built from live data each time =====
+  (function () {
+    var API = function () { return window.DSDA_API_BASE || 'https://api.ds-da.ca'; };
+    function tok() { try { return window.DSDA.account.getToken() || ''; } catch (e) { return ''; } }
+    function get(path) {
+      var t = tok(); if (!t) return Promise.resolve(null);
+      return fetch(API() + path, { headers: { 'Authorization': 'Bearer ' + t, 'dsda-token': t }, cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    }
+    var GAME = { tappycat: '🐱 TappyCat', dropblock: '🧱 DropBlock', popper: '🍄 Machine Elves', pipebombs: '💣 Pipebombs',
+                 slipstream: '🏎️ Slipstream', bioblocks: '🧪 Bioblocks' };
+    var QUICK = { gg: 'GG 🤝', rematch: 'Rematch?', beat: 'Beat that 😤', nice: 'Nice run!', lol: 'LOL', brb: 'BRB', on: 'Hop on?', ty: 'Thanks for the tip 💸' };
+    function ago(ts) {
+      var m = Math.floor((Date.now() - Number(ts || 0)) / 6e4);
+      if (!(m >= 1)) return 'just now'; if (m < 60) return m + 'm ago';
+      var h = Math.floor(m / 60); return h < 24 ? h + 'h ago' : Math.floor(h / 24) + 'd ago';
+    }
+    function same(a, b) { return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase(); }
+    var me = null, timer = null;
+    function goTab(id) { var t = document.getElementById('tab-' + id); if (t) t.click(); }   // works from any scope on the page
+    function item(n) {
+      var b = document.createElement(n.href ? 'a' : 'button');
+      b.className = 'nt-item'; if (n.href) b.href = n.href; else b.type = 'button';
+      var ic = document.createElement('span'); ic.className = 'nt-ic'; ic.textContent = n.icon;
+      var tx = document.createElement('span'); tx.className = 'nt-tx';
+      var m = document.createElement('span'); m.className = 'nt-m';
+      if (n.who) { var w = document.createElement('b'); w.textContent = n.who; m.appendChild(w); m.appendChild(document.createTextNode(' ')); }
+      m.appendChild(document.createTextNode(n.text));
+      var sub = document.createElement('span'); sub.className = 'nt-s'; sub.textContent = n.sub || '';
+      tx.appendChild(m); tx.appendChild(sub);
+      var go = document.createElement('span'); go.className = 'nt-go'; go.textContent = n.go || '';
+      b.appendChild(ic); b.appendChild(tx); b.appendChild(go);
+      if (n.act) b.onclick = function (e) { e.preventDefault(); n.act(); };
+      return b;
+    }
+    function render() {
+      var card = $('c-notif'); if (!card || !me) return;
+      Promise.all([get('/api/friends'), get('/api/messages'), get('/api/challenge/mine'), get('/api/tips/pending')]).then(function (r) {
+        var out = [];
+        var fr = r[0], ms = r[1], ch = r[2], tp = r[3];
+        ((fr && fr.pending_in) || []).forEach(function (f) {
+          out.push({ ts: Date.now(), icon: '👋', who: f.handle, text: 'wants to be friends', sub: 'Friend request', go: 'VIEW',
+                     act: function () { goTab('friends'); } });
+        });
+        ((ms && ms.threads) || []).forEach(function (t) {
+          if (!(t.unread > 0) || !t.last) return;
+          var body = t.last.kind === 'quick' ? (QUICK[t.last.body] || t.last.body) : t.last.kind === 'system' ? 'sent you something' : String(t.last.body || '');
+          out.push({ ts: Number(t.last.created_at), icon: '💬', who: t.handle, text: body,
+                     sub: t.unread + ' unread · ' + ago(t.last.created_at), go: 'REPLY',
+                     act: function () { goTab('messages'); if (window.DSDAMessages && DSDAMessages.openThread) DSDAMessages.openThread(t.id, t.handle); } });
+        });
+        var weekAgo = Date.now() - 7 * 864e5, ACTIVE = { open: 1, live: 1, settling: 1 };
+        ((ch && ch.challenges) || []).forEach(function (c) {
+          if (!c || !c.id) return;
+          var games = (c.games || []).map(function (g) { return GAME[g] || g; }).join(' + ') || 'a challenge';
+          var invited = ACTIVE[c.status || 'open'] && c.creator && !same(c.creator, me.handle) &&
+                        (!c.my_status || c.my_status === 'invited' || c.my_status === 'accepted');
+          if (invited) {
+            out.push({ ts: Number(c.created_at || 0), icon: '⚔️', who: c.creator, text: 'challenged you', sub: games + ' · ' + ago(c.created_at),
+                       go: 'PLAY', href: '/challenge/?c=' + encodeURIComponent(c.id) });
+          } else if (c.status === 'settled' && Number(c.settled_at || c.closes_at || 0) > weekAgo) {
+            var other = same(c.creator, me.handle) ? (c.opponent || '') : (c.creator || '');
+            var won = c.rank === 1;
+            out.push({ ts: Number(c.settled_at || c.closes_at || 0), icon: won ? '🏆' : '⚔️', who: won ? '' : (c.rank ? '' : other),
+                       text: won ? (other ? 'You beat ' + other : 'You won!') : (c.rank ? 'You placed #' + c.rank + (other ? ' vs ' + other : '') : 'took the challenge'),
+                       sub: games + ' · ' + ago(c.settled_at || c.closes_at), go: 'SEE', href: '/challenge/?c=' + encodeURIComponent(c.id) });
+          }
+        });
+        ((tp && (tp.tips || tp.pending)) || []).forEach(function (t) {
+          out.push({ ts: Number(t.create || 0), icon: '💸', who: t.from_handle || 'Someone', text: 'tipped you ' + Number(t.sats || 0).toLocaleString() + ' sats',
+                     sub: 'Ready to collect · ' + ago(t.create), go: 'COLLECT', act: function () { goTab('wallet'); } });
+        });
+        out.sort(function (a, b) { return b.ts - a.ts; });
+        var list = $('c-notif-list'); list.innerHTML = '';
+        out.slice(0, 12).forEach(function (n) { list.appendChild(item(n)); });
+        if (!out.length) { var e = document.createElement('div'); e.className = 'nt-empty'; e.textContent = "You're all caught up ✓"; list.appendChild(e); }
+        $('c-notif-n').textContent = out.length ? String(out.length) : '';
+        card.hidden = false;
+      });
+    }
+    window.__dsdaRecent = {
+      init: function (account, isOwner) {
+        var card = $('c-notif'); if (!card) return;
+        if (timer) { clearInterval(timer); timer = null; }
+        if (!isOwner || !account) { card.hidden = true; $('c-notif-list').innerHTML = ''; me = null; return; }   // never on someone else's card
+        me = account; render();
+        timer = setInterval(function () { if (!document.hidden) render(); }, 90000);
+      },
+      refresh: render
+    };
+  })();
   frBindList(); frBindSheets(); frBindOffline();
   // expose for arcade-notify toasts + gamepad
   window.__dsdaFriends = { load: loadFriends, request: frRequest, isOwner: function () { return FR.isOwner; } };

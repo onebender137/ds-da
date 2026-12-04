@@ -61,7 +61,8 @@
 // v63: messages — a chat never shows another chat's bubbles.
 // v64: 💬 MESSAGE on friends' cards; ◀ BACK on someone's card.
 // v65: arcade hall fits landscape phones; pad-picked grid card never clipped.
-const CACHE = 'dsda-arcade-v65';
+// v66: 🔔 RECENT notifications card on your own HOME.
+const CACHE = 'dsda-arcade-v66';
 const CORE = [
   './',
   './manifest.webmanifest',
