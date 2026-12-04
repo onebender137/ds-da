@@ -55,7 +55,8 @@
 // v55: in-dash radio in the profile system bar.
 // v56: radio v12 carries over between pages; challenge pages get the pad + radio (gamepad v19).
 // v58: ADD FRIEND shows sent / friends state, no double-sends.
-const CACHE = 'dsda-arcade-v58';
+// v60: 🤝 FRIENDS tag on friends' cards.
+const CACHE = 'dsda-arcade-v60';
 const CORE = [
   './',
   './manifest.webmanifest',
