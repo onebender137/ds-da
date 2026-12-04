@@ -61,7 +61,8 @@
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
     slipstream: {
-      menus: ['#menu', '#scores'], keyMenus: true,
+      // title + scores keep Slipstream's own ↑↓/Enter nav; the finish card has none, so the pad drives it
+      menus: ['#menu', '#scores', '#overlay'], keyMenus: ['#menu', '#scores'],
       stick: 'lr', A: 'space', B: 'esc', START: 'enter',
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
@@ -394,6 +395,13 @@
     return menuCache.top;
   }
   function menuActive() { return !!menuTop(); }
+  // keyMenus: true = every menu runs its own keyboard nav; an array = only those screens do
+  function keyMenu() {
+    var k = cab.keyMenus; if (!k) return false; if (k === true) return true;
+    var top = menuTop(); if (!top) return false;
+    for (var i = 0; i < k.length; i++) { try { if (top.matches(k[i])) return true; } catch (e) {} }
+    return false;
+  }
   // the biggest scrollable box inside the current menu (or the menu itself) — right stick scrolls it
   var scrollCache = { top: null, el: null, t: 0 };
   function menuScroller(top) {
@@ -668,7 +676,7 @@
       if (down) { var pb = document.querySelector(cab.pause); if (pb && visible(pb)) pb.click(); }
       return;
     }
-    if (inMenu && !cab.keyMenus) {
+    if (inMenu && !keyMenu()) {
       // anti-mash: A held over from gameplay (hard drop, flap…) can't fire a menu that just appeared
       if (name === 'A' && !cur.down) { if (down && performance.now() - menuSince > 500) selectFocused(); return; }
       if (name === 'B') { if (down) goBack(); return; }
@@ -716,7 +724,7 @@
     var dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
 
     // ---- menu-mode / leaderboard directions (edge + hold-repeat) ----
-    var inMenu = !board.open && !cab.keyMenus && menuActive();
+    var inMenu = !board.open && menuActive() && !keyMenu();
     if (board.open || inMenu) {
       var mx0 = gp.axes[0] || 0, my0 = gp.axes[1] || 0;
       var md = {
