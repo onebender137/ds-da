@@ -36,7 +36,7 @@
     space: ['Space', ' '], enter: ['Enter', 'Enter'], esc: ['Escape', 'Escape'],
     shift: ['ShiftLeft', 'Shift'],
     a: ['KeyA', 'a'], d: ['KeyD', 'd'], e: ['KeyE', 'e'], f: ['KeyF', 'f'], m: ['KeyM', 'm'],
-    p: ['KeyP', 'p'], q: ['KeyQ', 'q'], r: ['KeyR', 'r'], t: ['KeyT', 't'], x: ['KeyX', 'x'],
+    p: ['KeyP', 'p'], q: ['KeyQ', 'q'], r: ['KeyR', 'r'], t: ['KeyT', 't'], x: ['KeyX', 'x'], z: ['KeyZ', 'z'],
     bl: ['BracketLeft', '['], br: ['BracketRight', ']'],
     w: ['KeyW', 'w'], s: ['KeyS', 's'], c: ['KeyC', 'c'], v: ['KeyV', 'v'], g: ['KeyG', 'g'], h: ['KeyH', 'h'],
     tab: ['Tab', 'Tab'], backspace: ['Backspace', 'Backspace']
@@ -131,6 +131,13 @@
       menus: ['#lobby', '#pauseModal', '#summary', '#cardModal', '#helpModal', '#lbModal'],
       // D-pad ↑↓ = club; X = shot; LB/RB = club −/+; Y = target cam; B = pause
       cursor: true, dpad: 'keys', X: 'space', LB: 'q', RB: 'e', Y: 't', B: 'esc', START: 'esc', BACK: 'v'
+    },
+    // Bioblocks: the game runs its own DAS off keydown/keyup, so directions are plain holds.
+    // stick is left/right/down only — a sloppy thumb never rotates a piece.
+    bioblocks: {
+      menus: ['#menu', '#pause', '#over', '#records', '#scoresOv', '#bootFail'],
+      stick: 'lrd', A: 'space', RT: 'space', B: 'x', Y: 'x', X: 'z', LB: 'c', RB: 'c', START: 'p',
+      confirm: ['#btnResume', '#btnAgain', '#btnStart']
     },
     beaverz: {
       menus: ['#titleScreen', '#setupScreen', '#pauseScreen', '#overScreen', '#scoresOv', '#howScreen'],
@@ -362,7 +369,7 @@
      ☰ Menu (Start) on any menu = the live leaderboards drop-down.            */
   var FOCUSABLE = 'button:not([disabled]), a[href], [role="button"], [role="radio"], [role="tab"], select, summary, ' +
                   'input:not([type="hidden"]):not([disabled]), [tabindex]:not([tabindex="-1"])';
-  var menuCache = { t: 0, top: null };
+  var menuCache = { t: 0, top: null }, menuSince = 0, lastMenuTop = null;
   function menuTop() {
     var now = performance.now();
     if (now - menuCache.t < 150) return menuCache.top;
@@ -378,6 +385,7 @@
         if (!menuCache.top || (menuCache.top.compareDocumentPosition(els[j]) & Node.DOCUMENT_POSITION_FOLLOWING)) menuCache.top = els[j];
       }
     }
+    if (menuCache.top !== lastMenuTop) { lastMenuTop = menuCache.top; menuSince = now; }
     return menuCache.top;
   }
   function menuActive() { return !!menuTop(); }
@@ -628,7 +636,8 @@
       return;
     }
     if (inMenu && !cab.keyMenus) {
-      if (name === 'A' && !cur.down) { if (down) selectFocused(); return; }
+      // anti-mash: A held over from gameplay (hard drop, flap…) can't fire a menu that just appeared
+      if (name === 'A' && !cur.down) { if (down && performance.now() - menuSince > 500) selectFocused(); return; }
       if (name === 'B') { if (down) goBack(); return; }
     }
     if (typing()) return;

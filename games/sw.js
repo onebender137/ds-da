@@ -43,7 +43,7 @@
 // v30: gfx.js v2 — PowerVR/crash guard (DPR pin + paused-3D overlay), loaded in every cabinet.
 // v31: per-cabinet badges (arcade-social v21 — 32 new badges, cabinets award the in-the-moment ones).
 // v36: arcade-tips v13 — no OPEN IN FUNDY intent link inside Fundy's own browser.
-const CACHE = 'dsda-arcade-v40';
+const CACHE = 'dsda-arcade-v41';
 const CORE = [
   './',
   './manifest.webmanifest',
