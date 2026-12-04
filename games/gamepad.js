@@ -43,7 +43,7 @@
   };
 
   // ---- standard gamepad button indices ----
-  var BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+  var BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15, GUIDE: 16 };
 
   // ---- per-cabinet layouts (keyed by /games/<folder>/) ----
   // stick: which directions the LEFT STICK may send ('lr' = left/right only,
@@ -148,6 +148,8 @@
 
   var m = location.pathname.match(/\/games\/([^\/]+)\//);
   var cab = m && CABS[m[1]];
+  // the gamer profile (/account/): the whole page is one pad-driven menu, B = back to the arcade
+  if (!cab && /^\/account\/?(index\.html)?$/.test(location.pathname)) { cab = { menus: ['body'], page: true }; m = ['', 'account']; }
   if (!cab) return;   // cabinet not mapped yet (phase 2) — do nothing
 
   // ---- helpers ----
@@ -401,6 +403,7 @@
       var oy = getComputedStyle(e).overflowY; if (oy !== 'auto' && oy !== 'scroll') continue;
       var a = e.clientWidth * e.clientHeight; if (a > area) { area = a; best = e; }
     }
+    if (!best && top === document.body) best = document.scrollingElement || document.documentElement;
     scrollCache = { top: top, el: best, t: now };
     return best;
   }
@@ -473,6 +476,12 @@
     tap(typeof cab.START === 'string' ? cab.START : 'esc');
   }
   function goBack() {
+    if (cab.page) {
+      releaseAll();
+      var ref = null; try { ref = document.referrer && new URL(document.referrer); } catch (e) {}
+      if (ref && ref.origin === location.origin && history.length > 1) history.back(); else location.href = '/games/';
+      return;
+    }
     var top = menuTop();
     if (top) {
       var items = focusables(top), pick = null, rank = 99;
@@ -620,13 +629,29 @@
     }
   }
 
+  // 🏠 Guide (Xbox / PS button) → your gamer profile. R3 does the same from menus,
+  // because Windows Game Bar / Steam / Android often grab the Guide button first.
+  // Mid-run the first press pauses (where the game can) and a second press goes.
+  var guideArm = 0;
+  function goProfile() { releaseAll(); location.href = '/account/'; }
+  function onGuide(name, inMenu) {
+    if (cab.page) { if (name === 'GUIDE') { releaseAll(); location.href = '/games/'; } return; }
+    if (inMenu || board.open) { goProfile(); return; }
+    if (name === 'R3') return;                       // R3 never leaves a live run
+    if (performance.now() - guideArm < 4000) { goProfile(); return; }
+    guideArm = performance.now();
+    if (cab.pause) { var pb = document.querySelector(cab.pause); if (pb && visible(pb)) pb.click(); }
+    else if (typeof cab.START === 'string') tap(cab.START);
+    toast('🏠 Press again for your profile');
+  }
   function onButton(name, down) {
+    if (name === 'GUIDE' || name === 'R3') { if (down) onGuide(name, menuActive()); return; }
     // the leaderboard drop-down eats the pad while it's open
     if (board.open) { if (down) boardButton(name); prev['_lb_' + name] = true; return; }
     if (prev['_lb_' + name] && !down) { delete prev['_lb_' + name]; return; }
     var inMenu = menuActive();
     // ☰ Menu on any menu / pause / game-over screen = live leaderboards
-    if (name === 'START' && inMenu) { if (down) openBoard(); return; }
+    if (name === 'START' && inMenu) { if (down && !cab.page) openBoard(); return; }
     if (name === 'B' && inMenu) {
       var mt = menuTop();
       if (/pause/i.test((mt.id || '') + ' ' + (typeof mt.className === 'string' ? mt.className : ''))) { if (down) resumeFrom(mt); return; }
@@ -665,14 +690,15 @@
     active = true;
     if (!announced) {
       announced = true;
-      toast(cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click · ☰ = boards · Select = radio'
-                       : '🎮 Controller connected · A = select · B = back · ☰ = pause / boards · Select = radio');
+      toast(cab.page ? '🎮 Controller · A = select · B = back to the arcade · right stick = scroll'
+          : cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click · ☰ = boards · Select = radio · 🏠 = profile'
+                       : '🎮 Controller connected · A = select · B = back · ☰ = pause / boards · Select = radio · 🏠 = profile');
       // the reveal press is swallowed: mark everything currently down as seen
       Object.keys(BTN).forEach(function (n) { prev[n] = pressed(gp, BTN[n]); });
     }
 
     // buttons (D-pad handled with the stick below)
-    ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START'].forEach(function (n) {
+    ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'R3', 'GUIDE'].forEach(function (n) {
       var p = pressed(gp, BTN[n]);
       if (p !== !!prev[n]) { prev[n] = p; onButton(n, p); }
     });

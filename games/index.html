@@ -73,6 +73,11 @@
         padding: 10px 34px; border-radius: 3px; transition: all 0.25s ease;
       }
       .card .play:hover { background: #c9a227; color: #060d18; box-shadow: 0 0 24px rgba(201,162,39,0.45); }
+      /* pad / mouse-selected cabinet: its card lights up with it (2026-12-03) */
+      /* lift with the individual 'translate' property so it stacks on the card's own positioning transform */
+      .card { transition: translate .25s cubic-bezier(.2,.9,.3,1.2), box-shadow .25s, border-color .25s; }
+      .card.sel { border-color: #c9a227; box-shadow: 0 0 0 1px #c9a227, 0 10px 34px rgba(201,162,39,.38); translate: 0 -4px; }
+      .card.sel .play { background: #c9a227; color: #060d18; box-shadow: 0 0 24px rgba(201,162,39,.55); }
       .card .soon { margin-top: 14px; font-size: 0.7rem; letter-spacing: 3px; color: #94a3b8; font-style: italic; }
       #zooming #cards { opacity: 0; }
       /* live record strip — headline above the cabinets */
@@ -342,6 +347,21 @@
     <canvas id="scene"></canvas>
     <div id="cards"></div>
     <div id="arcadeBootErr"></div>
+    <style>
+      /* grid: the selected card grows + rings (pad, keyboard or mouse) */
+      #grid a.gt { transition: transform .22s cubic-bezier(.2,.9,.3,1.2), box-shadow .22s, outline-color .22s; outline: 3px solid transparent; outline-offset: 3px; }
+      #grid a.gt.padsel, #grid a.gt:focus-visible { transform: translateY(-5px) scale(1.035); outline-color: #c9a227; box-shadow: 0 14px 38px rgba(201,162,39,.35), 0 0 0 1px #c9a227; z-index: 2; position: relative; }
+      #grid a.gt.padsel .gp, #grid a.gt:focus-visible .gp { color: #c9a227; }
+      /* DSDA Radio dock in the hall (Select on a pad = start / next station) */
+      #radioBox.dsda-radio{position:fixed;bottom:16px;left:16px;z-index:50;width:150px;
+        background:rgba(14,14,24,0.92);border:1px solid rgba(110,168,255,0.32);border-radius:11px;
+        padding:7px 9px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+        display:flex;flex-direction:column;gap:5px;box-shadow:0 5px 18px rgba(0,0,0,0.42);
+        color:#e8e8f5;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}
+      #radioBox.dsda-radio .radio-np-trk{color:#6ea8ff;}
+      @media (max-width: 700px) { #radioBox.dsda-radio { bottom: calc(106px + env(safe-area-inset-bottom)); } }
+      body.zooming #radioBox { opacity: 0; pointer-events: none; transition: opacity .3s; }
+    </style>
     <div id="grid" aria-label="All arcade games"><div class="grid-in" id="gridIn"></div></div>
     <div id="dragHint">◀&nbsp;&nbsp;scroll · drag to explore&nbsp;&nbsp;▶</div>
 
@@ -887,6 +907,19 @@
       // a choice made with the pill is remembered. If WebGL can't start, the grid
       // is the fallback instead of an error box.
       const VIEW_KEY = 'dsda:arcadeView';
+      // Coming back from a cabinet lands you on that cabinet (hall + grid).
+      // The page you came from wins; a remembered pick (6h) covers app/PWA
+      // launches and browsers that strip the referrer.
+      const LAST_KEY = 'dsda:lastCab';
+      function rememberCab(id) { try { localStorage.setItem(LAST_KEY, JSON.stringify({ id, t: Date.now() })); } catch (e) {} }
+      function recallCab() {
+        try {
+          const r = document.referrer && new URL(document.referrer);
+          if (r && r.origin === location.origin) { const mm = r.pathname.match(/\/games\/([^\/]+)\//); if (mm && GAMES.some(g => g.id === mm[1] && !g.dark)) return mm[1]; }
+        } catch (e) {}
+        try { const o = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); if (o && o.id && Date.now() - o.t < 6 * 3600e3) return o.id; } catch (e) {}
+        return null;
+      }
       function savedView() { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } }
       function setView(mode, save) {
         const btn = document.getElementById('viewBtn');
@@ -924,7 +957,7 @@
         if (gridBuilt) return; gridBuilt = true;
         const wrap = document.getElementById('gridIn');
         GAMES.filter(g => g.url && !g.dark).forEach(g => {
-          const a = document.createElement('a'); a.className = 'gt'; a.href = g.url;
+          const a = document.createElement('a'); a.className = 'gt'; a.href = g.url; a.dataset.game = g.id;
           a.style.setProperty('--acc', css(g.accent));
           const im = document.createElement('div'); im.className = 'gi';
           if (g.shot) im.style.backgroundImage = 'url("' + g.shot + '")';
@@ -936,7 +969,7 @@
           if (boardStats[g.id] !== undefined) setStats(st, boardStats[g.id]);
           add('gp', 'PLAY \u25B6');
           a.appendChild(im); a.appendChild(b);
-          a.addEventListener('click', () => { try { gtag('event', 'arcade_play', { game: g.id, view: 'grid' }); } catch (e) {} });
+          a.addEventListener('click', () => { rememberCab(g.id); try { gtag('event', 'arcade_play', { game: g.id, view: 'grid' }); } catch (e) {} });
           wrap.appendChild(a);
         });
       }
@@ -965,7 +998,7 @@
         // opens in grid view (saved choice / low-end) had no controller at all.
         (function hallPad() {
           if (!navigator.getGamepads) return;
-          const BTN = { A: 0, Y: 3, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+          const BTN = { A: 0, Y: 3, BACK: 8, START: 9, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15, GUIDE: 16 };
           let prev = {}, seen = false, target = null, nextRepeat = 0, gridIdx = -1;
           const pressed = (gp, i) => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
           const live = () => (typeof cabinets !== 'undefined' && cabinets ? cabinets : []).filter(c => !c.game.dark);
@@ -977,18 +1010,50 @@
             list.forEach(c => { const dx = (c.x - from.x) * dir; if (dx > 0.01 && dx < bd) { bd = dx; best = c; } });
             target = best || from;
           }
+          function gridFocus(i, block) {
+            const cards = Array.from(document.querySelectorAll('#grid a'));
+            if (!cards.length) return;
+            gridIdx = Math.max(0, Math.min(cards.length - 1, i));
+            cards.forEach((a, k) => a.classList.toggle('padsel', k === gridIdx));
+            cards[gridIdx].focus({ preventScroll: true });
+            cards[gridIdx].scrollIntoView({ block: block || 'nearest', behavior: 'smooth' });
+          }
           function gridMove(dir) {
             const cards = Array.from(document.querySelectorAll('#grid a'));
             if (!cards.length) return;
             const cols = Math.max(1, Math.round(document.getElementById('grid').clientWidth / Math.max(1, cards[0].offsetWidth)));
-            if (gridIdx < 0) gridIdx = 0;
-            else gridIdx = Math.max(0, Math.min(cards.length - 1, gridIdx + (dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -cols : cols)));
-            cards[gridIdx].focus({ preventScroll: false });
-            cards[gridIdx].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            if (gridIdx < 0) { gridFocus(0); return; }
+            gridFocus(gridIdx + (dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -cols : cols));
           }
-          function toast() {
-            const t = document.createElement('div');
-            t.textContent = '🎮 Controller connected · ← → browse · A = play · Y = grid';
+          // put the selection on a game, in whichever view is showing
+          function selectGame(id, snap) {
+            if (!id) return;
+            if (document.body.classList.contains('grid-mode')) {
+              const cards = Array.from(document.querySelectorAll('#grid a'));
+              const k = cards.findIndex(a => a.dataset.game === id);
+              if (k >= 0) gridFocus(k, 'center');
+            } else if (typeof cabinets !== 'undefined' && cabinets.length) {
+              let best = null, d = 1e9;
+              cabinets.forEach(c => { if (c.game.id === id && !c.game.dark) { const dd = Math.abs(c.x - state.camX); if (dd < d) { d = dd; best = c; } } });
+              if (best) { target = best; state.hover = cabinets.indexOf(best); if (snap) state.camX = best.x; state.lastInteract = state.time; }
+            }
+          }
+          function selectedGame() {
+            if (document.body.classList.contains('grid-mode')) { const a = document.querySelectorAll('#grid a')[gridIdx]; return a ? a.dataset.game : null; }
+            const c = target || (state.hover >= 0 ? cabinets[state.hover] : null); return c && !c.game.dark ? c.game.id : null;
+          }
+          function radio() {
+            if (typeof DSDARadio === 'undefined' || !DSDARadio.manifest) return;
+            try { if (!DSDARadio.playing) DSDARadio.play(); else DSDARadio.nextStation(); } catch (e) { return; }
+            const st = DSDARadio.manifest.stations && DSDARadio.manifest.stations[DSDARadio.station];
+            const nm = (st && st.name) || 'DSDA Radio', fq = st && st.frequency ? String(st.frequency) : '';
+            toast('📻 ' + nm + (fq && nm.indexOf(fq) < 0 ? ' · ' + fq : ''));
+            setTimeout(() => { if (!DSDARadio.playing) toast('🔇 Tap the screen once to let the radio play'); }, 1200);
+          }
+          function toast(msg) {
+            const old = document.getElementById('dsda-hall-toast'); if (old) old.remove();
+            const t = document.createElement('div'); t.id = 'dsda-hall-toast';
+            t.textContent = msg || '🎮 Controller · ← → browse · A = play · Y = grid · Select = radio · 🏠/R3 = profile';
             t.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483001;background:rgba(8,14,28,.92);color:#e8eef8;border:1px solid #2a4370;border-radius:12px;padding:8px 14px;font:600 13px/1.3 system-ui,sans-serif;pointer-events:none;transition:opacity .4s';
             document.body.appendChild(t);
             setTimeout(() => { t.style.opacity = '0'; }, 2800); setTimeout(() => t.remove(), 3300);
@@ -1008,11 +1073,13 @@
               if (!seen) { seen = true; prev = p; toast(); requestAnimationFrame(frame); return; }   // reveal press swallowed
               const edge = n => p[n] && !prev[n];
               const grid = document.body.classList.contains('grid-mode');
-              if (edge('Y')) setView(grid ? 'hall' : 'grid', true);
+              if (edge('GUIDE') || edge('R3')) { location.href = '/account/'; prev = p; requestAnimationFrame(frame); return; }
+              if (edge('BACK')) radio();
+              if (edge('Y')) { const id = selectedGame(); setView(grid ? 'hall' : 'grid', true); selectGame(id, true); }
               else if (grid) {
                 if (edge('L')) gridMove('left'); if (edge('R')) gridMove('right');
                 if (edge('U')) gridMove('up'); if (edge('D')) gridMove('down');
-                if (edge('A') || edge('START')) { const a = document.activeElement; if (a && a.closest && a.closest('#grid')) a.click(); }
+                if (edge('A') || edge('START')) { const a = document.querySelectorAll('#grid a')[gridIdx]; if (a) a.click(); }
               } else if (state.phase === 'hall') {
                 const dir = p.L ? -1 : p.R ? 1 : 0;
                 if (dir && (edge(dir < 0 ? 'L' : 'R') || now >= nextRepeat)) { step(dir); nextRepeat = now + (edge(dir < 0 ? 'L' : 'R') ? 420 : 260); }
@@ -1032,6 +1099,9 @@
             requestAnimationFrame(frame);
           }
           requestAnimationFrame(frame);
+          // back from a cabinet: land on it
+          selectGame(recallCab(), true);
+          window.DSDAHall = { select: selectGame, selected: selectedGame };
         })();
 
 
@@ -1434,7 +1504,7 @@
           if (zc) f *= (c === zc ? 1 : 1 - ze);
           L.spot.position.set(c.x - 0.18 * (c.x - state.camX), 4.1, 2.2);
           L.spot.target.position.set(c.x, 1.1, 0);
-          L.spot.intensity = SPOT_I * f;
+          L.spot.intensity = SPOT_I * f * (1 + 7.5 * ((c.grow || 1) - 1));   // up to ~1.6x on the selected cabinet
           if (L.cab !== c) {
             _glowCol.setHex(0x9fc4ff).lerp(_accCol.setHex(c.game.accent), 0.45);
             L.pl.color.copy(_glowCol);
@@ -1651,6 +1721,7 @@
         zoomState.fromTgt = new THREE.Vector3(state.camX, LOOK_Y, 0);
         state.phase = 'zooming';
         document.body.classList.add('zooming');
+        rememberCab(c.game.id);
         coin();
         try { gtag('event', 'arcade_play', { game: c.game.id }); } catch (e) {}
       }
@@ -1670,6 +1741,14 @@
             c.hoverGlow += (target - c.hoverGlow) * Math.min(1, dt * 6);
           }
           c.screenMat.uniforms.uGlow.value = c.hoverGlow;
+          // selected (pad or mouse) cabinet steps up: grows from the floor ~8%
+          const sel = !c.game.dark && state.hover === i && (state.phase === 'hall' || (state.phase === 'zooming' && zoomState.i === i));
+          c.grow = (c.grow || 1) + ((sel ? 1.08 : 1) - (c.grow || 1)) * Math.min(1, dt * 9);
+          c.group.scale.setScalar(c.grow);
+          // split the growth: half up, half sunk into the floor, so the marquee stays clear of the stats bar
+          if (c._h === undefined) { try { c._h = new THREE.Box3().setFromObject(c.group).getSize(new THREE.Vector3()).y / c.grow; } catch (e) { c._h = 2.2; } }
+          c.group.position.y = -(c.grow - 1) * c._h * 0.5;
+          if (c.card) { const on = sel && state.phase === 'hall'; if (on !== !!c._selCard) { c._selCard = on; c.card.classList.toggle('sel', on); } }
           const mqBase = c.game.dark ? 0.6 : 0.72;
           c.marqueeMat.color.setScalar(mqBase * (1 + 0.12 * Math.sin(t * 1.4 + i * 1.7)) * (state.phase === 'zooming' && zoomState.i === i ? 1.5 : 1));
         });
@@ -1789,5 +1868,9 @@
         fitCamera();
       }
     </script>
+  <!-- DSDA Radio in the hall (folded pill; a pad's Select starts it / next station) -->
+  <div id="radioBox"></div>
+  <script src="../radio/radio.js?v=11"></script>
+  <script>try { DSDARadio.init({ mount: 'radioBox', manifest: '../radio/stations.json' }); } catch (e) {}</script>
 </body>
 </html>
