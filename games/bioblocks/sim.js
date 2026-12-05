@@ -84,10 +84,31 @@
 
   function emptyGrid() { return Array.from({ length: ROWS }, () => Array(COLS).fill(null)); }
 
+  // ---- Versus (V0) — every addition sits behind opts.versus / s.vs (genesis lock:
+  // with versus off none of this runs, sim.test.js stays bit-identical) ----
+  // Guideline-ish default attack table. The table OBJECT is read at clear time, so a
+  // driver can swap/mutate s.vs.table live (versus-dev.html tunes it by hand).
+  const ATTACK_TABLE = {
+    lines: [0, 0, 1, 2, 4],                        // 1..4 lines
+    b2b: 1,                                        // back-to-back tetris
+    combo: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5],   // by combo index, capped at 5
+    perfect: 10,                                   // flat, replaces the line value
+  };
+
+  // Pure: lines, b2b-tetris, combo index, perfect clear, optional table override.
+  function attackFor(n, b2b, combo, perfect, table) {
+    table = table || ATTACK_TABLE;
+    if (perfect) return table.perfect;
+    let a = table.lines[n] || 0;
+    if (n === 4 && b2b) a += table.b2b;
+    a += table.combo[Math.max(0, Math.min(combo, table.combo.length - 1))];
+    return a;
+  }
+
   function init(seed, opts) {
     opts = opts || {};
     const startLevel = opts.startLevel || 1; // challenges force 1 on ?c= (like other cabinets lock their mode)
-    return {
+    const s = {
       tick: 0,
       mode: 'menu',            // menu | countdown | paused | playing | clearing | over
       prevMode: 'playing',
@@ -109,6 +130,15 @@
       events: [],              // per-tick renderer events (driver/renderer clears each step)
       _rng: mulberry32(seed >>> 0),
     };
+    if (opts.versus) {
+      s.vs = {
+        pendingIn: [],   // {rows, hole} batches, oldest first (queueGarbage)
+        sentTotal: 0,    // rows sent as attacks (after local cancel), for the end card
+        recvTotal: 0,    // rows applied to this board
+        table: opts.attackTable || ATTACK_TABLE,
+      };
+    }
+    return s;
   }
 
   // v1 resetGame() + startGame() state lines (DOM/audio stripped)
@@ -129,6 +159,7 @@
     s.mode = 'countdown';
     s.tick = 0;
     s.events.length = 0;
+    if (s.vs) { s.vs.pendingIn.length = 0; s.vs.sentTotal = 0; s.vs.recvTotal = 0; } // rematch on the same sim
   }
 
   // v1 pauseGame() (PLAYING/CLEARING only) — inputs cleared
@@ -285,6 +316,8 @@
     if (full.length) startClear(full);
     else {
       s0.combo = -1;
+      applyGarbage();              // versus: non-clearing lock applies queued garbage
+      if (s0.mode === 'over') return;
       updateDanger();
       spawnNext();
     }
@@ -321,6 +354,20 @@
     const perfect = survivors.length === 0;
     if (perfect) { addScore(2000 * s0.level); s0.stats.perfects++; }
     s0.events.push({ t: 'clear', n, rows, dying: dying.map(c => [c.gx, c.gy]), pts, b2b, combo: s0.combo, leveled, level: s0.level, perfect });
+    if (s0.vs) {
+      // counter/cancel: the gross attack cancels pendingIn oldest first (partial
+      // batches shrink); the remainder is the outgoing attack the driver forwards.
+      // A clear never applies garbage, so incoming rows just queue (breather-safe).
+      const gross = attackFor(n, b2b, s0.combo, perfect, s0.vs.table);
+      let out = gross;
+      while (out > 0 && s0.vs.pendingIn.length) {
+        const b0 = s0.vs.pendingIn[0];
+        if (b0.rows <= out) { out -= b0.rows; s0.vs.pendingIn.shift(); }
+        else { b0.rows -= out; out = 0; }
+      }
+      s0.vs.sentTotal += out;
+      s0.events.push({ t: 'attack', lines: out, gross, n, b2b, combo: s0.combo, perfect });
+    }
   }
 
   function finishClear() {
@@ -352,6 +399,41 @@
   }
 
   function releaseDir(dir) { (dir < 0 ? s0.kL : s0.kR).h = false; }
+
+  // ---- Versus (V0) — garbage. All paths gate on s.vs (genesis lock). ----
+  // Driver calls this when a `garbage` message arrives. Queues ONLY — the grid is
+  // untouched until a non-clearing lock applies it. Replay log: {tick, g:[rows,hole]}.
+  function queueGarbage(s, rows, hole) {
+    if (!s.vs) return;
+    s.vs.pendingIn.push({ rows: rows | 0, hole: hole | 0 });
+  }
+
+  // Apply up to 8 queued rows (oldest batch first; partial batches shrink). Guideline
+  // behaviour: a clearing lock HOLDS incoming garbage, so this runs from lockPiece's
+  // no-clear branch only — never from finishClear. Rebuild pattern mirrors startClear
+  // (shift the cell list, rebuild the grid; no in-place shift).
+  function applyGarbage() {
+    if (!s0.vs || !s0.vs.pendingIn.length) return;
+    const batch = s0.vs.pendingIn[0];
+    const rows = Math.min(8, batch.rows);
+    if (rows < batch.rows) batch.rows -= rows; else s0.vs.pendingIn.shift();
+    const live = s0.cells.filter(c => !c.dying);
+    live.forEach(c => { c.gy -= rows; });
+    s0.grid = emptyGrid();
+    live.forEach(c => { if (c.gy >= 0) s0.grid[c.gy][c.gx] = c; });
+    for (let r = 0; r < rows; r++) {
+      const gy = ROWS - 1 - r;
+      for (let gx = 0; gx < COLS; gx++) {
+        if (gx === batch.hole) continue;
+        const cell = { gx, gy, type: 'G' };
+        s0.cells.push(cell);
+        s0.grid[gy][gx] = cell;
+      }
+    }
+    s0.vs.recvTotal += rows;
+    s0.events.push({ t: 'garbage', rows, hole: batch.hole });
+    if (live.some(c => c.gy < 0)) gameOver(); // top-out by garbage
+  }
 
   function updateDAS() {
     if (s0.mode !== 'playing') return;
@@ -450,6 +532,7 @@
 
   const api = {
     init, start, pause, resume, step, score, done,
+    queueGarbage, attackFor, ATTACK_TABLE,
     fits: (state, cells, px, py) => { s0 = state; return fits(cells, px, py); },
     dropDist: (state) => { s0 = state; return dropDist(); },
     speedFor, PIECES, TYPES, K_J, K_I, rotCells,

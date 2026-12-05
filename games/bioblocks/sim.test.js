@@ -307,6 +307,191 @@ function tetrisBreatherTest() {
   return { pass, mismatches, firstDiff, clearN, tetrises, score: sim.score };
 }
 
+// ================= V0 VERSUS GATE (2026-12-04) =================
+// Append-only section: the equivalence gate above is untouched. These tests cover the
+// behind-opts.versus hooks: queue/apply garbage, top-out by garbage, cancel math,
+// determinism with a garbage log, and the shared-bag property.
+
+function vsPlayingSim(seed) {
+  const sim = BioSim.init(seed, { versus: true });
+  BioSim.start(sim);
+  for (let t = 0; t < 160; t++) BioSim.step(sim, 0); // countdown → playing, first piece spawned
+  if (sim.mode !== 'playing') throw new Error('not playing after countdown: ' + sim.mode);
+  return sim;
+}
+
+function emptyGrid22() { return Array.from({ length: 22 }, () => Array(10).fill(null)); }
+
+const VTESTS = [];
+const vtest = (name, fn) => VTESTS.push([name, fn]);
+
+vtest('versus off: no s.vs; versus on: s.vs shape', () => {
+  const plain = BioSim.init(0x1234, {});
+  if (plain.vs !== undefined) return 'plain sim has a vs property';
+  const vs = BioSim.init(0x1234, { versus: true });
+  if (!vs.vs || !Array.isArray(vs.vs.pendingIn) || vs.vs.sentTotal !== 0 || vs.vs.recvTotal !== 0)
+    return 'vs shape: ' + JSON.stringify(vs.vs);
+  return null;
+});
+
+vtest('garbage apply: rows shift up, hole in the right column, cells/grid agree', () => {
+  const sim = vsPlayingSim(0x7001);
+  const grid = emptyGrid22(), cells = [];
+  for (let x = 2; x <= 8; x++) { const c = { gx: x, gy: 19, type: 'T' }; grid[19][x] = c; cells.push(c); }
+  sim.grid = grid; sim.cells = cells;
+  const odef = BioSim.PIECES.O;
+  sim.piece = { type: 'O', n: odef.n, cells: odef.cells.map(c => [...c]), rot: 0, px: 0, py: 16 };
+  sim.lockT = 0; sim.gravAcc = 0;
+  BioSim.queueGarbage(sim, 2, 5);
+  if (sim.vs.pendingIn.length !== 1) return 'queueGarbage did not push';
+  if (sim.grid[20][4]) return 'queueGarbage touched the grid';
+  BioSim.step(sim, 32); // hard drop → non-clearing lock → applies the 2 rows
+  if (sim.mode === 'over') return 'unexpected over';
+  const tcells = sim.cells.filter(c => c.type === 'T');
+  if (!tcells.every(c => c.gy === 17)) return 'T row not shifted to gy=17: ' + tcells.map(c => c.gy).join(',');
+  const gcount = sim.cells.filter(c => c.type === 'G').length;
+  if (gcount !== 18) return 'G count ' + gcount + ' (want 18 = 2 rows x 9 cols)';
+  for (const gy of [20, 21]) for (let gx = 0; gx < 10; gx++) {
+    const wantG = gx !== 5, c = sim.grid[gy][gx];
+    if (wantG !== !!c || (c && c.type !== 'G')) return `grid[${gy}][${gx}]=${c && c.type} want ${wantG ? 'G' : 'null'}`;
+  }
+  for (const c of sim.cells) if (!c.dying && c.gy >= 0 && sim.grid[c.gy][c.gx] !== c)
+    return `cell ${c.type}@${c.gx},${c.gy} missing from grid`;
+  if (sim.vs.pendingIn.length !== 0) return 'pendingIn not drained: ' + JSON.stringify(sim.vs.pendingIn);
+  if (sim.vs.recvTotal !== 2) return 'recvTotal ' + sim.vs.recvTotal + ' (want 2)';
+  return null;
+});
+
+vtest('partial batch: 12 queued → 8 applied on one lock, 4 stay queued', () => {
+  const sim = vsPlayingSim(0x7004);
+  sim.grid = emptyGrid22(); sim.cells = [];
+  const odef = BioSim.PIECES.O;
+  sim.piece = { type: 'O', n: odef.n, cells: odef.cells.map(c => [...c]), rot: 0, px: 0, py: 16 };
+  sim.lockT = 0; sim.gravAcc = 0;
+  BioSim.queueGarbage(sim, 12, 1);
+  BioSim.step(sim, 32);
+  if (sim.mode === 'over') return 'unexpected over';
+  if (sim.vs.pendingIn.length !== 1 || sim.vs.pendingIn[0].rows !== 4 || sim.vs.pendingIn[0].hole !== 1)
+    return 'leftover batch: ' + JSON.stringify(sim.vs.pendingIn);
+  if (sim.cells.filter(c => c.type === 'G').length !== 72) return 'G count ' + sim.cells.filter(c => c.type === 'G').length + ' (want 72 = 8 x 9)';
+  return null;
+});
+
+vtest('top-out by garbage triggers over', () => {
+  const sim = vsPlayingSim(0x7002);
+  const grid = emptyGrid22(), cells = [];
+  for (let gy = 0; gy <= 1; gy++) for (let x = 3; x <= 6; x++) { const c = { gx: x, gy, type: 'J' }; grid[gy][x] = c; cells.push(c); }
+  for (let gy = 20; gy <= 21; gy++) for (let x = 0; x <= 1; x++) { const c = { gx: x, gy, type: 'L' }; grid[gy][x] = c; cells.push(c); }
+  sim.grid = grid; sim.cells = cells;
+  const odef = BioSim.PIECES.O;
+  sim.piece = { type: 'O', n: odef.n, cells: odef.cells.map(c => [...c]), rot: 0, px: 3, py: 5 };
+  sim.lockT = 0; sim.gravAcc = 0;
+  BioSim.queueGarbage(sim, 2, 7);
+  BioSim.step(sim, 32);
+  if (sim.mode !== 'over') return 'mode ' + sim.mode + ' (want over)';
+  if (!sim.events.some(e => e.t === 'garbage')) return 'no garbage event';
+  return null;
+});
+
+vtest('cancel: pending 4 vs outgoing tetris (4) ⇒ 0 sent, 0 pending', () => {
+  const sim = vsPlayingSim(0x7003);
+  const grid = emptyGrid22(), cells = [];
+  for (let y = 18; y < 22; y++) for (let x = 1; x < 10; x++) { const c = { gx: x, gy: y, type: 'T' }; grid[y][x] = c; cells.push(c); }
+  { const c = { gx: 9, gy: 5, type: 'S' }; grid[5][9] = c; cells.push(c); } // survivor → not a perfect clear
+  sim.grid = grid; sim.cells = cells;
+  const idef = BioSim.PIECES.I;
+  const icells = BioSim.rotCells(idef.cells.map(c => [...c]), idef.n, 1); // vertical I
+  sim.piece = { type: 'I', n: idef.n, cells: icells, rot: 1, px: -2, py: 0 };
+  sim.lockT = 0; sim.gravAcc = 0;
+  BioSim.queueGarbage(sim, 4, 3);
+  BioSim.step(sim, 32); // hard drop → tetris → clear HOLDS the garbage
+  const atk = sim.events.find(e => e.t === 'attack');
+  if (!atk) return 'no attack event: ' + JSON.stringify(sim.events.map(e => e.t));
+  if (atk.lines !== 0) return 'attack lines ' + atk.lines + ' (want 0)';
+  if (atk.gross !== 4) return 'gross ' + atk.gross + ' (want 4)';
+  if (sim.vs.pendingIn.length !== 0) return 'pendingIn ' + JSON.stringify(sim.vs.pendingIn);
+  if (sim.vs.sentTotal !== 0) return 'sentTotal ' + sim.vs.sentTotal + ' (want 0)';
+  if (sim.events.some(e => e.t === 'garbage')) return 'garbage applied on a clearing lock';
+  return null;
+});
+
+vtest('attackFor table: 1→0 2→1 3→2 4→4, b2b +1, combo table, perfect 10', () => {
+  const A = BioSim.attackFor;
+  if (A(1, 0, 0, false) !== 0) return 'A(1)= ' + A(1, 0, 0, false);
+  if (A(2, 0, 0, false) !== 1) return 'A(2)= ' + A(2, 0, 0, false);
+  if (A(3, 0, 0, false) !== 2) return 'A(3)= ' + A(3, 0, 0, false);
+  if (A(4, 0, 0, false) !== 4) return 'A(4)= ' + A(4, 0, 0, false);
+  if (A(4, 1, 0, false) !== 5) return 'A(4,b2b)= ' + A(4, 1, 0, false);
+  if (A(2, 0, 2, false) !== 2) return 'A(2,combo2)= ' + A(2, 0, 2, false);
+  if (A(3, 0, 4, false) !== 4) return 'A(3,combo4)= ' + A(3, 0, 4, false);
+  if (A(4, 1, 10, false) !== 9) return 'A(4,b2b,combo10)= ' + A(4, 1, 10, false);
+  if (A(4, 0, 99, false) !== 9) return 'combo cap: ' + A(4, 0, 99, false);
+  if (A(1, 0, 3, true) !== 10) return 'perfect: ' + A(1, 0, 3, true);
+  return null;
+});
+
+vtest('determinism: same seed + inputs + garbage log ⇒ identical final state', () => {
+  const seed = 0xD37;
+  const simA = BioSim.init(seed, { versus: true }), simB = BioSim.init(seed, { versus: true });
+  BioSim.start(simA); BioSim.start(simB);
+  const bot = makeBot('keyboard', seed);
+  const glog = [[500, 2, 3], [1200, 4, 0], [2000, 6, 9], [3000, 1, 5], [4200, 8, 2], [5100, 3, 7]];
+  let gi = 0, heldL = false, heldR = false, soft = false;
+  const hash = s => JSON.stringify({ ...simSnapshot(s),
+    vs: { pendingIn: s.vs.pendingIn.map(b => [b.rows, b.hole]), sentTotal: s.vs.sentTotal, recvTotal: s.vs.recvTotal } });
+  for (let t = 0; t < 6000; t++) {
+    while (gi < glog.length && glog[gi][0] === t) {
+      BioSim.queueGarbage(simA, glog[gi][1], glog[gi][2]);
+      BioSim.queueGarbage(simB, glog[gi][1], glog[gi][2]);
+      gi++;
+    }
+    const inp = bot(t);
+    if (inp.pause) {
+      if (simA.mode === 'paused') BioSim.resume(simA); else BioSim.pause(simA);
+      if (simB.mode === 'paused') BioSim.resume(simB); else BioSim.pause(simB);
+    }
+    if (inp.upL) heldL = false;
+    if (inp.upR) heldR = false;
+    if (inp.softUp) soft = false;
+    if (inp.pressL) heldL = true;
+    if (inp.pressR) heldR = true;
+    if (inp.softDn) soft = true;
+    const bits = toSimBits(inp, heldL, heldR, soft);
+    BioSim.step(simA, bits); BioSim.step(simB, bits);
+    if (simA.mode === 'over' && simB.mode === 'over') break;
+  }
+  const hA = hash(simA), hB = hash(simB);
+  if (hA !== hB) return 'final hashes differ (A/B first 100): ' + hA.slice(0, 100) + ' || ' + hB.slice(0, 100);
+  return null;
+});
+
+vtest('same bag: two sims, same match seed ⇒ identical piece sequence', () => {
+  const seed = 0xB465EED;
+  const a = BioSim.init(seed, { versus: true }), b = BioSim.init(seed, { versus: true });
+  BioSim.start(a); BioSim.start(b);
+  const seqA = [], seqB = [];
+  for (let t = 0; t < 8000; t++) { // ~6 gravity-only spawns (level 1 ≈ 1.0 s/row)
+    BioSim.step(a, 0); for (const e of a.events.splice(0)) if (e.t === 'spawn') seqA.push(e.type);
+    BioSim.step(b, 0); for (const e of b.events.splice(0)) if (e.t === 'spawn') seqB.push(e.type);
+  }
+  if (seqA.length < 5) return 'too few spawns: ' + seqA.length;
+  if (JSON.stringify(seqA) !== JSON.stringify(seqB)) return 'bags diverged: ' + seqA + ' vs ' + seqB;
+  if (JSON.stringify(a.queue) !== JSON.stringify(b.queue) || JSON.stringify(a.bag) !== JSON.stringify(b.bag))
+    return 'queue/bag diverged: ' + JSON.stringify(a.queue) + '/' + JSON.stringify(a.bag);
+  return null;
+});
+
+function runVersusTests() {
+  let pass = true;
+  for (const [name, fn] of VTESTS) {
+    let err = null;
+    try { err = fn(); } catch (e) { err = 'threw: ' + e.message; }
+    if (err) { pass = false; console.log('FAIL versus: ' + name + ' — ' + err); }
+    else console.log('PASS versus: ' + name);
+  }
+  return pass;
+}
+
 let allPass = true;
 for (const mode of MODES) {
   const r = runMode(mode);
@@ -318,6 +503,7 @@ for (const mode of MODES) {
 }
 const tet = tetrisBreatherTest();
 allPass = allPass && tet.pass;
+allPass = allPass && runVersusTests(); // V0 versus gate (append-only section above)
 console.log(`${tet.pass ? 'PASS' : 'FAIL'} tetris-breather: scripted 4-line clear — ` +
   `mismatches=${tet.mismatches}, clearN=${tet.clearN}, tetrises=${tet.tetrises}, score=${tet.score}` +
   (tet.firstDiff ? ` firstDiff@${tet.firstDiff.tick}=${JSON.stringify(tet.firstDiff.diff)}` : '') +
