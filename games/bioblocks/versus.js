@@ -58,7 +58,7 @@
     wantRematchMe: false, wantRematchOpp: false,
     myScore: 0, myLines: 0, oppScore: 0, oppLines: 0,
     sent: 0, recv: 0, maxCombo: 0,
-    chatOpen: false, readySent: false
+    chatOpen: false, readySent: false, chatUnread: 0
   };
   window.__bbVs = V;
   window.__bbVsOn = false;   // startGame reads this to pass versus:true
@@ -187,9 +187,16 @@
     V.over = false; V.paused = false; V.active = true;
     V.myScore = 0; V.myLines = 0; V.oppScore = 0; V.oppLines = 0;
     V.sent = 0; V.recv = 0; V.maxCombo = 0; V.seq = 0;
+    V.chatUnread = 0;
     window.__bbVsOn = true; window.__bbVsSeed = seed;
     hide('vsLobby'); hide('vsPause'); hide('vsResult');
     el('vsHud').classList.remove('hidden');
+    // header chat button: visible in versus on narrow screens.
+    var hc = el('hdrChat');
+    if (hc) {
+      hc.classList.remove('hidden');
+      var badge = el('hdrChatBadge'); if (badge) badge.classList.add('hidden');
+    }
     setHud();
     // Re-init the sim with the DO seed + versus:true (the index.html hook).
     if (window.__bbStartGame) window.__bbStartGame();
@@ -253,6 +260,12 @@
     var text = m.text || (QUICK[m.quick] || m.quick || '');
     addChatLog(from, text, m.quick ? 'chip' : 'text');
     if (m.quick) toast('💬 ' + from + ': ' + (QUICK[m.quick] || m.quick), 2400);
+    // unread badge on the header chat button
+    if (!V.chatOpen) {
+      V.chatUnread++;
+      var badge = el('hdrChatBadge');
+      if (badge) { badge.textContent = V.chatUnread; badge.classList.remove('hidden'); }
+    }
   }
 
   function onPong(m) { /* latency echo; no UI needed */ }
@@ -310,15 +323,18 @@
   }
   function setHud() {
     var o = el('vsHudOpp'), sc = el('vsHudScore'), gb = el('vsHudGarbage');
-    if (o) o.textContent = 'OPP: ' + (V.oppName || '—');
+    var narrow = window.innerWidth <= 900;
+    if (o) o.textContent = narrow ? (V.oppName || '—') : 'OPP: ' + (V.oppName || '—');
     if (sc) {
       var s = simState();
-      sc.textContent = 'YOU ' + (s ? s.score : V.myScore) + ' · OPP ' + V.oppScore;
+      sc.textContent = narrow
+        ? (s ? s.score : V.myScore) + '·' + V.oppScore
+        : 'YOU ' + (s ? s.score : V.myScore) + ' · OPP ' + V.oppScore;
     }
     if (gb) {
       var s2 = simState();
       var pend = (s2 && s2.vs) ? s2.vs.pendingIn.reduce(function (a, b) { return a + b.rows; }, 0) : 0;
-      gb.textContent = 'GARBAGE IN ' + pend;
+      gb.textContent = narrow ? 'IN ' + pend : 'GARBAGE IN ' + pend;
     }
     // lobby opponent slot
     var on = el('vsOppName'); if (on) on.textContent = (V.oppName && V.oppName !== '—') ? V.oppName : 'AWAITING…';
@@ -481,9 +497,11 @@
   }
   function endMatch() {
     V.active = false; V.over = false; V.paused = false;
+    V.chatUnread = 0;
     window.__bbVsOn = false; window.__bbVsSeed = null;
     hide('vsLobby'); hide('vsPause'); hide('vsResult');
     el('vsHud').classList.add('hidden');
+    var hc = el('hdrChat'); if (hc) hc.classList.add('hidden');
     if (V.ws) { try { V.ws.close(); } catch (e) { } V.ws = null; }
   }
 
@@ -527,6 +545,12 @@
   V.sendReady = sendReady;
 
   // ---- UI bindings ----
+  function openChat() {
+    V.chatOpen = true; V.chatUnread = 0;
+    var badge = el('hdrChatBadge'); if (badge) badge.classList.add('hidden');
+    show('vsChat'); buildChips(el('vsChatChips'));
+    var ti = el('vsChatText'); if (ti) ti.disabled = !V.paused && !V.over;
+  }
   function bind() {
     var r = el('vsReady'); if (r) r.onclick = function () { if (tok()) sendReady(); };
     var c = el('vsCancel'); if (c) c.onclick = function () { endMatch(); };
@@ -559,11 +583,9 @@
     var rm = el('vsRematch'); if (rm) rm.onclick = function () { sendRematch(); };
     var gg = el('vsGG'); if (gg) gg.onclick = function () { sendChat('gg', null); };
     var bk = el('vsBack'); if (bk) bk.onclick = function () { endMatch(); location.reload(); };
-    var cb = el('vsChatBtn'); if (cb) cb.onclick = function () {
-      V.chatOpen = true; show('vsChat'); buildChips(el('vsChatChips'));
-      // text input only while paused/over.
-      var ti = el('vsChatText'); if (ti) ti.disabled = !V.paused && !V.over;
-    };
+    var cb = el('vsChatBtn'); if (cb) cb.onclick = openChat;
+    // header chat button (narrow screens): same action as vsChatBtn.
+    var hc = el('hdrChat'); if (hc) hc.onclick = openChat;
     var cc = el('vsChatClose'); if (cc) cc.onclick = function () { V.chatOpen = false; hide('vsChat'); };
     var cs = el('vsChatSend'); if (cs) cs.onclick = function () {
       var ti = el('vsChatText'); if (!ti) return;
