@@ -101,18 +101,28 @@
   function connect() {
     if (V.ws) { try { V.ws.close(); } catch (e) { } V.ws = null; }
     var url = wsBase() + '/api/versus/ws?room=' + encodeURIComponent(V.room) + '&ticket=' + encodeURIComponent(V.ticket);
-    try { V.ws = new WebSocket(url); } catch (e) { return; }
-    V.ws.onopen = function () { V.lastPing = Date.now(); V._reconT = null; };
-    V.ws.onmessage = function (ev) { var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
-    V.ws.onclose = function () { onSocketClose(); };
-    V.ws.onerror = function () { };
+    var ws;
+    try { ws = new WebSocket(url); } catch (e) { return; }
+    V.ws = ws;
+    // FIX 3: stale-socket guard — if V.ws changed (a newer socket replaced
+    // this one), ignore messages/closes from the old socket. Code 4000
+    // ("replaced") never triggers a reconnect.
+    ws.onopen = function () { if (V.ws !== ws) return; V.lastPing = Date.now(); V._reconT = null; };
+    ws.onmessage = function (ev) { if (V.ws !== ws) return; var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
+    ws.onclose = function (ev) { if (V.ws !== ws) return; onSocketClose(ev); };
+    ws.onerror = function () { };
   }
-  function onSocketClose() {
+  function onSocketClose(ev) {
     V.ws = null;
     if (V.over) return;
     if (!V.active && !V.room) return;
-    // We dropped. The DO marks us away for the other side (20s grace). Reconnect
-    // with a fresh ticket for the SAME room (join works for seated players).
+    // FIX 3: code 4000 = "replaced" — a new socket took over. Don't reconnect.
+    if (ev && ev.code === 4000) return;
+    // Reconnect counter: >3 in 10s = log loudly (the gap that let this ship).
+    var now = Date.now();
+    if (!V._reconWindow || now - V._reconWindow > 10000) { V._reconWindow = now; V._reconCount = 0; }
+    V._reconCount++;
+    if (V._reconCount > 3) console.warn('[versus] >3 reconnects in 10s — possible socket flapping', { count: V._reconCount, room: V.room, code: V.code });
     if (V._reconT) return;
     V._reconT = setTimeout(async function () {
       V._reconT = null;
@@ -137,6 +147,8 @@
       case 'resumed': onResumed(m); break;
       case 'opp_away': onOppAway(m); break;
       case 'opp_back': onOppBack(m); break;
+      case 'opp_join': onOppJoin(m); break;
+      case 'lobby': onLobby(m); break;
       case 'snap_req': onSnapReq(m); break;
       case 'result': onResult(m); break;
       case 'rematch_offer': onRematchOffer(m); break;
@@ -147,7 +159,8 @@
 
   // room = WELCOME on connect/reconnect. Full match state -> resync everything.
   function onRoom(m) {
-    V.room = m.code || V.room;
+    // FIX 4: V.room is 'vs-CODE' (the DO name). m.code is the 4-char code.
+    // Do NOT overwrite V.room with m.code — that breaks the WS URL on reconnect.
     V.code = m.code || V.code;
     V.seat = m.you ? m.you.id : null;
     V.opp = m.opp || null;
@@ -178,6 +191,43 @@
     }
     // lobby: show the lobby overlay (we're seated, waiting for both ready).
     showLobby();
+    // FIX 5: if we already sent ready, resend it (the DO may have lost it
+    // during the socket drop). This is idempotent — the DO just re-sets
+    // readyA/readyB to true.
+    if (V.readySent) send({ t: 'ready' });
+  }
+
+  // FIX 5: opp_join = the other seat just connected (first time, not a
+  // reconnect). Update our opponent identity + lobby UI live.
+  function onOppJoin(m) {
+    V.opp = m.opp || null;
+    V.oppName = (m.opp && (m.opp.handle || m.opp.name)) || '—';
+    setHud();
+    toast((V.oppName || 'OPPONENT') + ' JOINED', 2500);
+    // If we're in the lobby, refresh the lobby display.
+    var lobby = el('vsLobby');
+    if (lobby && !lobby.classList.contains('hidden')) showLobby();
+  }
+
+  // FIX 5: lobby = who's ready. Update the READY button + lobby display.
+  function onLobby(m) {
+    var youReady = !!(m.ready && m.ready.you);
+    var oppReady = !!(m.ready && m.ready.opp);
+    V.readySent = youReady;
+    var ready = el('vsReady');
+    if (ready) {
+      if (youReady) {
+        ready.textContent = 'READY ✓ · WAITING FOR ' + (V.oppName || 'OPP');
+        ready.disabled = true;
+      } else {
+        ready.textContent = 'READY';
+        ready.disabled = false;
+        ready.onclick = function () { if (tok()) sendReady(); };
+      }
+    }
+    // Update the lobby opponent slot with ready status.
+    var on = el('vsOppName');
+    if (on) on.textContent = (V.oppName && V.oppName !== '—') ? V.oppName + (oppReady ? ' ✓' : '') : 'AWAITING…';
   }
 
   // start = match start OR rematch (new seed). DO-generated; client never seeds.
@@ -352,6 +402,11 @@
         ready.disabled = false;
         ready.onclick = signInNext;
         el('vsLobbyHint').textContent = 'SIGN IN TO HOST · P / ESC CANCEL';
+      } else if (V.readySent) {
+        // FIX 5: already ready — show waiting state.
+        ready.textContent = 'READY ✓ · WAITING FOR ' + (V.oppName || 'OPP');
+        ready.disabled = true;
+        el('vsLobbyHint').textContent = 'WAITING FOR OPPONENT · P / ESC CANCEL';
       } else {
         ready.textContent = 'READY';
         ready.disabled = false;
@@ -359,6 +414,9 @@
         el('vsLobbyHint').textContent = 'P / ESC CANCEL · SHARE THE CODE';
       }
     }
+    // Update the lobby opponent slot.
+    var on = el('vsOppName');
+    if (on) on.textContent = (V.oppName && V.oppName !== '—') ? V.oppName : 'AWAITING…';
   }
   function showPause(by) {
     show('vsPause');
