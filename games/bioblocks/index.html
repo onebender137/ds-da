@@ -2518,7 +2518,39 @@ window.__tl={
  soft:on=>{softHeld=!!on;return 'ok';},
  hold:()=>{pendingPress.add('hold');return 'queued';},
  addScore:n=>{return G.score;},
- gameOver:()=>{if(G.mode!=='OVER'&&G.mode!=='OVER_ANIM')gameOver();return 'over';}
+ gameOver:()=>{if(G.mode!=='OVER'&&G.mode!=='OVER_ANIM')gameOver();return 'over';},
+ // real-time recorder (dropblock pattern) — wraps BioSim.step, records [tick,bits]
+ // change events. UNCONDITIONAL (not dev-gated): the challenge finish path reads
+ // __dsdaGetRunLog on the prod page (no ?dev=1), so the recorder must exist in prod.
+ recordStart() {
+   const L = { events: [], bits: 0, steps: 0, t0: null, tEnd: null };
+   const orig = BioSim.step;
+   BioSim.step = (s, b) => {
+     const now = performance.now();
+     if (L.t0 === null) L.t0 = now;
+     L.tEnd = now;
+     L.steps++;
+     if (b !== L.bits) { L.events.push([s.tick, b]); L.bits = b; }
+     return orig(s, b);
+   };
+   L.restore = () => { BioSim.step = orig; };
+   window.__rec = L;
+   return 'recording';
+ },
+ recordStop() {
+   const L = window.__rec;
+   if (L && L.restore) L.restore();
+   window.__rec = null;
+   const s = simState;
+   const wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
+   return {
+     seed: lastSeed, events: L ? L.events : [],
+     score: s ? s.score : 0, ticks: s ? s.tick : 0,
+     phase: s ? s.mode : null,
+     wallSec: +wallSec.toFixed(3),
+     rate: wallSec > 0 ? +(L.steps / wallSec).toFixed(4) : null,
+   };
+ }
 };
 // dev-only hooks (cheat surface — ?dev=1 only; the Phase 1 recorder reads
 // window.__dsdaTick, not these)
@@ -2820,37 +2852,7 @@ if(DEV)Object.assign(window.__tl,{
    const gx = ghostTarget.x, gy = ghostTarget.y;
    const ok = Math.abs(gx - expX) < 1e-3 && Math.abs(gy - expY) < 1e-3;
    return { ok, ghost: [gx, gy], sim: [expX, expY], dropDist: d, ghostVisible };
- },
- // real-time recorder (dropblock pattern) — wraps BioSim.step, records [tick,bits] change events.
- recordStart() {
-   const L = { events: [], bits: 0, steps: 0, t0: null, tEnd: null };
-   const orig = BioSim.step;
-   BioSim.step = (s, b) => {
-     const now = performance.now();
-     if (L.t0 === null) L.t0 = now;
-     L.tEnd = now;
-     L.steps++;
-     if (b !== L.bits) { L.events.push([s.tick, b]); L.bits = b; }
-     return orig(s, b);
-   };
-   L.restore = () => { BioSim.step = orig; };
-   window.__rec = L;
-   return 'recording';
- },
- recordStop() {
-   const L = window.__rec;
-   if (L && L.restore) L.restore();
-   window.__rec = null;
-   const s = simState;
-   const wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
-   return {
-     seed: lastSeed, events: L ? L.events : [],
-     score: s ? s.score : 0, ticks: s ? s.tick : 0,
-     phase: s ? s.mode : null,
-     wallSec: +wallSec.toFixed(3),
-     rate: wallSec > 0 ? +(L.steps / wallSec).toFixed(4) : null,
-   };
- },
+  }
 });
 window.__dsdaStartRunLog = () => (window.__tl && window.__tl.recordStart) ? window.__tl.recordStart() : null;
 window.__dsdaGetRunLog = () => (window.__tl && window.__tl.recordStop) ? window.__tl.recordStop() : null;
