@@ -377,6 +377,79 @@ vtest('partial batch: 12 queued → 8 applied on one lock, 4 stay queued', () =>
   return null;
 });
 
+vtest('multi-batch apply: 2+3+1 queued → one lock applies all 6, per-batch holes', () => {
+  const sim = vsPlayingSim(0x7005);
+  sim.grid = emptyGrid22(); sim.cells = [];
+  const odef = BioSim.PIECES.O;
+  sim.piece = { type: 'O', n: odef.n, cells: odef.cells.map(c => [...c]), rot: 0, px: 0, py: 16 };
+  sim.lockT = 0; sim.gravAcc = 0;
+  BioSim.queueGarbage(sim, 2, 1);
+  BioSim.queueGarbage(sim, 3, 4);
+  BioSim.queueGarbage(sim, 1, 8);
+  BioSim.step(sim, 32); // hard drop → non-clearing lock → applies all 3 batches
+  if (sim.mode === 'over') return 'unexpected over';
+  if (sim.vs.pendingIn.length !== 0) return 'pendingIn: ' + JSON.stringify(sim.vs.pendingIn);
+  if (sim.vs.recvTotal !== 6) return 'recvTotal ' + sim.vs.recvTotal + ' (want 6)';
+  const evs = sim.events.filter(e => e.t === 'garbage');
+  if (evs.length !== 3) return 'garbage events: ' + JSON.stringify(evs);
+  if (evs[0].rows !== 2 || evs[0].hole !== 1) return 'ev1: ' + JSON.stringify(evs[0]);
+  if (evs[1].rows !== 3 || evs[1].hole !== 4) return 'ev2: ' + JSON.stringify(evs[1]);
+  if (evs[2].rows !== 1 || evs[2].hole !== 8) return 'ev3: ' + JSON.stringify(evs[2]);
+  // final layout: batch 3 (1r, hole 8) @21; batch 2 (3r, hole 4) @18-20; batch 1 (2r, hole 1) @16-17
+  const want = { 21: 8, 20: 4, 19: 4, 18: 4, 17: 1, 16: 1 };
+  for (const [gyS, hole] of Object.entries(want)) {
+    const gy = +gyS;
+    for (let gx = 0; gx < 10; gx++) {
+      const c = sim.grid[gy][gx], wantG = gx !== hole;
+      if (wantG !== !!c || (c && c.type !== 'G')) return `grid[${gy}][${gx}]=${c && c.type} want ${wantG ? 'G' : 'null'} (hole ${hole})`;
+    }
+  }
+  // O locked at 20,21 then shifted up 6 → 14,15 cols 0-1; everything else empty
+  for (let gy = 0; gy < 22; gy++) for (let gx = 0; gx < 10; gx++) {
+    const inWant = want[gy] !== undefined, isO = (gy === 14 || gy === 15) && gx < 2;
+    const c = sim.grid[gy][gx];
+    if (inWant || isO) continue;
+    if (c) return `grid[${gy}][${gx}]=${c.type} should be empty`;
+  }
+  if (sim.cells.filter(c => c.type === 'G').length !== 54) return 'G count ' + sim.cells.filter(c => c.type === 'G').length + ' (want 54)';
+  for (const c of sim.cells) if (!c.dying && sim.grid[c.gy][c.gx] !== c) return `cell ${c.type}@${c.gx},${c.gy} missing from grid`;
+  return null;
+});
+
+vtest('cap 8 across batches: 6+6 queued → one lock applies 6+2, 2nd batch left with 4', () => {
+  const sim = vsPlayingSim(0x7006);
+  sim.grid = emptyGrid22(); sim.cells = [];
+  const odef = BioSim.PIECES.O;
+  sim.piece = { type: 'O', n: odef.n, cells: odef.cells.map(c => [...c]), rot: 0, px: 0, py: 16 };
+  sim.lockT = 0; sim.gravAcc = 0;
+  BioSim.queueGarbage(sim, 6, 2);
+  BioSim.queueGarbage(sim, 6, 6);
+  BioSim.step(sim, 32);
+  if (sim.mode === 'over') return 'unexpected over';
+  if (sim.vs.pendingIn.length !== 1 || sim.vs.pendingIn[0].rows !== 4 || sim.vs.pendingIn[0].hole !== 6)
+    return 'leftover: ' + JSON.stringify(sim.vs.pendingIn);
+  if (sim.vs.recvTotal !== 8) return 'recvTotal ' + sim.vs.recvTotal + ' (want 8)';
+  const evs = sim.events.filter(e => e.t === 'garbage');
+  if (evs.length !== 2 || evs[0].rows !== 6 || evs[0].hole !== 2 || evs[1].rows !== 2 || evs[1].hole !== 6)
+    return 'events: ' + JSON.stringify(evs);
+  // layout: batch 2 (2r, hole 6) @20-21; batch 1 (6r, hole 2) @14-19; O at 12,13 cols 0-1
+  const want = { 21: 6, 20: 6, 19: 2, 18: 2, 17: 2, 16: 2, 15: 2, 14: 2 };
+  for (const [gyS, hole] of Object.entries(want)) {
+    const gy = +gyS;
+    for (let gx = 0; gx < 10; gx++) {
+      const c = sim.grid[gy][gx], wantG = gx !== hole;
+      if (wantG !== !!c || (c && c.type !== 'G')) return `grid[${gy}][${gx}]=${c && c.type} want ${wantG ? 'G' : 'null'} (hole ${hole})`;
+    }
+  }
+  for (let gy = 0; gy < 22; gy++) for (let gx = 0; gx < 10; gx++) {
+    const inWant = want[gy] !== undefined, isO = (gy === 12 || gy === 13) && gx < 2;
+    if ((inWant || isO) || !sim.grid[gy][gx]) continue;
+    return `grid[${gy}][${gx}]=${sim.grid[gy][gx].type} should be empty`;
+  }
+  if (sim.cells.filter(c => c.type === 'G').length !== 72) return 'G count ' + sim.cells.filter(c => c.type === 'G').length + ' (want 72)';
+  return null;
+});
+
 vtest('top-out by garbage triggers over', () => {
   const sim = vsPlayingSim(0x7002);
   const grid = emptyGrid22(), cells = [];

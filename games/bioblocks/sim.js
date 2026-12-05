@@ -94,6 +94,9 @@
     combo: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5],   // by combo index, capped at 5
     perfect: 10,                                   // flat, replaces the line value
   };
+  Object.freeze(ATTACK_TABLE.lines);
+  Object.freeze(ATTACK_TABLE.combo);
+  Object.freeze(ATTACK_TABLE); // shared default — drivers get a clone (see init)
 
   // Pure: lines, b2b-tetris, combo index, perfect clear, optional table override.
   function attackFor(n, b2b, combo, perfect, table) {
@@ -135,7 +138,7 @@
         pendingIn: [],   // {rows, hole} batches, oldest first (queueGarbage)
         sentTotal: 0,    // rows sent as attacks (after local cancel), for the end card
         recvTotal: 0,    // rows applied to this board
-        table: opts.attackTable || ATTACK_TABLE,
+        table: opts.attackTable || JSON.parse(JSON.stringify(ATTACK_TABLE)), // clone: never share the frozen default
       };
     }
     return s;
@@ -408,31 +411,37 @@
     s.vs.pendingIn.push({ rows: rows | 0, hole: hole | 0 });
   }
 
-  // Apply up to 8 queued rows (oldest batch first; partial batches shrink). Guideline
-  // behaviour: a clearing lock HOLDS incoming garbage, so this runs from lockPiece's
-  // no-clear branch only — never from finishClear. Rebuild pattern mirrors startClear
-  // (shift the cell list, rebuild the grid; no in-place shift).
+  // Apply up to 8 queued rows PER LOCK, across batches (oldest first; a partial
+  // batch shrinks and keeps its hole). Guideline behaviour: a clearing lock HOLDS
+  // incoming garbage, so this runs from lockPiece's no-clear branch only — never
+  // from finishClear. Rebuild pattern mirrors startClear (shift the cell list,
+  // rebuild the grid; no in-place shift). One {t:'garbage'} event per batch.
   function applyGarbage() {
     if (!s0.vs || !s0.vs.pendingIn.length) return;
-    const batch = s0.vs.pendingIn[0];
-    const rows = Math.min(8, batch.rows);
-    if (rows < batch.rows) batch.rows -= rows; else s0.vs.pendingIn.shift();
-    const live = s0.cells.filter(c => !c.dying);
-    live.forEach(c => { c.gy -= rows; });
-    s0.grid = emptyGrid();
-    live.forEach(c => { if (c.gy >= 0) s0.grid[c.gy][c.gx] = c; });
-    for (let r = 0; r < rows; r++) {
-      const gy = ROWS - 1 - r;
-      for (let gx = 0; gx < COLS; gx++) {
-        if (gx === batch.hole) continue;
-        const cell = { gx, gy, type: 'G' };
-        s0.cells.push(cell);
-        s0.grid[gy][gx] = cell;
+    let applied = 0;
+    while (applied < 8 && s0.vs.pendingIn.length) {
+      const batch = s0.vs.pendingIn[0];
+      const rows = Math.min(8 - applied, batch.rows);
+      if (rows < batch.rows) batch.rows -= rows; else s0.vs.pendingIn.shift();
+      // re-snapshot each pass: G cells from earlier batches shift with the rest
+      const live = s0.cells.filter(c => !c.dying);
+      live.forEach(c => { c.gy -= rows; });
+      s0.grid = emptyGrid();
+      live.forEach(c => { if (c.gy >= 0) s0.grid[c.gy][c.gx] = c; });
+      for (let r = 0; r < rows; r++) {
+        const gy = ROWS - 1 - r;
+        for (let gx = 0; gx < COLS; gx++) {
+          if (gx === batch.hole) continue;
+          const cell = { gx, gy, type: 'G' };
+          s0.cells.push(cell);
+          s0.grid[gy][gx] = cell;
+        }
       }
+      s0.vs.recvTotal += rows;
+      s0.events.push({ t: 'garbage', rows, hole: batch.hole });
+      applied += rows;
     }
-    s0.vs.recvTotal += rows;
-    s0.events.push({ t: 'garbage', rows, hole: batch.hole });
-    if (live.some(c => c.gy < 0)) gameOver(); // top-out by garbage
+    if (s0.cells.some(c => !c.dying && c.gy < 0)) gameOver(); // top-out by garbage
   }
 
   function updateDAS() {
