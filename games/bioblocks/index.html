@@ -676,6 +676,10 @@ html.bb-touch-off #touchbar{display:none!important}
   </div>
   <div id="vsQrWrap" class="hidden" style="text-align:center;margin:8px 0"></div>
   <button id="vsReady" class="btn primary wide" disabled>READY</button>
+  <div class="menuRow" id="vsJoinRow" style="gap:6px">
+   <input id="vsJoinCode" type="text" maxlength="4" style="width:72px;text-align:center;text-transform:uppercase;font:700 16px ui-monospace,monospace;background:rgba(0,29,45,.8);border:1px solid rgba(0,229,255,.4);color:#9fe8ff;border-radius:6px;padding:4px 6px" placeholder="CODE">
+   <button id="vsJoinBtn" class="btn ghost" style="flex:1">JOIN WITH CODE</button>
+  </div>
   <div class="menuRow"><button id="vsCancel" class="btn danger">CANCEL</button></div>
   <p class="pauseKeys" id="vsLobbyHint">P / ESC CANCEL · SIGN IN TO HOST</p>
  </div>
@@ -1094,10 +1098,11 @@ function buildGeometries(){
  const c1=new THREE.CylinderGeometry(.048,.048,1.02,10,1,true);c1.translate(.075,0,0);
  const c2=c1.clone();c2.translate(-.15,0,0);
  bondGeo=mergeGeometries([c1,c2]);
- // versus: cheap grey "dead tissue" G cells (own box + unlit basic material —
- // no sprite/ring/emissive, so they cost ~one draw call and render under LOW).
- garbageGeo=new THREE.BoxGeometry(.92,.92,.92);
- garbageMat=new THREE.MeshBasicMaterial({color:0x5a6a72});
+ // versus: grey "dead tissue" G cells — same atom sphere geometry as normal
+ // pieces, desaturated dark-grey material + faint dim halo (skip sprite under
+ // gfx Low). Same footprint as every other block — "dead tissue", not a brick.
+ garbageGeo=sphereGeo; // reuse the .36 sphere (same size as normal atoms)
+ garbageMat=new THREE.MeshStandardMaterial({color:0x3a4a52,emissive:0x1a2a32,emissiveIntensity:.25,roughness:.55,metalness:.12});
  garbagePool=[];
 }
 function acquireAtom(type,parent){
@@ -1471,6 +1476,7 @@ function emptyGrid(){return Array.from({length:ROWS},()=>Array(COLS).fill(null))
 // equivalence vs v1 @ 848b770 at 60 Hz.
 let simState = BioSim.init(cryptoSeed(), { startLevel: G.startLevel }); // menu-state sim; startGame() re-inits per run
 let simAcc = 0;               // fixed-timestep accumulator (rAF delta -> 60 Hz steps)
+let _garbageDirty = false;    // set by handleSimEvents on 'garbage'; consumed by the sync pass
 let challengeSeed = null;     // set by the challenge harness; null = crypto seed per run
 let lastSeed = null;          // seed of the current run (the gate recorder needs it)
 function cryptoSeed() { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] >>> 0; }
@@ -1551,10 +1557,17 @@ function createCellVisual(simCell, gx, gy) {
  // the live sim object used ONLY for identity (the clear can shift its gy in the
  // same step, so we must not read its position for placement).
  if(simCell.type==='G'){
-  // versus: cheap grey dead-tissue cell — own box mesh, no sprite/ring/emissive.
+  // versus: grey "dead tissue" — same atom sphere + faint dim halo (skip
+  // sprite under gfx Low). Same footprint as every other block.
   const m=garbagePool.pop()||new THREE.Mesh(garbageGeo,garbageMat);
+  m.rotation.y=-Math.PI/2; // match normal atom orientation
   m.position.set(wx(gx),wy(gy),0);m.visible=true;atomLayer.add(m);
-  const cell={gx,gy,atom:{mesh:m,sprite:null},target:new THREE.Vector3(wx(gx),wy(gy),0),settled:true,squash:0,dying:false,deathT:0,bonds:[],type:'G',sim:simCell,cheap:true};
+  let sprite=null;
+  if(!(GFX&&GFX.profile==='LOW')){
+   sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:glowMat.I?glowMat.I.map:glowMat[TYPES[0]].map,color:0x3a4a52,blending:THREE.AdditiveBlending,transparent:true,opacity:.12,depthWrite:false,fog:false}));
+   sprite.scale.set(1.2,1.2,1);sprite.position.copy(m.position);atomLayer.add(sprite);
+  }
+  const cell={gx,gy,atom:{mesh:m,sprite:sprite||null},target:new THREE.Vector3(wx(gx),wy(gy),0),settled:true,squash:0,dying:false,deathT:0,bonds:[],type:'G',sim:simCell,cheap:true};
   cellVisual.set(simCell,cell);G.cells.push(cell);return cell;
  }
  const a=acquireAtom(simCell.type,atomLayer);
@@ -1566,9 +1579,10 @@ function createCellVisual(simCell, gx, gy) {
  return cell;
 }
 function releaseCellVisual(c){
- // versus: cheap G cells return their box mesh to garbagePool (no sprite);
- // normal cells go through releaseAtom.
- if(c.cheap){const m=c.atom.mesh;m.visible=false;if(m.parent)m.parent.remove(m);garbagePool.push(m);}
+ // versus: G cells return their mesh to garbagePool + remove the halo sprite.
+ // Normal cells go through releaseAtom.
+ if(c.cheap){const m=c.atom.mesh;m.visible=false;if(m.parent)m.parent.remove(m);garbagePool.push(m);
+  if(c.atom.sprite){const sp=c.atom.sprite;sp.visible=false;if(sp.parent)sp.parent.remove(sp);}}
  else releaseAtom(c.atom);
 }
 function releaseBondObj(bond){
@@ -1683,16 +1697,10 @@ function handleSimEvents(){
    case 'go': audio.go(); break;
    case 'over': gameOver(); break;
    case 'garbage': {
-     // sim already pushed the G cells into simState.grid + simState.cells.
-     // Rebuild the visual from the grid for identity, one cheap mesh per cell.
-     for(let r=0;r<ev.rows;r++){
-       const gy=BioSim.ROWS-1-r;
-       for(let gx=0;gx<BioSim.COLS;gx++){
-         if(gx===ev.hole) continue;
-         const sc=simState.grid[gy]&&simState.grid[gy][gx];
-         if(sc&&sc.type==='G'&&!cellVisual.has(sc)) createCellVisual(sc,gx,gy);
-       }
-     }
+     // sim already pushed the G cells + shifted all live cells up by ev.rows.
+     // The per-event scan is wrong (multi-batch, re-target). Flag it — the
+     // sync pass after handleSimEvents() does ONE grid-wide reconciliation.
+     _garbageDirty = true;
      if(window.__bbVs) window.__bbVs.onGarbageApplied(ev);
      break;
    }
@@ -1715,6 +1723,45 @@ function handleSimEvents(){
   }
  }
  evs.length=0;
+}
+/* ---------- garbage sync pass: ONE grid-wide reconciliation ----------
+   The sim has already shifted every live cell up by ev.rows and pushed the
+   G cells into the grid. The old per-event scan only created visuals for the
+   new G cells — existing atoms stayed put, so the visible stack disagreed
+   with the sim stack (the "prediction is off" Bender saw). This pass fixes
+   both: re-target every surviving visual to its new sim gy, create visuals
+   for any G cells that lack one, then refresh the ghost. */
+function garbageSyncPass(){
+ if(!_garbageDirty)return;
+ _garbageDirty=false;
+ // 1. Re-target every non-dying visual cell to its sim position.
+ G.cells.forEach(function(c){
+  if(c.dying)return;
+  c.gy=c.sim.gy;
+  c.target.set(wx(c.gx),wy(c.gy),0);
+  c.settled=false; // animate the rise
+ });
+ // 2. Create visuals for any grid cell with type 'G' that has no cellVisual.
+ for(var gy=0;gy<ROWS;gy++)for(var gx=0;gx<COLS;gx++){
+  var sc=simState.grid[gy]&&simState.grid[gy][gx];
+  if(sc&&sc.type==='G'&&!cellVisual.has(sc))createCellVisual(sc,sc.gx,sc.gy);
+ }
+ // 3. Refresh the ghost (uses BioSim.dropDist = sim truth).
+ computeGhost();
+ // 4. Dev assert (?dev=1): every grid cell's visual target must match wy(sim gy).
+ if(DEV){
+  for(var gy2=0;gy2<ROWS;gy2++)for(var gx2=0;gx2<COLS;gx2++){
+   var sc2=simState.grid[gy2]&&simState.grid[gy2][gx2];
+   if(!sc2)continue;
+   var vc=cellVisual.get(sc2);
+   if(vc&&!vc.dying){
+    var expectedY=wy(sc2.gy);
+    if(Math.abs(vc.target.y-expectedY)>.01){
+     console.warn('[bioblocks:dev] garbage sync assert: cell ('+gx2+','+gy2+') target.y='+vc.target.y.toFixed(3)+' != wy(sim.gy)='+expectedY.toFixed(3));
+    }
+   }
+  }
+ }
 }
 /* ---------- sim state -> renderer mirror (every frame) ---------- */
 function syncFromSim(){
@@ -2429,6 +2476,7 @@ function loop(){
   }
   if(steps===6)simAcc=0; // can't keep up — drop the frame
   handleSimEvents();
+  garbageSyncPass();
  }
  syncFromSim();
  if(window.__bbVs && window.__bbVs.onFrame) window.__bbVs.onFrame(); // versus: ping + mirror snap
@@ -2665,7 +2713,7 @@ if(DEV)Object.assign(window.__tl,{
  // deterministic driving (Phase 1 recorder shape): freeze the rAF sim step and
  // step the sim directly, one bit per call — identical to Node
  freeze:on=>{window.__bbFreeze=!!on;simAcc=0;return 'freeze=' + window.__bbFreeze;},
- step:b=>{if(window.__bbFreeze&&simState&&simState.mode!=='over'){BioSim.step(simState,b>>>0||0);handleSimEvents();syncFromSim();}return simState?simState.tick:-1;},
+ step:b=>{if(window.__bbFreeze&&simState&&simState.mode!=='over'){BioSim.step(simState,b>>>0||0);handleSimEvents();garbageSyncPass();syncFromSim();}return simState?simState.tick:-1;},
  // Phase 0 bridge check: visual cell list vs sim grid (identity, per cell)
  cellCheck:()=>{
   let simN=0,bad=0;

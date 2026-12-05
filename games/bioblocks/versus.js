@@ -443,8 +443,9 @@
   // ---- boot / lifecycle ----
   function signInNext() {
     // same pattern as challenge pages: redirect to the login page with a
-    // same-origin `next` so we land back after auth.
-    var next = location.pathname + (VS_CODE ? '?vs=' + encodeURIComponent(VS_CODE) : '');
+    // same-origin `next` so we land back after auth. Preserve ALL query
+    // params (not just ?vs=) so the page re-bootstraps fully.
+    var next = location.pathname + location.search;
     location.replace('/games/challenge-login.html?next=' + encodeURIComponent(next));
   }
   function openLobby() {
@@ -529,6 +530,16 @@
   function bind() {
     var r = el('vsReady'); if (r) r.onclick = function () { if (tok()) sendReady(); };
     var c = el('vsCancel'); if (c) c.onclick = function () { endMatch(); };
+    // JOIN WITH CODE: 4-char input + button (osk.js on pad).
+    var jb = el('vsJoinBtn'); var jc = el('vsJoinCode');
+    if (jb && jc) {
+      jb.onclick = function () {
+        var code = (jc.value || '').trim().toUpperCase();
+        if (code.length < 4) { toast('ENTER 4-CODE', 1800); return; }
+        joinByCode(code);
+      };
+      jc.onkeydown = function (e) { if (e.key === 'Enter') jb.onclick(); };
+    }
     var cl = el('vsCopyLink'); if (cl) cl.onclick = function () {
       var link = location.origin + location.pathname + '?vs=' + V.code;
       if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { toast('LINK COPIED', 1800); }, function () { toast(link, 3000); });
