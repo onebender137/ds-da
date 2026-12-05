@@ -334,6 +334,16 @@ details.controls[open] summary::before{content:'▾ '}
    score/hold/next readout (#mobileStrip) stays. The stage's ResizeObserver
    refits the board automatically. */
 html.dsda-pad #touchbar{display:none!important}
+/* Manual toggle (pause menu): html.bb-touch-off is STICKY on purpose, separate
+   from html.dsda-pad — a stray finger touch must NOT bring the bar back once
+   the player chose OFF. Auto-hide still stacks on top when the toggle is ON.
+   The readout strip stays either way. */
+html.bb-touch-off #touchbar{display:none!important}
+/* The toggle button only exists where the touch bar does (coarse pointers);
+   menuRow already wraps, so the 4th button drops to a second line when the
+   row is tight — the buttons themselves never shrink. */
+#btnTouchP{display:none}
+@media (pointer:coarse){ #btnTouchP{display:inline-flex} }
 @media (max-width:900px){
  #gameRow{grid-template-columns:1fr;padding:8px;gap:8px}
  #leftPanel,#rightPanel{display:none}
@@ -523,6 +533,7 @@ html.dsda-pad #touchbar{display:none!important}
   <div class="menuRow">
    <button id="btnRestartP" class="btn ghost">RESTART</button>
    <button id="btnSoundP" class="btn ghost">SOUND: ON</button>
+   <button id="btnTouchP" class="btn ghost">TOUCH PAD: ON</button>
    <button id="btnQuitP" class="btn danger">ABORT → MENU</button>
   </div>
   <p class="pauseKeys">P / ESC RESUME · R RESTART · M SOUND</p>
@@ -1965,6 +1976,21 @@ function refreshSoundUI(){
  $('btnSoundMenu').textContent='SOUND: '+(m?'OFF':'ON');
  $('btnSoundP').textContent='SOUND: '+(m?'OFF':'ON');
 }
+/* ---------- touch pad toggle (pause menu) ----------
+   Manual show/hide for the on-screen touch bar. The auto-hide (html.dsda-pad,
+   gamepad.js) doesn't fire in every WebView (Fundy) — a sticky manual switch
+   works everywhere. Default ON (bar shown). Display-only: sim/recorder/input
+   and the #stage gestures are untouched. */
+const TOUCH_KEY='dsda:bioblocks:touchpad';
+function applyTouchPad(){
+ const off=store.get(TOUCH_KEY,false);
+ document.documentElement.classList.toggle('bb-touch-off',off);
+ $('btnTouchP').textContent='TOUCH PAD: '+(off?'OFF':'ON');
+}
+$('btnTouchP').addEventListener('click',()=>{
+ store.set(TOUCH_KEY,!store.get(TOUCH_KEY,false)); applyTouchPad();
+});
+applyTouchPad();   // boot, before the first frame — no flash of the bar
 function refreshAll(){refreshQueue();refreshHold();refreshSpecimen();refreshStats();refreshBadges();refreshPauseBtn();refreshSoundUI();$('stScore').textContent='0';$('mScore').textContent='0';$('stTime').textContent='0:00';}
 
 /* ---------- leaderboard UI ---------- */
