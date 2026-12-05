@@ -24,8 +24,7 @@
   // ---- config ----
   var q = new URLSearchParams(location.search);
   var VS_CODE = (q.get('vs') || '').trim().toUpperCase();
-  var API = (q.get('api') || window.DSDA_API_BASE ||
-    (location.protocol === 'https:' ? 'https://api.ds-da.ca' : 'http://api.ds-da.ca'));
+  var API = (q.get('api') || window.DSDA_API_BASE || '');
 
   // quick-chat chips (VS_QUICK_KEYS in the DO). quick = any phase; text = paused/over.
   var QUICK = {
@@ -73,7 +72,11 @@
         : (localStorage.getItem('dsda-token') || '');
     } catch (e) { return ''; }
   }
-  function wsBase() { return V.base.replace(/^http/, 'ws'); }
+  function wsBase() {
+    // same-origin: V.base is '' -> derive from location.origin (https→wss).
+    var b = V.base || location.origin;
+    return b.replace(/^http/, 'ws');
+  }
   function el(id) { return document.getElementById(id); }
   function simState() { return (window.__bbSim && window.__bbSim.state) ? window.__bbSim.state : null; }
   function send(o) { if (V.ws && V.ws.readyState === 1) V.ws.send(JSON.stringify(o)); }
