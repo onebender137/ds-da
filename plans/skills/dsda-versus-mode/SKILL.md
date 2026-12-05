@@ -5,9 +5,12 @@ description: Add live 1P vs 2P network multiplayer (VERSUS) to a DSDA arcade cab
 
 # DSDA VERSUS mode: making a cabinet 1P vs 2P
 
-Bioblocks was the first. Every later game reuses its parts. **Read the Bioblocks docs once** before starting:
+Bioblocks was the first, **live on ds-da.ca since Dec 5 2026** (Worker tags prod-20261205-1620, then -1703 with the
+lobby fix; sim pin 808ee78; Bender and Angel137 played two full matches on phones). Every later game reuses its parts.
+**Read the Bioblocks docs once** before starting:
 `ds-da/plans/2026-12-04_bioblocks-versus.md` (spec), `plans/2026-12-05_bioblocks-versus-roadmap.md` (runbook),
-dsda-board `src/versus.js` (the Durable Object), ds-da `games/bioblocks/versus.js` (client).
+dsda-board `src/versus.js` (the Durable Object: the protocol includes `opp_join` + `lobby`), ds-da `games/bioblocks/versus.js`
+(client). Where the spec and the live code disagree, **the live code wins**: it carries every fix below.
 
 ## 0. Classify the game first, because it decides the whole design
 | Type | Examples | Multiplayer model | Difficulty |
@@ -63,6 +66,11 @@ whether its sim has a deterministic replay sim like the challenge sims (`sim.js`
 9. Every phase has an expiry alarm (waiting, lobby, away grace, over cleanup). Nothing lives forever.
 10. `[env.staging]` does **not** inherit `durable_objects`. Add it, and prove it with `wrangler deploy --env staging --dry-run`.
 11. A DO migration probably can't be rolled back. The rollback is the `VERSUS_OFF` secret, so keep the kill switch working for every game.
+    **Never set `VERSUS_OFF` as a deploy step.** `=1` turns versus OFF. At deploy you only confirm it is unset
+    (`wrangler secret list`). It's Bender's emergency switch.
+11b. **On every connect, tell the other seat.** The welcome only goes to the connecting socket, so the other side needs
+    `{t:'opp_join', opp}` on first connect, `opp_back` after an away, and a `{t:'lobby', ready:{you,opp}}` frame to both after every
+    `ready` and on any connect while in lobby. Without it, the host never sees the joiner (that was the first live bug).
 
 **Client**
 12. API base is **same-origin**: `q.get('api') || window.DSDA_API_BASE || ''`. Never default to `https://api.ds-da.ca`.
@@ -74,6 +82,12 @@ whether its sim has a deterministic replay sim like the challenge sims (`sim.js`
     then a **render sync pass**: every visual re-targeted to the sim position, missing visuals created, ghost recomputed. Bioblocks'
     "prediction off / weird gaps" was a missing sync. Add a `?dev=1` assert that visuals == sim after every step.
 15. Injected cells/objects use the **same geometry and size** as normal ones, with a distinct dull material. No placeholder boxes.
+15b. **Stale-socket guard on the client.** `const ws = new WebSocket(url); V.ws = ws;` and every handler starts with
+    `if (V.ws !== ws) return;`. A close with code 4000 ("replaced") never reconnects. Log loudly at >3 reconnects in 10 s.
+    Without it, an old socket's onclose nulls the live one, a 1.5 s reconnect loop starts, and sends (READY!) vanish.
+    That was the second live bug, and it survived every scripted test.
+15c. Keep the room id (`vs-XXXX`) and the join code (`XXXX`) in separate fields. Never overwrite one with the other.
+    On every (re)connect while in lobby, resend `ready` if the player already pressed it.
 16. Reconnect ≠ restart. Socket drop with a live sim → keep the board and resend a snap. Page reload mid-match → counts as a loss
     (send topout, "match lost (left)"). Restarting from the seed is a reload-to-escape exploit.
 17. Keyboard/pad guards: in versus, restart/pause/menu keys go through versus-core → DO, never straight to local
@@ -82,6 +96,14 @@ whether its sim has a deterministic replay sim like the challenge sims (`sim.js`
 18. Lobby needs HOST **and** JOIN WITH CODE (osk.js on pad). The signed-out flow goes through
     `/games/challenge-login.html?next=` and keeps **all** query params, then auto-joins.
 19. The opponent mirror is a cheap 2D canvas. Never a second 3D scene (Fundy and low-end phones).
+19b. **Phone layout (412-wide portrait) rules from the Bioblocks playtests:**
+    - the mirror never covers the well: put it in the margin or the header, as big as fits (Bioblocks: 54×108 on a dark panel)
+    - HUD text ≥ 11 px; shorten labels before shrinking text, and make it obvious which score is yours (color YOU vs OPP)
+    - the radio / pause / sound controls must not collide with the versus HUD
+    - the 💬 chat button stays reachable mid-match (a header icon ≥ 36 px with an unread badge). Chat must never need a pause,
+      because pauses cost budget. Scope its CSS to versus, e.g. `html.vs-on #hdrChat`: a bare `#hdrChat{display:grid!important}`
+      beats `.hidden` and shows it in solo too. **Screenshot it in a live match**, because it can sit under the HUD.
+    - injected cells: mid-tone (Bioblocks G = #6b7c86, emissive .5) so the gap column reads at a glance. A short fading tick over the gap helps.
 20. Solo and challenge must stay byte-for-byte when `?vs` is absent. If the sim file changed: **challenge re-gate +
     `SIM_BUILDS`/`GATE_CLEARED` bump** on the Worker in the same go-live window, and before merge, one real challenge run from the
     new client **with no `?dev=1`** verified by replayd end to end (log_ref set, verified=1). "The functions exist" is not that test.
@@ -95,6 +117,18 @@ whether its sim has a deterministic replay sim like the challenge sims (`sim.js`
 23. The playtest host is `https://vs.ds-da.ca` (vs-playtest-proxy → **staging only**). Players sign in **on vs.ds-da.ca** (different
     origin, staging accounts). Angel137's phone is **not on the tailnet**, so the link must be public. Never `bigboy:port`.
 24. Feature branches carry only that feature. Radio/asset commits go on main from their own session or worktree.
+25. **Two real browser tabs/devices, plain invite link, no `?api=`** is the lobby test that matters: host in tab A, join in tab B →
+    A shows the opponent within 1 s with no refresh → both READY → both start on the same seed. Then repeat with a forced double
+    `connect()` in tab B and with A leaving + rejoining. Node bots never double-connect, which is why both live lobby bugs passed E2E.
+26. **One Danny session per working tree.** Two sessions in `~/ds-da` at once edit the same files (it happened mid-render-fix).
+    A second task gets its own session **only** if it touches a different repo or its own `git worktree`.
+27. "Re-gate" means the dsda-board-ops **real-run gate** (recorded browser runs verified by replayd under the new pin), not
+    sim.test.js + registering the sim. The recorder (`recordStart/recordStop`, `__dsdaStartRunLog/__dsdaGetRunLog`) is **never**
+    inside `if(DEV)`. After merge, one real prod run with no `?dev=1` must come back verified (log_ref set).
+28. Verifying Pages after a merge: Cloudflare can serve a stale copy, so check with a cache-busting query (`?cb=<ts>`) before
+    calling it live.
+29. Direct D1 writes (manual verdict overrides etc.) skip the endpoint's hooks (early settle, notifications). Say so in the report,
+    and log any manual override in DEPLOY.md as MANUAL.
 
 ## 4. Self-review (paste the answers in every report)
 - Game type + model chosen, and why
@@ -102,7 +136,8 @@ whether its sim has a deterministic replay sim like the challenge sims (`sim.js`
 - Protocol conformance test output
 - Scripted-opponent E2E transcript (every item in trap 21)
 - Real browser on vs.ds-da.ca: lobby → match → pause+chat → result screenshots
-- Traps 12–20 each answered yes/no with evidence
+- Traps 11b–20 and 25–28 each answered yes/no with evidence
+- 412-wide portrait screenshot **in a live match** (trap 19b) + a Claw/landscape one
 - What you could NOT verify (Fundy, pad, real phone), said plainly
 
 ## 5. Stop and wait for Bender
