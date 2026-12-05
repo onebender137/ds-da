@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BioBlocks VERSUS — V0 dev</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #11151d; --panel2: #0e1219; --border: #1f2632;
+    --fg: #d7e0ee; --muted: #7c8ba1; --accent: #4dd8e6; --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding-bottom: 24px;
+  }
+  header { width: 100%; max-width: 980px; padding: 14px 16px 6px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .04em; }
+  header h1 span { color: var(--accent); }
+  .dev-note { color: var(--muted); font-size: 12px; }
+  .spacer { flex: 1; }
+  button {
+    background: #1a2230; color: var(--fg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 14px; font-size: 13px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  .seedline { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; }
+
+  details.atk { width: 100%; max-width: 980px; margin: 4px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+  details.atk summary { cursor: pointer; color: var(--muted); font-size: 13px; user-select: none; }
+  details.atk[open] summary { margin-bottom: 8px; }
+  .atk-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 12px; color: var(--muted); }
+  .atk-row b { color: var(--fg); font-weight: 600; }
+  .atk-row input {
+    width: 44px; background: var(--panel2); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 6px; font-size: 13px; text-align: center; font-family: ui-monospace, monospace;
+  }
+  .atk-row input:focus { outline: none; border-color: var(--accent); }
+  .combo-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; }
+  .combo-grid label { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); }
+
+  .arena { display: flex; gap: 26px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+  .side { display: flex; gap: 10px; }
+  .side .col { display: flex; flex-direction: column; gap: 8px; width: 84px; }
+  .mini {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+    width: 84px; padding: 6px; text-align: center;
+  }
+  .mini .lbl { font-size: 10px; letter-spacing: .12em; color: var(--muted); margin-bottom: 4px; }
+  .mini canvas { display: block; margin: 0 auto; }
+  .well-wrap { position: relative; }
+  canvas.well { display: block; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; }
+  .hud { display: grid; grid-template-columns: 84px 84px 84px 84px; gap: 6px; width: 344px; margin-top: 8px; }
+  .hud .cell { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
+  .hud .k { font-size: 10px; letter-spacing: .1em; color: var(--muted); }
+  .hud .v { font-size: 15px; font-family: ui-monospace, monospace; }
+  .hud .v.pend { color: var(--danger); }
+  .tag { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .side h2 { font-size: 13px; margin: 0 0 6px; letter-spacing: .08em; color: var(--fg); }
+  .side h2 em { font-style: normal; color: var(--accent); }
+  footer { max-width: 980px; padding: 10px 16px 0; color: var(--muted); font-size: 11px; }
+  kbd { background: var(--panel); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 11px; font-family: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧬 BIOBLOCKS <span>VERSUS</span> · V0 DEV</h1>
+  <span class="dev-note">two sims · fake in-page relay · not linked from the hall</span>
+  <span class="spacer"></span>
+  <span class="seedline" id="seedline"></span>
+  <button id="restart">⟳ REMATCH</button>
+</header>
+
+<details class="atk" id="atk">
+  <summary>🧪 attack table — live edit (both boards, takes effect on the next clear)</summary>
+  <div class="atk-row"><b>lines</b>
+    <label>1 <input id="ln1" value="0"></label>
+    <label>2 <input id="ln2" value="1"></label>
+    <label>3 <input id="ln3" value="2"></label>
+    <label>4 <input id="ln4" value="4"></label>
+    <span>·</span><b>b2b tetris +</b><input id="b2b" value="1">
+    <span>·</span><b>perfect clear =</b><input id="perf" value="10">
+  </div>
+  <div class="atk-row"><b>combo bonus (index 0–11, capped)</b></div>
+  <div class="atk-row"><div class="combo-grid" id="comboGrid"></div></div>
+</details>
+
+<div class="arena">
+  <div class="side" id="sideYou">
+    <div class="col">
+      <div class="mini"><div class="lbl">HOLD</div><canvas id="holdYou" width="72" height="45"></canvas></div>
+      <div class="mini" style="flex:1"><div class="lbl">NEXT</div><div id="nextYou"></div></div>
+    </div>
+    <div>
+      <h2><em>YOU</em> · keyboard</h2>
+      <div class="well-wrap"><canvas class="well" id="wellYou" width="260" height="572"></canvas></div>
+      <div class="hud">
+        <div class="cell"><div class="k">SCORE</div><div class="v" id="scYou">0</div></div>
+        <div class="cell"><div class="k">LINES</div><div class="v" id="lnYou">0</div></div>
+        <div class="cell"><div class="k">LEVEL</div><div class="v" id="lvYou">1</div></div>
+        <div class="cell"><div class="k">PENDING</div><div class="v pend" id="pdYou">0</div></div>
+        <div class="cell"><div class="k">SENT</div><div class="v" id="stYou">0</div></div>
+        <div class="cell"><div class="k">RECV</div><div class="v" id="rvYou">0</div></div>
+      </div>
+      <div class="tag" id="queueYou"></div>
+    </div>
+  </div>
+  <div class="side" id="sideBot">
+    <div class="col">
+      <div class="mini"><div class="lbl">HOLD</div><canvas id="holdBot" width="72" height="45"></canvas></div>
+      <div class="mini" style="flex:1"><div class="lbl">NEXT</div><div id="nextBot"></div></div>
+    </div>
+    <div>
+      <h2><em>BOT</em> · greedy</h2>
+      <div class="well-wrap"><canvas class="well" id="wellBot" width="260" height="572"></canvas></div>
+      <div class="hud">
+        <div class="cell"><div class="k">SCORE</div><div class="v" id="scBot">0</div></div>
+        <div class="cell"><div class="k">LINES</div><div class="v" id="lnBot">0</div></div>
+        <div class="cell"><div class="k">LEVEL</div><div class="v" id="lvBot">1</div></div>
+        <div class="cell"><div class="k">PENDING</div><div class="v pend" id="pdBot">0</div></div>
+        <div class="cell"><div class="k">SENT</div><div class="v" id="stBot">0</div></div>
+        <div class="cell"><div class="k">RECV</div><div class="v" id="rvBot">0</div></div>
+      </div>
+      <div class="tag" id="queueBot"></div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <kbd>←</kbd><kbd>→</kbd> move · <kbd>↑</kbd>/<kbd>Z</kbd> rotate · <kbd>↓</kbd> soft · <kbd>Space</kbd> hard drop ·
+  <kbd>C</kbd>/<kbd>Shift</kbd> hold · <kbd>P</kbd> shared pause · <kbd>Enter</kbd> rematch after the match ends.<br>
+  Fake relay: 100 ms one-way. Holes from <code>mulberry32(seed ^ 0x9E3779B9)</code> — same rule the V1 DO will use, so the feel you tune here is the feel that ships.
+</footer>
+
+<script src="sim.js"></script>
+<script>
+'use strict';
+// ---------- utils ----------
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------- live attack table (shared by BOTH sims — the sim reads s.vs.table at clear time) ----------
+const table = { lines: [0, 0, 1, 2, 4], b2b: 1, combo: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5], perfect: 10 };
+function bindInt(id, fn) {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => { const v = parseInt(el.value, 10); if (Number.isFinite(v) && v >= 0) fn(v); });
+}
+bindInt('ln1', v => table.lines[0] = v);
+bindInt('ln2', v => table.lines[1] = v);
+bindInt('ln3', v => table.lines[2] = v);
+bindInt('ln4', v => table.lines[3] = v);
+bindInt('b2b', v => table.b2b = v);
+bindInt('perf', v => table.perfect = v);
+const comboGrid = document.getElementById('comboGrid');
+table.combo.forEach((v, i) => {
+  const label = document.createElement('label');
+  label.textContent = i;
+  const input = document.createElement('input');
+  input.value = v;
+  input.addEventListener('input', () => { const x = parseInt(input.value, 10); if (Number.isFinite(x) && x >= 0) table.combo[i] = x; });
+  label.appendChild(input);
+  comboGrid.appendChild(label);
+});
+
+// ---------- colors ----------
+const COLORS = { I: '#4dd8e6', O: '#7ee787', T: '#c9a2ff', S: '#a3e635', Z: '#f87171', J: '#60a5fa', L: '#fbbf24', G: '#5b6472' };
+const CELL = 26, COLS = 10, ROWS = 22;
+
+// ---------- fake in-page relay (V0 stand-in for the V1 DO: garbage router + hole source) ----------
+const relay = {
+  latency: 100, holeRng: null,
+  send(from, to, msg) {
+    setTimeout(() => {
+      if (msg.t === 'attack' && msg.lines > 0) {
+        const hole = Math.floor(this.holeRng() * 10);
+        BioSim.queueGarbage(to.sim, msg.lines, hole);
+        to.fxGarbageIn(msg.lines, hole);
+      } else if (msg.t === 'pause') to.setPaused(true);
+      else if (msg.t === 'resume') to.setPaused(false);
+    }, this.latency);
+  },
+};
+
+// ---------- sides ----------
+function makeSide(name) {
+  const side = {
+    name, sim: null, paused: false, over: false,
+    shakeT: 0, flashT: 0, countText: null, countTTL: 0, floaters: [],
+    ctx: document.getElementById('well' + name).getContext('2d'),
+    holdCtx: document.getElementById('hold' + name).getContext('2d'),
+    nextEl: document.getElementById('next' + name),
+  };
+  side.el = {
+    sc: document.getElementById('sc' + name), ln: document.getElementById('ln' + name),
+    lv: document.getElementById('lv' + name), pd: document.getElementById('pd' + name),
+    st: document.getElementById('st' + name), rv: document.getElementById('rv' + name),
+    queue: document.getElementById('queue' + name),
+  };
+  side.fxGarbageIn = (rows, hole) => { side.shakeT = 400; side.flashT = 500; side.floaters.push({ text: '🗑 +' + rows, t: 1400, x: .5, y: .85 }); };
+  side.fxAttackOut = rows => { side.floaters.push({ text: rows > 0 ? '+' + rows + ' ➤' : '⚔ blocked', t: 1400, x: .5, y: .3 }); };
+  side.setPaused = p => {
+    side.paused = p;
+    if (p && (side.sim.mode === 'playing' || side.sim.mode === 'clearing')) BioSim.pause(side.sim);
+    else if (!p && side.sim.mode === 'paused') BioSim.resume(side.sim);
+  };
+  return side;
+}
+const you = makeSide('You'), bot = makeSide('Bot');
+
+// ---------- greedy bot (planner metrics from sim.test.js 'greedy' mode, two fixes
+// for the dev page: (1) the px range is per-rotation (-minX..9-maxX) — the test bot's
+// 0..9-n range can't reach the edge columns with a vertical I, which is why it never
+// clears; (2) it commits to one plan per piece (re-plan on spawn/rotation/grounded-
+// stuck) — per-tick re-planning oscillates the piece at the bottom and it never
+// locks. Result: ~2–4 min matches with steady clears — long enough to tune tables. ----------
+function makeGreedyBot(seed, getState) {
+  const rng = mulberry32(seed ^ 0x600B);
+  const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+  let plan = null, last = null;
+  return function () {
+    const inp = { pressL: 0, pressR: 0, upL: 0, upR: 0, softDn: 0, softUp: 0,
+      rot: 0, hard: 0, hold: 0, pause: 0, dragL: 0, dragR: 0, softdrag: 0 };
+    const s = getState();
+    if (s.mode !== 'playing' || !s.piece) { plan = null; last = null; return inp; }
+    const p = s.piece;
+    const newPiece = !last || last.type !== p.type;
+    const rotated = last && last.type === p.type && last.rot !== p.rot;
+    const stuck = last && !newPiece && !rotated && last.px === p.px && last.py === p.py && s.lockT > 15;
+    if (!plan || newPiece || rotated || stuck) {
+      const def = BioSim.PIECES[p.type];
+      plan = { rot: p.rot, px: p.px };
+      let best = { score: Infinity, rot: p.rot, px: p.px };
+      for (let rot = 0; rot < 4; rot++) {
+        const cells = rotN(def.cells, def.n, rot);
+        const minX = Math.min(...cells.map(c => c[0])), maxX = Math.max(...cells.map(c => c[0]));
+        for (let px = -minX; px <= 9 - maxX; px++) {
+          let dy = 0;
+          while (BioSim.fits(s, cells, px, p.py + dy + 1)) dy++;
+          const occ = s.grid.map(row => row.slice());
+          for (const [cx, cy] of cells) { const gx = px + cx, gy = p.py + dy + cy; if (gy >= 0 && gy < 22) occ[gy][gx] = true; }
+          let lines = 0, holes = 0, agg = 0, pits = 0, maxH = 0;
+          const h = new Array(10);
+          for (let x = 0; x < 10; x++) {
+            let top = 21; for (let y = 0; y < 22; y++) if (occ[y][x]) { top = y; break; }
+            h[x] = 21 - top; agg += h[x]; maxH = Math.max(maxH, h[x]);
+            for (let y = top + 1; y < 22; y++) if (!occ[y][x]) holes++;
+          }
+          for (let y = 0; y < 22; y++) { let full = true; for (let x = 0; x < 10; x++) if (!occ[y][x]) { full = false; break; } if (full) lines++; }
+          for (let x = 1; x < 9; x++) if (h[x] > h[x - 1] && h[x] > h[x + 1]) pits++;
+          const score = -40 * lines + agg + 12 * holes + 4 * pits + 0.5 * maxH;
+          if (score < best.score || (score === best.score && rng() < .3)) best = { score, rot, px };
+        }
+      }
+      plan = { rot: best.rot, px: best.px };
+    }
+    last = { type: p.type, rot: p.rot, px: p.px, py: p.py };
+    const d = (plan.rot - p.rot + 4) % 4;
+    if (d === 1 || d === 2) inp.rot = 1;
+    else if (d === 3) inp.rot = -1;
+    else if (p.px < plan.px) inp.dragR = 1;
+    else if (p.px > plan.px) inp.dragL = 1;
+    else inp.softdrag = 1;
+    return inp;
+  };
+}
+function toSimBits(inp) {
+  let b = 0;
+  if (inp.pressL) b |= 1; if (inp.pressR) b |= 4;
+  if (inp.hard) b |= 32; if (inp.rot === 1) b |= 64; if (inp.rot === -1) b |= 128;
+  if (inp.hold) b |= 256; if (inp.dragL) b |= 512; if (inp.dragR) b |= 1024; if (inp.softdrag) b |= 2048;
+  return b;
+}
+let botFn = null;
+
+// ---------- human input ----------
+const K = { l: false, r: false, soft: false };
+const EDGE = { l: false, r: false, hard: false, rotR: false, rotL: false, hold: false };
+function humanBits() {
+  let b = 0;
+  if (EDGE.l) b |= 1; if (K.l) b |= 2;
+  if (EDGE.r) b |= 4; if (K.r) b |= 8;
+  if (K.soft) b |= 16;
+  if (EDGE.hard) b |= 32;
+  if (EDGE.rotR) b |= 64; if (EDGE.rotL) b |= 128;
+  if (EDGE.hold) b |= 256;
+  return b;
+}
+window.addEventListener('keydown', e => {
+  if (e.code === 'KeyP' || e.code === 'Escape') { e.preventDefault(); togglePause(); return; }
+  if (matchOver && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); startMatch(); return; }
+  if (e.repeat) { e.preventDefault(); return; }
+  switch (e.code) {
+    case 'ArrowLeft': if (!K.l) EDGE.l = true; K.l = true; break;
+    case 'ArrowRight': if (!K.r) EDGE.r = true; K.r = true; break;
+    case 'ArrowDown': K.soft = true; break;
+    case 'ArrowUp': EDGE.rotR = true; break;
+    case 'Space': EDGE.hard = true; break;
+    case 'KeyZ': EDGE.rotL = true; break;
+    case 'KeyC': case 'ShiftLeft': case 'ShiftRight': EDGE.hold = true; break;
+    default: return;
+  }
+  e.preventDefault();
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'ArrowLeft') K.l = false;
+  if (e.code === 'ArrowRight') K.r = false;
+  if (e.code === 'ArrowDown') K.soft = false;
+});
+function togglePause() {
+  if (matchOver) return;
+  const p = !you.paused;
+  you.setPaused(p); bot.setPaused(p);
+  relay.send(you, bot, { t: p ? 'pause' : 'resume' }); // (in-page: both already handled — keeps the relay honest)
+}
+
+// ---------- match ----------
+let seed = 0, matchOver = false, resultText = '';
+function startMatch(newSeed) {
+  seed = (newSeed === undefined ? (Math.random() * 0xFFFFFFFF) >>> 0 : newSeed) >>> 0;
+  you.sim = BioSim.init(seed, { versus: true, attackTable: table });
+  bot.sim = BioSim.init(seed, { versus: true, attackTable: table });
+  BioSim.start(you.sim); BioSim.start(bot.sim);
+  relay.holeRng = mulberry32(seed ^ 0x9E3779B9); // V1 DO rule: one advance per forwarded attack
+  botFn = makeGreedyBot(seed, () => bot.sim);
+  matchOver = false; resultText = '';
+  for (const s of [you, bot]) { s.paused = false; s.over = false; s.shakeT = 0; s.flashT = 0; s.countText = null; s.countTTL = 0; s.floaters.length = 0; }
+  document.getElementById('seedline').textContent = 'match seed 0x' + seed.toString(16).toUpperCase().padStart(8, '0') + ' (both sims)';
+  renderQueue(you); renderQueue(bot);
+}
+function stepSide(side, opp, bits) {
+  if (side.over) return;
+  BioSim.step(side.sim, bits);
+  for (const ev of side.sim.events.splice(0)) {
+    if (ev.t === 'count') { side.countText = ev.t === 'count' ? String(side.sim.countI === 0 ? 3 : side.sim.countI === 1 ? 2 : 1) : null; side.countTTL = 620; }
+    if (ev.t === 'go') { side.countText = 'GO'; side.countTTL = 500; }
+    if (ev.t === 'clear') side.flashT = 350;
+    if (ev.t === 'attack') { side.fxAttackOut(ev.lines); relay.send(side, opp, { t: 'attack', lines: ev.lines }); }
+    if (ev.t === 'garbage') { /* fx applied by the relay side */ }
+    if (ev.t === 'over') { side.over = true; endMatch(side); }
+    if (ev.t === 'spawn' || ev.t === 'hold') renderQueue(side);
+  }
+}
+function endMatch(loser) {
+  if (matchOver) return;
+  matchOver = true;
+  const winner = loser === you ? 'BOT' : 'YOU';
+  resultText = (winner === 'YOU' ? '🏆 YOU WIN' : '💀 ' + winner + ' WINS') + ' · ' + loser.name + ' topped out';
+  const s = side => `${side.sim.score} pts · ${side.sim.lines} lines · sent ${side.sim.vs.sentTotal} / recv ${side.sim.vs.recvTotal}`;
+  resultText += '\nYOU ' + s(you) + '\nBOT ' + s(bot);
+}
+
+// ---------- rendering ----------
+function drawCell(ctx, gx, gy, type, alpha) {
+  const x = gx * CELL, y = gy * CELL, c = COLORS[type] || '#888';
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = c;
+  ctx.beginPath();
+  ctx.roundRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 5);
+  ctx.fill();
+  ctx.globalAlpha = alpha * .9;
+  ctx.fillStyle = 'rgba(255,255,255,.22)';
+  ctx.beginPath();
+  ctx.roundRect(x + 4, y + 4, CELL - 8, (CELL - 8) * .45, 3);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function renderWell(side) {
+  const ctx = side.ctx, s = side.sim;
+  ctx.clearRect(0, 0, CELL * COLS, CELL * ROWS);
+  // grid lines
+  ctx.strokeStyle = 'rgba(124,139,161,.08)';
+  ctx.lineWidth = 1;
+  for (let x = 1; x < COLS; x++) { ctx.beginPath(); ctx.moveTo(x * CELL + .5, 0); ctx.lineTo(x * CELL + .5, CELL * ROWS); ctx.stroke(); }
+  for (let y = 1; y < ROWS; y++) { ctx.beginPath(); ctx.moveTo(0, y * CELL + .5); ctx.lineTo(CELL * COLS, y * CELL + .5); ctx.stroke(); }
+  ctx.save();
+  if (side.shakeT > 0) ctx.translate((Math.random() - .5) * 6, (Math.random() - .5) * 6);
+  for (let gy = 0; gy < ROWS; gy++) for (let gx = 0; gx < COLS; gx++) {
+    const c = s.grid[gy] && s.grid[gy][gx];
+    if (c) drawCell(ctx, gx, gy, c.type, gy < 2 ? .5 : 1);
+  }
+  if (s.piece) for (const [cx, cy] of s.piece.cells) {
+    const gx = s.piece.px + cx, gy = s.piece.py + cy;
+    if (gx >= 0 && gx < COLS && gy >= 0) drawCell(ctx, gx, gy, s.piece.type, gy < 2 ? .7 : 1);
+  }
+  ctx.restore();
+  // flash on clear/garbage
+  if (side.flashT > 0) {
+    ctx.fillStyle = `rgba(77,216,230,${(side.flashT / 350) * .12})`;
+    ctx.fillRect(0, 0, CELL * COLS, CELL * ROWS);
+  }
+  // pending meter: left edge, red, height = rows pending
+  const pend = s.vs ? s.vs.pendingIn.reduce((a, b) => a + b.rows, 0) : 0;
+  if (pend > 0) {
+    const h = Math.min(pend, ROWS) * CELL;
+    ctx.fillStyle = 'rgba(248,113,113,.35)';
+    ctx.fillRect(0, CELL * ROWS - h, 4, h);
+  }
+  // floaters
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 20px ui-monospace, monospace';
+  for (const f of side.floaters) {
+    const a = Math.min(1, f.t / 700);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#fff';
+    ctx.fillText(f.text, f.x * CELL * COLS, (f.y - (1400 - f.t) / 1400 * .12) * CELL * ROWS);
+    ctx.globalAlpha = 1;
+  }
+  // overlays
+  const dim = (label, subLines) => {
+    ctx.fillStyle = 'rgba(11,14,20,.72)';
+    ctx.fillRect(0, 0, CELL * COLS, CELL * ROWS);
+    // shrink-to-fit the title (canvas is 260 px wide; long result lines overflow otherwise)
+    let fs = 26;
+    ctx.font = `bold ${fs}px -apple-system, sans-serif`;
+    while (ctx.measureText(label).width > CELL * COLS - 16 && fs > 12) { fs -= 2; ctx.font = `bold ${fs}px -apple-system, sans-serif`; }
+    ctx.fillStyle = '#d7e0ee';
+    const sub = subLines || [];
+    ctx.fillText(label, CELL * COLS / 2, CELL * ROWS / 2 - (sub.length ? 14 : 0));
+    let sfs = 12;
+    const longest = sub.reduce((a, l) => (l.length > a.length ? l : a), '');
+    ctx.font = `${sfs}px ui-monospace, monospace`;
+    while (ctx.measureText(longest).width > CELL * COLS - 10 && sfs > 8) { sfs -= 1; ctx.font = `${sfs}px ui-monospace, monospace`; }
+    ctx.fillStyle = '#9fb0c8';
+    sub.forEach((line, i) => ctx.fillText(line, CELL * COLS / 2, CELL * ROWS / 2 + 16 + i * 15));
+  };
+  if (side.countText && side.countTTL > 0) dim(side.countText, []);
+  else if (side.paused) dim('⏸ PAUSED', ['shared pause']);
+  else if (side.over) dim(resultText.split('\n')[0], resultText.split('\n').slice(1));
+}
+function renderQueue(side) {
+  const s = side.sim;
+  // hold
+  const hctx = side.holdCtx;
+  hctx.clearRect(0, 0, 72, 45);
+  if (s.hold) drawMini(hctx, s.hold, 36, 22);
+  // next
+  const el = side.nextEl;
+  el.innerHTML = '';
+  for (let i = 0; i < Math.min(5, s.queue.length); i++) {
+    const cv = document.createElement('canvas');
+    cv.width = 60; cv.height = 38;
+    drawMini(cv.getContext('2d'), s.queue[i], 30, 19, i === 0 ? 1 : .55);
+    el.appendChild(cv);
+  }
+}
+function drawMini(ctx, type, cx, cy, alpha) {
+  const def = BioSim.PIECES[type], sc = 9;
+  const xs = def.cells.map(c => c[0]), ys = def.cells.map(c => c[1]);
+  const ox = cx - (Math.max(...xs) + 1) * sc / 2, oy = cy - (Math.max(...ys) + 1) * sc / 2;
+  ctx.globalAlpha = alpha || 1;
+  for (const [x, y] of def.cells) {
+    ctx.fillStyle = COLORS[type];
+    ctx.beginPath();
+    ctx.roundRect(ox + x * sc + 1, oy + y * sc + 1, sc - 2, sc - 2, 3);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function renderHUD(side) {
+  const s = side.sim, el = side.el;
+  const set = (e, v) => { if (e.textContent !== String(v)) e.textContent = String(v); };
+  set(el.sc, s.score); set(el.ln, s.lines); set(el.lv, s.level);
+  set(el.pd, s.vs.pendingIn.reduce((a, b) => a + b.rows, 0));
+  set(el.st, s.vs.sentTotal); set(el.rv, s.vs.recvTotal);
+  const q = s.vs.pendingIn.map(b => `${b.rows}r·col${b.hole}`).join('  ') || '—';
+  if (el.queue.textContent !== q) el.queue.textContent = 'incoming: ' + q;
+}
+
+// ---------- 60 Hz fixed-step loop ----------
+let acc = 0, last = performance.now();
+function frame(now) {
+  acc += now - last; last = now;
+  let guard = 0;
+  while (acc >= 1000 / 60 && guard++ < 4) {
+    acc -= 1000 / 60;
+    if (!matchOver) {
+      stepSide(you, bot, humanBits());
+      stepSide(bot, you, botFn ? toSimBits(botFn()) : 0);
+    }
+    for (const key of Object.keys(EDGE)) EDGE[key] = false;
+    for (const side of [you, bot]) {
+      if (side.shakeT > 0) side.shakeT -= 1000 / 60;
+      if (side.flashT > 0) side.flashT -= 1000 / 60;
+      if (side.countTTL > 0) side.countTTL -= 1000 / 60;
+      side.floaters = side.floaters.filter(f => (f.t -= 1000 / 60) > 0);
+    }
+  }
+  renderWell(you); renderWell(bot);
+  renderHUD(you); renderHUD(bot);
+  requestAnimationFrame(frame);
+}
+document.getElementById('restart').addEventListener('click', () => startMatch());
+startMatch();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
