@@ -325,10 +325,21 @@
     show('vsLobby');
     el('vsRoomId').textContent = V.room || '—';
     el('vsCode').textContent = V.code || '—';
-    // enable READY if we have a token (signed in).
+    // signed out: the READY button becomes a SIGN IN button (pad: A).
     var ready = el('vsReady');
-    if (ready) ready.disabled = !tok();
-    el('vsLobbyHint').textContent = tok() ? 'P / ESC CANCEL · SHARE THE CODE' : 'SIGN IN TO HOST · P / ESC CANCEL';
+    if (ready) {
+      if (!tok()) {
+        ready.textContent = 'SIGN IN';
+        ready.disabled = false;
+        ready.onclick = signInNext;
+        el('vsLobbyHint').textContent = 'SIGN IN TO HOST · P / ESC CANCEL';
+      } else {
+        ready.textContent = 'READY';
+        ready.disabled = false;
+        ready.onclick = function () { if (tok()) sendReady(); };
+        el('vsLobbyHint').textContent = 'P / ESC CANCEL · SHARE THE CODE';
+      }
+    }
   }
   function showPause(by) {
     show('vsPause');
@@ -427,8 +438,21 @@
   }
 
   // ---- boot / lifecycle ----
+  function signInNext() {
+    // same pattern as challenge pages: redirect to the login page with a
+    // same-origin `next` so we land back after auth.
+    var next = location.pathname + (VS_CODE ? '?vs=' + encodeURIComponent(VS_CODE) : '');
+    location.replace('/games/challenge-login.html?next=' + encodeURIComponent(next));
+  }
   function openLobby() {
-    if (!tok()) { toast('SIGN IN TO HOST A MATCH', 2500); return; }
+    if (!tok()) {
+      // show the lobby with a SIGN IN button (pad: A) instead of a bare toast.
+      showLobby();
+      var ready = el('vsReady');
+      if (ready) { ready.textContent = 'SIGN IN'; ready.disabled = false; ready.onclick = signInNext; }
+      el('vsLobbyHint').textContent = 'SIGN IN TO HOST · P / ESC CANCEL';
+      return;
+    }
     // host: create the room.
     rest('/api/versus/room', {}).then(function (j) {
       V.room = j.room; V.code = j.code; V.ticket = j.ticket;
@@ -438,7 +462,12 @@
     }).catch(function (e) { toast('HOST FAILED: ' + e.message, 3000); });
   }
   function joinByCode(code) {
-    if (!tok()) { toast('SIGN IN TO JOIN A MATCH', 2500); return; }
+    if (!tok()) {
+      // prompt sign-in, then auto-join this room after login (the `next`
+      // carries ?vs=CODE so the page re-bootstraps into the room).
+      signInNext();
+      return;
+    }
     rest('/api/versus/join', { code: code }).then(function (j) {
       V.room = j.room; V.code = j.code || code; V.ticket = j.ticket;
       V.seat = 'B'; V.readySent = false;
