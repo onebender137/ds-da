@@ -191,6 +191,15 @@
   }
   function tap(name) { send('keydown', name); setTimeout(function () { send('keyup', name); }, 60); }
   function releaseAll() { Object.keys(held).forEach(function (n) { held[n] = 1; send('keyup', n); }); }
+  // padMode — "last input wins" for cabinets with an on-screen touch pad.
+  // Pad input sets the html.dsda-pad class; a real finger touch (or the pad
+  // disconnecting) clears it. Cabinets opt in with ONE css line:
+  //   html.dsda-pad #theirTouchPad{display:none!important}
+  // Display-only: pad input already reaches the sim through the keyboard path,
+  // so challenge replays are untouched.
+  function padMode(on) {
+    document.documentElement.classList.toggle('dsda-pad', !!on);
+  }
 
   // A / Start on a menu: click the visible primary button or send the menu key.
   // Returns true if the press was used as a menu confirm.
@@ -892,6 +901,15 @@
       return;
     }
     active = true;
+    // padMode: any live pad input keeps the on-screen touch pad hidden. The
+    // reveal press itself counts (checked before it's swallowed below), so the
+    // bar hides in the same frame the pad first appears.
+    if (!document.documentElement.classList.contains('dsda-pad')) {
+      var padLive = false;
+      for (var pn in BTN) { if (pressed(gp, BTN[pn])) { padLive = true; break; } }
+      if (!padLive) { for (var pi = 0; pi < gp.axes.length; pi++) { if (Math.abs(gp.axes[pi] || 0) > OFF) { padLive = true; break; } } }
+      if (padLive) padMode(true);
+    }
     // the profile's bottom hint bar is retired (Bender: it covered the stat strip); the connect toast lists the controls
     if (!announced) {
       announced = true;
@@ -1015,7 +1033,11 @@
 
   window.addEventListener('blur', function () { releaseAll(); if (cur.down) cursorButton(false); });
   document.addEventListener('visibilitychange', function () { if (document.hidden) releaseAll(); });
-  window.addEventListener('gamepaddisconnected', function () { releaseAll(); hintShow(false); });
+  window.addEventListener('gamepaddisconnected', function () { releaseAll(); hintShow(false); padMode(false); });
+  // last input wins: a REAL finger touch (isTrusted) hands control back to the thumbs
+  window.addEventListener('touchstart', function (e) {
+    if (e.isTrusted) padMode(false);
+  }, { passive: true, capture: true });
   requestAnimationFrame(frame);
 
   /* ==================== controller readout (diagnostics) ====================
@@ -1062,7 +1084,7 @@
     diag.el.textContent = out.join('\n');
   }
 
-  window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll, cursor: function () { return { x: cur.x, y: cur.y, on: cur.on, down: !!cur.down }; },
+  window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll, padMode: padMode, cursor: function () { return { x: cur.x, y: cur.y, on: cur.on, down: !!cur.down }; },
     cursorTo: function (x, y) { if (cab.cursor) cursorMove(x - cur.x, y - cur.y); },
     menu: function () { var t = menuTop(); return t ? { top: t.id || t.className, focus: focusEl ? (focusEl.id || (focusEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24)) : null } : null; },
     boards: function () { return { open: board.open, tabs: board.tabs.slice(), tab: board.tab, rows: board.el ? board.el.querySelectorAll('.row').length : 0 }; },
