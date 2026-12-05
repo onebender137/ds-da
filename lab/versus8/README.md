@@ -1,6 +1,6 @@
 # versus8: the Bioblocks versus dev page, saved for a Treechat cartridge
 
-**What this is:** a frozen snapshot of `games/bioblocks/versus-dev.html` + `sim.js` from branch `versus-v0` @ `d536192`
+**What this is:** a frozen snapshot of `games/bioblocks/versus-dev.html` + `sim.js` from branch `versus-v0` @ `d536192`, `sim.js` re-synced to `9a7e58c` (multi-batch garbage fix)
 (Danny's V0, Dec 5 2026). It's two boards with garbage, counter/cancel, shared pause and a greedy bot. Bender liked it as a
 little game in its own right, so it's parked here to become a **multiplayer HTML ordinal on Treechat**. It joins the 8-bit
 cartridge series next to TappyCat 8 (`tappycat8` branch) and Machine Elves 8 (`elves8` branch). It gets **rebranded**
