@@ -1,0 +1,3514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=21" defer></script><!-- shared controller support (games/gamepad.js) -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#020a12">
+<meta name="description" content="BIOBLOCKS VERSUS — 1v1 mirror match from the DS-DA.CA arcade. Same seed, synced boards, line-clears fire garbage rows at your opponent. First topout loses.">
+<title>BIOBLOCKS VERSUS · DS-DA.CA Arcade</title>
+<link rel="canonical" href="https://ds-da.ca/games/bioblocks-versus/">
+<meta property="og:title" content="Bioblocks Versus — DSDA Arcade">
+<meta property="og:description" content="1v1 mirror match on the molecular reaction chamber: same seed, synced boards, garbage-row attacks. First topout loses. A DSDA arcade cabinet.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ds-da.ca/games/bioblocks/">
+<meta property="og:image" content="https://ds-da.ca/games/bioblocks/screenshot.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"VideoGame","name":"Bioblocks","description":"A molecular stacking protocol: synthesize compounds, chain TETRA-REACTS and pure syntheses, and keep the reaction chamber from breaching. A DSDA arcade cabinet.","genre":"Puzzle","platform":"Web","image":"https://ds-da.ca/games/bioblocks/screenshot.png","url":"https://ds-da.ca/games/bioblocks/","offers":{"@type":"Offer","price":"0","priceCurrency":"CAD"}}
+</script>
+<!-- GA4: track this game page + custom in-game events (see track()) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-M9D0GNYMWJ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-M9D0GNYMWJ', { page_title: 'Bioblocks Versus', page_path: '/games/bioblocks-versus/' });
+</script>
+<script>
+  /* bfcache fix — back button from a game must not restore the arcade mid-zoom */
+  (function(){
+    var key='dsda-bfcache:'+location.pathname;
+    window.addEventListener('pagehide',function(e){if(e.persisted)sessionStorage.setItem(key,'1');});
+    window.addEventListener('pageshow',function(e){if(e.persisted&&sessionStorage.getItem(key)){sessionStorage.removeItem(key);location.reload();}});
+  })();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='7' fill='%2300e5ff'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5.5' fill='none' stroke='%23ff3df2' stroke-width='2' transform='rotate(-30 16 16)'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script>
+/* Boot watchdog. Slow in-app browsers (Fundy's WebView) can take well over 8s to
+   pull three.js and compile the first shaders, so: a longer leash, a stage name in
+   the message (tells us WHERE it stalled), and the first frame that does land
+   takes the overlay back down (window.__bbWatchdog) instead of leaving it stuck. */
+window.__bbBoot=false;window.__bbStage='LOADING 3D ENGINE';window.__bbWatchdog=false;
+setTimeout(function(){ if(!window.__bbBoot){ var f=document.getElementById('bootFail'); if(f){window.__bbWatchdog=true;f.classList.remove('hidden'); var m=document.getElementById('failMsg'); if(m) m.textContent='STILL STARTING — STUCK AT: '+window.__bbStage+'. IT MAY STILL COME UP; IF NOT, RELOAD';} } },20000);
+</script>
+<script type="importmap">
+{"imports":{
+ "three":"../three.module.js",
+ "three/addons/":"./jsm/"
+}}
+</script>
+<style>
+:root{
+ --bg:#020a12; --bg2:#04101c; --surface:#071826; --surface2:#0a2133;
+ --cyan:#00e5ff; --teal:#0affd0; --acid:#9dff20; --magenta:#ff3df2;
+ --amber:#ffc233; --red:#ff4757; --blue:#4d8dff; --orange:#ff8a1e; --yellow:#ffdf3d;
+ --ink:#e8f6ff; --dim:#8fa8b8; --faint:#54707f;
+ --line:rgba(0,229,255,.22); --line2:rgba(0,229,255,.4);
+ --shx:0px; --shy:0px; --lvhue:0deg;
+ --fD:'Orbitron',system-ui,sans-serif; --fB:'Rajdhani',system-ui,sans-serif; --fM:'Share Tech Mono',ui-monospace,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{
+ background:var(--bg); color:var(--ink); font-family:var(--fB);
+ -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+}
+body::after{content:''; position:fixed; inset:0; z-index:90; pointer-events:none; opacity:.05; mix-blend-mode:overlay;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");}
+.hidden{display:none!important}
+button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input{font-family:var(--fM)}
+.scroll{scrollbar-width:thin;scrollbar-color:#19c8e6 #06121c}
+.scroll::-webkit-scrollbar{width:9px}
+.scroll::-webkit-scrollbar-track{background:#06121c;border-radius:8px}
+.scroll::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--cyan),#0a9dbd);border-radius:8px;border:2px solid #06121c}
+.scroll::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#7ff3ff,var(--cyan))}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:6px}
+
+/* ============ APP FRAME ============ */
+#app{position:relative;height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden}
+#app::before{content:'';position:absolute;inset:-18%;z-index:0;pointer-events:none;filter:hue-rotate(var(--lvhue));
+ background:
+  radial-gradient(620px 820px at 12% 18%, rgba(0,229,255,.16), transparent 62%),
+  radial-gradient(720px 900px at 88% 78%, rgba(255,61,242,.13), transparent 62%),
+  radial-gradient(900px 620px at 50% 112%, rgba(157,255,32,.09), transparent 60%),
+  radial-gradient(500px 500px at 70% 8%, rgba(77,141,255,.10), transparent 60%);
+ animation:aurora 26s ease-in-out infinite alternate}
+@keyframes aurora{from{transform:translate(-2%,-1%) rotate(-1.2deg) scale(1)}to{transform:translate(2%,2%) rotate(1.4deg) scale(1.06)}}
+
+#hdr{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:10px;
+ padding:8px 14px;transform:translate(var(--shx),var(--shy));
+ background:linear-gradient(180deg,rgba(6,20,32,.9),rgba(4,14,24,.75));border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand svg{flex:none}
+.brand b{font-family:var(--fD);font-weight:900;font-size:17px;letter-spacing:.14em;line-height:1;
+ background:linear-gradient(90deg,var(--cyan),var(--teal) 55%,var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand i{display:block;font-style:normal;font-family:var(--fM);font-size:9px;letter-spacing:.22em;color:var(--faint);margin-top:3px}
+.hdrBtns{display:flex;gap:8px}
+.iconBtn{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;color:var(--cyan);
+ background:rgba(0,229,255,.07);border:1px solid var(--line);transition:.15s}
+.iconBtn:hover{background:rgba(0,229,255,.16);box-shadow:0 0 16px rgba(0,229,255,.35)}
+.iconBtn:active{transform:scale(.92)}
+.iconBtn.off{color:var(--faint)}
+.iconBtn.dim{opacity:.4;pointer-events:none}
+
+#gameRow{position:relative;z-index:1;display:grid;grid-template-columns:224px minmax(0,1fr) 224px;gap:12px;padding:12px;min-height:0}
+.panel{position:relative;min-height:0;overflow-y:auto;padding:14px;border-radius:16px;
+ background:linear-gradient(165deg,rgba(10,28,42,.86),rgba(5,15,25,.92));
+ border:1px solid var(--line);box-shadow:inset 0 0 28px rgba(0,229,255,.05),0 12px 32px rgba(0,0,0,.45);
+ transform:translate(var(--shx),var(--shy))}
+.pTitle{font-family:var(--fD);font-size:11px;font-weight:800;letter-spacing:.28em;color:var(--cyan);
+ display:flex;justify-content:space-between;align-items:baseline;padding-bottom:8px;margin-bottom:10px;border-bottom:1px solid rgba(0,229,255,.14)}
+.pTitle em{font-style:normal;font-family:var(--fM);font-size:9px;color:var(--faint);letter-spacing:.15em}
+.miniBox{width:100%;aspect-ratio:1.55;display:grid;place-items:center;border-radius:12px;position:relative;
+ background:radial-gradient(80% 90% at 50% 40%,rgba(0,229,255,.08),rgba(2,10,18,.6));border:1px dashed rgba(0,229,255,.3);transition:.15s}
+.miniBox:hover{border-color:var(--cyan);box-shadow:0 0 14px rgba(0,229,255,.25)}
+.miniBox:active{transform:scale(.96)}
+.miniBox.locked{border-color:rgba(255,71,87,.55);box-shadow:0 0 12px rgba(255,71,87,.25)}
+.miniBox svg{width:78%;height:auto;max-height:86%}
+.specimen{margin:12px 0 4px;padding:8px 10px;border-radius:10px;background:rgba(0,229,255,.05);border:1px solid rgba(0,229,255,.12)}
+.specimen i{display:block;font-style:normal;font-family:var(--fM);font-size:9px;letter-spacing:.25em;color:var(--faint)}
+.specimen b{font-family:var(--fD);font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--ink)}
+.specimen span{font-family:var(--fM);font-size:12px;color:var(--teal);margin-left:6px}
+.stat{margin-top:12px}
+.stat i{display:block;font-style:normal;font-family:var(--fM);font-size:9px;letter-spacing:.28em;color:var(--dim)}
+.stat b{font-family:var(--fD);font-weight:800;font-size:24px;color:var(--ink);text-shadow:0 0 14px rgba(0,229,255,.35);font-variant-numeric:tabular-nums}
+.stat.big b{font-size:30px;color:var(--cyan)}
+.statRow{display:flex;gap:12px}
+.statRow .stat{flex:1}
+.statRow .stat b{font-size:18px}
+.lvBar{height:5px;margin-top:10px;border-radius:4px;background:#06141f;border:1px solid rgba(0,229,255,.15);overflow:hidden}
+.lvBar span{display:block;height:100%;width:0%;border-radius:4px;background:linear-gradient(90deg,var(--blue),var(--cyan),var(--teal));box-shadow:0 0 8px var(--cyan);transition:width .3s}
+.keysHint{margin-top:16px;font-family:var(--fM);font-size:9.5px;line-height:1.9;letter-spacing:.08em;color:var(--faint)}
+#nextList{display:flex;flex-direction:column;gap:10px}
+.nextItem{padding:8px;border-radius:12px;display:grid;place-items:center;background:rgba(2,12,20,.55);border:1px solid rgba(0,229,255,.1);transition:.2s}
+.nextItem svg{width:64%;height:auto}
+.nextItem.lead{border-color:var(--line2);background:radial-gradient(80% 90% at 50% 40%,rgba(0,229,255,.1),rgba(2,10,18,.6));box-shadow:0 0 16px rgba(0,229,255,.15)}
+.nextItem.lead svg{width:76%}
+
+/* ============ STAGE ============ */
+#stage{position:relative;min-height:0;border-radius:18px;overflow:hidden;border:1px solid var(--line);
+ background:radial-gradient(120% 100% at 50% 0%,#071a2b 0%,#030d17 55%,#02070e 100%);
+ box-shadow:inset 0 0 60px rgba(0,229,255,.06),0 16px 44px rgba(0,0,0,.5);touch-action:none}
+#c3d{position:absolute;inset:0;width:100%;height:100%;display:block}
+#scanlines{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:.5;
+ background:repeating-linear-gradient(0deg,rgba(255,255,255,.016) 0 1px,transparent 1px 3px)}
+#vignette{position:absolute;inset:0;z-index:4;pointer-events:none;
+ background:radial-gradient(115% 100% at 50% 45%,transparent 58%,rgba(1,5,9,.72) 100%)}
+#vignette.danger{animation:dangerPulse 1s ease-in-out infinite}
+@keyframes dangerPulse{0%,100%{box-shadow:inset 0 0 60px rgba(255,71,87,.12)}50%{box-shadow:inset 0 0 110px rgba(255,71,87,.4)}}
+#badges{position:absolute;top:12px;left:12px;z-index:6;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.badge{font-family:var(--fD);font-weight:800;font-size:12px;letter-spacing:.14em;padding:5px 12px;border-radius:8px;
+ color:#052015;background:linear-gradient(90deg,var(--acid),var(--teal));box-shadow:0 0 18px rgba(157,255,32,.5);animation:badgePop .3s cubic-bezier(.2,1.6,.4,1)}
+.badge.b2b{color:#2a0b26;background:linear-gradient(90deg,var(--magenta),var(--orange));box-shadow:0 0 18px rgba(255,61,242,.5)}
+@keyframes badgePop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+#dangerTag{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;
+ font-family:var(--fD);font-size:11px;font-weight:800;letter-spacing:.22em;color:var(--red);
+ padding:5px 14px;border:1px solid rgba(255,71,87,.5);border-radius:8px;background:rgba(40,4,10,.6);
+ text-shadow:0 0 12px var(--red);animation:blink .7s steps(2) infinite}
+@keyframes blink{50%{opacity:.45}}
+#popups{position:absolute;inset:0;z-index:7;pointer-events:none;overflow:hidden}
+.pop{position:absolute;font-family:var(--fD);font-weight:800;font-size:clamp(15px,2.4vmin,22px);letter-spacing:.06em;
+ text-shadow:0 0 14px currentColor,0 2px 6px rgba(0,0,0,.6);animation:popRise 1.05s ease-out forwards;white-space:nowrap;transform:translate(-50%,-50%)}
+@keyframes popRise{0%{opacity:0;margin-top:14px;scale:.5}14%{opacity:1;scale:1.15}26%{scale:1}100%{opacity:0;margin-top:-72px}}
+#banner{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:8;pointer-events:none;text-align:center;opacity:0;--bc:var(--cyan)}
+#banner b{display:block;font-family:var(--fD);font-weight:900;font-size:clamp(24px,5.4vmin,52px);letter-spacing:.1em;color:var(--bc);
+ text-shadow:0 0 10px var(--bc),0 0 34px var(--bc),0 0 80px var(--bc),0 3px 8px rgba(0,0,0,.7)}
+#banner i{display:block;font-style:normal;font-family:var(--fM);font-size:clamp(12px,2vmin,17px);letter-spacing:.3em;color:var(--ink);margin-top:8px;text-shadow:0 0 10px var(--bc)}
+#banner.show{animation:bannerIn 1.15s cubic-bezier(.18,1.3,.3,1) forwards}
+#banner.sev4 b{font-size:clamp(30px,7vmin,68px)}
+#banner.sev4.show{animation-duration:1.5s}
+@keyframes bannerIn{0%{opacity:0;transform:translate(-50%,-50%) scale(.3) rotate(-3deg)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.12) rotate(1deg)}22%{transform:translate(-50%,-50%) scale(1)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-58%) scale(1.02)}}
+#countdown{position:absolute;inset:0;z-index:9;display:grid;place-items:center;pointer-events:none;background:radial-gradient(60% 60% at 50% 50%,rgba(2,8,14,.35),transparent)}
+#countNum{font-family:var(--fD);font-weight:900;font-size:clamp(70px,18vmin,150px);color:var(--cyan);
+ text-shadow:0 0 20px var(--cyan),0 0 80px var(--cyan)}
+#countNum.tick{animation:countTick .6s cubic-bezier(.2,1.4,.3,1)}
+@keyframes countTick{0%{transform:scale(1.8);opacity:0}30%{transform:scale(1);opacity:1}100%{opacity:.9}}
+#flash{position:absolute;inset:0;z-index:10;pointer-events:none;opacity:0;mix-blend-mode:screen}
+
+/* ============ MOBILE STRIP & TOUCH ============ */
+#mobileStrip{display:none;position:relative;z-index:2;align-items:center;gap:10px;padding:6px 10px;
+ background:linear-gradient(180deg,rgba(6,20,32,.85),rgba(4,14,24,.7));border-bottom:1px solid var(--line);transform:translate(var(--shx),var(--shy))}
+.miniBox.sm{width:56px;aspect-ratio:1;flex:none;border-radius:10px}
+.miniBox.sm i{position:absolute;bottom:-1px;left:0;right:0;font-style:normal;font-family:var(--fM);font-size:7px;letter-spacing:.2em;color:var(--faint);text-align:center}
+.miniBox.sm svg{width:80%}
+#mScoreWrap{flex:1;min-width:0;text-align:center}
+#mScoreWrap>b{font-family:var(--fD);font-weight:800;font-size:21px;color:var(--cyan);text-shadow:0 0 12px rgba(0,229,255,.4);font-variant-numeric:tabular-nums}
+.mSub{display:flex;justify-content:center;gap:14px;font-family:var(--fM);font-size:10px;letter-spacing:.15em;color:var(--dim)}
+.mSub b{color:var(--ink)}
+.lvBar.sm{height:3px;margin-top:4px}
+#mNext{display:flex;gap:6px;flex:none}
+#mNext .nextItem{width:42px;padding:4px;border-radius:8px}
+#mNext .nextItem svg{width:92%}
+#touchbar{display:none;position:relative;z-index:2;grid-template-columns:1fr 1fr;gap:8px;
+ padding:6px 10px calc(6px + env(safe-area-inset-bottom));background:linear-gradient(0deg,rgba(4,12,20,.95),rgba(6,20,32,.8));border-top:1px solid var(--line);touch-action:none}
+.tGroup{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tBtn{height:54px;border-radius:12px;display:grid;place-items:center;color:var(--cyan);
+ background:linear-gradient(165deg,rgba(0,229,255,.1),rgba(4,16,26,.9));border:1px solid var(--line);
+ box-shadow:0 4px 14px rgba(0,0,0,.4),inset 0 0 14px rgba(0,229,255,.05);transition:transform .06s,background .1s;touch-action:none}
+.tBtn:active,.tBtn.press{background:linear-gradient(165deg,var(--cyan),#0a9dbd);color:#03222c;transform:scale(.94);box-shadow:0 0 22px rgba(0,229,255,.55)}
+.tBtn.drop{color:var(--amber);border-color:rgba(255,194,51,.4)}
+.tBtn.drop:active,.tBtn.drop.press{background:linear-gradient(165deg,var(--amber),var(--orange));color:#2a1503;box-shadow:0 0 22px rgba(255,194,51,.6)}
+.tBtn svg{width:24px;height:24px}
+
+/* ============ OVERLAYS ============ */
+.overlay{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:14px;
+ background:rgba(1,7,13,.66);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.card{width:min(560px,94vw);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;
+ padding:26px;border-radius:20px;text-align:center;position:relative;
+ background:linear-gradient(168deg,rgba(10,30,46,.94),rgba(4,13,22,.97));
+ border:1px solid var(--line2);box-shadow:0 0 0 1px rgba(0,0,0,.5),0 0 60px rgba(0,229,255,.14),0 30px 80px rgba(0,0,0,.7);
+ animation:cardIn .45s cubic-bezier(.2,1.3,.3,1)}
+@keyframes cardIn{from{transform:translateY(26px) scale(.94);opacity:0}to{transform:none;opacity:1}}
+.card::before{content:'';position:absolute;inset:8px;border-radius:14px;border:1px solid rgba(0,229,255,.1);pointer-events:none}
+.menuCard{width:min(640px,94vw)}
+.rise{animation:riseIn .7s cubic-bezier(.2,1.2,.3,1) both;animation-delay:var(--d,0s)}
+@keyframes riseIn{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+.logoBig{width:110px;height:110px;margin:0 auto 4px;display:block;filter:drop-shadow(0 0 18px rgba(0,229,255,.5))}
+.orbA{animation:spin 7s linear infinite;transform-origin:60px 60px}
+.orbB{animation:spin 11s linear infinite reverse;transform-origin:60px 60px}
+@keyframes spin{to{transform:rotate(360deg)}}
+h1.title{font-family:var(--fD);font-weight:900;font-size:clamp(38px,9vw,62px);letter-spacing:.1em;line-height:1;
+ background:linear-gradient(92deg,var(--cyan) 10%,var(--teal) 45%,var(--magenta) 90%);-webkit-background-clip:text;background-clip:text;color:transparent;
+ filter:drop-shadow(0 0 22px rgba(0,229,255,.45))}
+h1.title span{letter-spacing:.02em}
+.tag{font-family:var(--fM);font-size:11px;letter-spacing:.42em;color:var(--dim);margin:10px 0 18px}
+h2.ovTitle{font-family:var(--fD);font-weight:900;font-size:clamp(22px,5.4vw,32px);letter-spacing:.1em;color:var(--cyan);text-shadow:0 0 20px rgba(0,229,255,.5)}
+h2.ovTitle.red{color:var(--red);text-shadow:0 0 20px rgba(255,71,87,.6);animation:glitch 2.4s steps(2) infinite}
+@keyframes glitch{0%,92%,100%{transform:none;opacity:1}94%{transform:translateX(-2px) skewX(-4deg);opacity:.8}96%{transform:translateX(2px);opacity:1}98%{transform:skewX(3deg)}}
+.ovSub{font-family:var(--fM);font-size:10px;letter-spacing:.3em;color:var(--dim);margin:8px 0 16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:12px 24px;border-radius:13px;
+ font-family:var(--fD);font-weight:800;font-size:14px;letter-spacing:.14em;transition:.16s;border:1px solid transparent}
+.btn svg{width:19px;height:19px;flex:none}
+.btn.primary{background:linear-gradient(135deg,var(--cyan),var(--teal));color:#03222a;box-shadow:0 0 26px rgba(0,229,255,.4),0 6px 18px rgba(0,0,0,.4)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 0 40px rgba(0,229,255,.65),0 10px 24px rgba(0,0,0,.4)}
+.btn.primary:active{transform:scale(.96)}
+.btn.ghost{background:rgba(0,229,255,.06);border-color:var(--line);color:var(--cyan)}
+.btn.ghost:hover{background:rgba(0,229,255,.15);box-shadow:0 0 16px rgba(0,229,255,.3)}
+.btn.ghost:active{transform:scale(.96)}
+.btn.danger{background:rgba(255,71,87,.08);border-color:rgba(255,71,87,.45);color:var(--red)}
+.btn.danger:hover{background:rgba(255,71,87,.18);box-shadow:0 0 16px rgba(255,71,87,.35)}
+.btn.sm{min-height:42px;padding:9px 18px;font-size:12px}
+.btn:disabled{opacity:.45;pointer-events:none}
+.btn.wide{width:100%}
+.menuRow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.diffRow{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:16px;font-family:var(--fM);font-size:10px;letter-spacing:.28em;color:var(--dim)}
+.seg{display:flex;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.diffBtn{padding:9px 15px;font-family:var(--fD);font-weight:800;font-size:12px;letter-spacing:.1em;color:var(--dim);background:rgba(2,12,20,.6);transition:.15s;border-right:1px solid rgba(0,229,255,.12)}
+.diffBtn:last-child{border-right:none}
+.diffBtn:hover{color:var(--cyan)}
+.diffBtn.active{background:linear-gradient(135deg,rgba(0,229,255,.28),rgba(10,255,208,.2));color:var(--ink);text-shadow:0 0 10px var(--cyan)}
+#top3{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.chip{display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:10px;background:rgba(2,12,20,.65);border:1px solid rgba(0,229,255,.14);font-family:var(--fM);font-size:11px}
+.chip .medal{width:20px;height:20px;display:grid;place-items:center;font-family:var(--fD);font-weight:800;font-size:10px;color:#08131c;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.chip b{color:var(--ink);letter-spacing:.05em}
+.chip span{color:var(--cyan)}
+.medal.m1{background:linear-gradient(135deg,#ffe14d,var(--amber))}
+.medal.m2{background:linear-gradient(135deg,#dbe9f2,#9db4c2)}
+.medal.m3{background:linear-gradient(135deg,var(--orange),#c05e12)}
+.medal.mx{background:#123243;color:var(--dim)}
+details.controls{margin-top:18px;text-align:left;border:1px solid rgba(0,229,255,.14);border-radius:12px;background:rgba(2,12,20,.5)}
+details.controls summary{cursor:pointer;padding:12px 16px;font-family:var(--fD);font-weight:800;font-size:11px;letter-spacing:.24em;color:var(--cyan);list-style:none}
+details.controls summary::before{content:'▸ ';color:var(--teal)}
+details.controls[open] summary::before{content:'▾ '}
+.ctrlGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 14px;font-size:13px;color:var(--dim);line-height:1.85}
+.ctrlGrid h4{font-family:var(--fM);font-size:10px;letter-spacing:.25em;color:var(--teal);margin-bottom:4px}
+.ctrlGrid b{color:var(--ink);font-family:var(--fM);font-size:12px}
+.objective{grid-column:1/-1;padding-top:8px;border-top:1px solid rgba(0,229,255,.1);font-size:12.5px}
+.objective b{color:var(--acid)}
+.foot{margin-top:20px;font-family:var(--fM);font-size:9.5px;line-height:2;letter-spacing:.2em;color:var(--faint)}
+.foot b{color:var(--magenta)}
+.ovGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.ovStat{padding:10px 6px;border-radius:11px;background:rgba(2,12,20,.6);border:1px solid rgba(0,229,255,.13)}
+.ovStat i{display:block;font-style:normal;font-family:var(--fM);font-size:8.5px;letter-spacing:.24em;color:var(--dim)}
+.ovStat b{font-family:var(--fD);font-weight:800;font-size:19px;color:var(--ink);font-variant-numeric:tabular-nums}
+.ovStat.hero b{color:var(--cyan);text-shadow:0 0 12px rgba(0,229,255,.5)}
+.saveRow{display:flex;gap:8px;margin-top:6px}
+#nameInput{flex:1;min-width:0;padding:11px 14px;border-radius:11px;border:1px solid var(--line2);background:rgba(2,12,20,.8);
+ color:var(--teal);font-size:16px;letter-spacing:.2em;text-transform:uppercase;text-align:center}
+#nameInput::placeholder{color:var(--faint)}
+#nameInput:focus{outline:none;border-color:var(--cyan);box-shadow:0 0 16px rgba(0,229,255,.3)}
+#saveNote{font-family:var(--fM);font-size:10px;letter-spacing:.24em;color:var(--amber);margin:10px 0 4px;min-height:14px}
+#newRecord{font-family:var(--fD);font-weight:900;font-size:15px;letter-spacing:.2em;color:var(--amber);margin-bottom:10px;
+ text-shadow:0 0 18px var(--amber);animation:blink .6s steps(2) infinite}
+/* the celebration compound: bonds draw in, atoms pop in, then the whole
+   structure breathes with a glow (shown only for a new global top) */
+#molSvg{width:min(260px,68vw);margin:0 auto 2px;filter:drop-shadow(0 0 14px rgba(0,229,255,.5))}
+#molSvg svg{overflow:visible;display:block}
+#molSvg .b{stroke:#00e5ff;stroke-width:2.4;fill:none;stroke-linecap:round;
+ stroke-dasharray:70;stroke-dashoffset:70;animation:molDraw .45s ease-out forwards}
+#molSvg .b2{stroke-width:1.4;opacity:.85}
+#molSvg .at{font-family:var(--fM);font-weight:700;font-size:12px;opacity:0;
+ animation:molAtom .4s ease-out forwards;filter:drop-shadow(0 0 6px currentColor)}
+@keyframes molDraw{to{stroke-dashoffset:0}}
+@keyframes molAtom{to{opacity:1}}
+#molSvg .molG{animation:molBreathe 1.7s ease-in-out 1.2s infinite}
+@keyframes molBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+/* new GLOBAL top: bigger, white-hot, pulsing (the molecule orbits behind it) */
+#newRecord.top{font-size:18px;color:#fff;text-shadow:0 0 22px rgba(255,194,51,.95),0 0 44px rgba(255,194,51,.5);
+ animation:recTop 1.1s ease-in-out infinite}
+@keyframes recTop{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.72;transform:scale(1.06)}}
+/* score count-up: the hero number breathes while it climbs */
+.ovStat.hero b.counting{animation:scorePulse .45s ease-in-out infinite}
+@keyframes scorePulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+.recList{margin-top:12px;max-height:238px;overflow-y:auto;border-radius:12px;border:1px solid rgba(0,229,255,.13);background:rgba(2,10,18,.6);text-align:left}
+.recRow{display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid rgba(0,229,255,.07)}
+.recRow:last-child{border-bottom:none}
+.recRow .medal{width:24px;height:24px;display:grid;place-items:center;font-family:var(--fD);font-weight:800;font-size:11px;color:#08131c;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.recName{font-family:var(--fM);font-size:13px;color:var(--ink);letter-spacing:.08em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recMeta{font-family:var(--fM);font-size:9px;color:var(--faint);letter-spacing:.1em}
+.recScore{font-family:var(--fD);font-weight:800;font-size:14px;color:var(--cyan);text-align:right;font-variant-numeric:tabular-nums}
+.recRow.me{background:linear-gradient(90deg,rgba(0,229,255,.16),rgba(10,255,208,.06));box-shadow:inset 3px 0 0 var(--teal);animation:mePulse 1.2s ease-in-out 3}
+@keyframes mePulse{50%{background:linear-gradient(90deg,rgba(0,229,255,.3),rgba(10,255,208,.12))}}
+.tabs{display:flex;gap:8px;justify-content:center;margin:14px 0 2px}
+.tab{padding:8px 18px;border-radius:10px;font-family:var(--fD);font-weight:800;font-size:11px;letter-spacing:.18em;color:var(--dim);border:1px solid rgba(0,229,255,.14);background:rgba(2,12,20,.6)}
+.tab.active{color:#03222a;background:linear-gradient(135deg,var(--cyan),var(--teal));box-shadow:0 0 14px rgba(0,229,255,.4)}
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:85;
+ padding:10px 22px;border-radius:12px;font-family:var(--fD);font-weight:800;font-size:12px;letter-spacing:.18em;color:var(--ink);
+ background:rgba(6,22,34,.95);border:1px solid var(--line2);box-shadow:0 0 24px rgba(0,229,255,.3);pointer-events:none;
+ animation:toastIn .25s cubic-bezier(.2,1.4,.4,1)}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,14px)}to{opacity:1;transform:translate(-50%,0)}}
+#bootFail .card{border-color:rgba(255,71,87,.5)}
+.pauseKeys{margin-top:16px;font-family:var(--fM);font-size:10px;line-height:2;letter-spacing:.14em;color:var(--faint)}
+
+/* ============ RESPONSIVE ============ */
+/* Touch controls: coarse pointers (phones/tablets) ONLY. Desktop gets the
+   keyboard (the FIELD MANUAL in the menu explains it) — no button clutter. */
+@media (pointer:coarse){ #touchbar{display:grid} }
+/* Controller in use: gamepad.js sets html.dsda-pad on any pad input and a real
+   finger touch clears it ("last input wins"). Hide only the BUTTONS — the
+   score/hold/next readout (#mobileStrip) stays. The stage's ResizeObserver
+   refits the board automatically. */
+html.dsda-pad #touchbar{display:none!important}
+/* Manual toggle (pause menu): html.bb-touch-off is STICKY on purpose, separate
+   from html.dsda-pad — a stray finger touch must NOT bring the bar back once
+   the player chose OFF. Auto-hide still stacks on top when the toggle is ON.
+   The readout strip stays either way. */
+html.bb-touch-off #touchbar{display:none!important}
+/* The toggle button only exists where the touch bar does (coarse pointers);
+   menuRow already wraps, so the 4th button drops to a second line when the
+   row is tight — the buttons themselves never shrink. */
+#btnTouchP{display:none}
+@media (pointer:coarse){ #btnTouchP{display:inline-flex} }
+@media (max-width:900px){
+ #gameRow{grid-template-columns:1fr;padding:8px;gap:8px}
+ #leftPanel,#rightPanel{display:none}
+ #mobileStrip{display:flex}
+ #stage{border-radius:14px}
+ .brand i{display:none}
+ .brand b{font-size:15px}
+ .card{padding:20px 16px}
+ .ctrlGrid{grid-template-columns:1fr}
+ .ovGrid{grid-template-columns:repeat(3,1fr);gap:6px}
+ .ovStat b{font-size:16px}
+}
+@media (max-width:380px){
+ .tBtn{height:50px}
+ #mNext .nextItem{width:36px}
+ .diffBtn{padding:8px 11px}
+}
+@media (prefers-reduced-motion:reduce){
+ #app::before,.orbA,.orbB{animation:none}
+ .panel,#hdr,#mobileStrip{transform:none!important}
+}
+/* ============ DSDA ARCADE WIRING (house pattern) ============ */
+/* DSDA Radio network widget — shared cross-game dial. z-65: the overlays
+   here sit at z-60, so the dial must clear them to stay clickable on the
+   menu (the popper z-5-under-menu pitfall). */
+#radioBox.dsda-radio{position:fixed;bottom:16px;left:16px;z-index:65;width:150px;background:rgba(14,14,24,0.92);border:1px solid rgba(110,168,255,0.32);border-radius:11px;padding:7px 9px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;flex-direction:column;gap:5px;box-shadow:0 5px 18px rgba(0,0,0,0.42);color:#e8e8f5;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}
+#radioBox.dsda-radio .radio-np-trk{color:#6ea8ff;}
+/* Mobile: the dial moves to the TOP, centered in the header's empty gap — the
+   bottom-left spot covered the touch control bar (Cory 2026-12-03). The title
+   text yields its space (logo stays); at 13px the folded dial is ~103px. */
+@media (pointer:coarse){
+ #radioBox.dsda-radio{top:10px;bottom:auto;left:50%;transform:translateX(-50%);font-size:13px}
+ .brand b{display:none}
+}
+.member-badge{color:#ffc233;margin-left:5px;font-size:.72em;vertical-align:.06em}
+#memberLine{font-family:var(--fM);font-size:11px;letter-spacing:.12em;color:var(--teal);margin:8px 0 0}
+.chip.empty{color:var(--faint);font-family:var(--fM);font-size:10px;letter-spacing:.14em;justify-content:center}
+
+/* ============ VERSUS V2 (additive net layer) ============ */
+#vsHud{display:flex;align-items:center;gap:7px;padding:6px 11px;border-radius:11px;max-width:170px;
+ background:rgba(0,229,255,.07);border:1px solid var(--line);font-family:var(--fM);font-size:10px;
+ letter-spacing:.12em;color:var(--dim)}
+#vsHud .dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--faint);box-shadow:0 0 8px currentColor}
+#vsHud .dot.on{background:var(--teal);color:var(--teal)}
+#vsHud .dot.off{background:var(--red);color:var(--red)}
+#vsHud b{color:var(--ink);font-family:var(--fD);font-weight:800;font-size:10px;letter-spacing:.08em;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* mirror panel — 2D canvas overlay inside the stage, top-right */
+#mirrorWrap{position:absolute;top:12px;right:12px;z-index:6;width:148px;pointer-events:none;
+ border-radius:12px;padding:8px 8px 7px;
+ background:linear-gradient(168deg,rgba(5,17,28,.92),rgba(3,10,18,.94));border:1px solid var(--line);
+ box-shadow:0 8px 26px rgba(0,0,0,.5),inset 0 0 18px rgba(0,229,255,.06)}
+#mirrorHead{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:6px}
+#mirrorName{font-family:var(--fD);font-weight:800;font-size:10px;letter-spacing:.1em;color:var(--magenta);
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:78px}
+#mirrorStats{font-family:var(--fM);font-size:9px;letter-spacing:.06em;color:var(--dim);white-space:nowrap}
+#mirrorStats b{color:var(--cyan);font-weight:400}
+#mirrorCv{display:block;width:100%;height:auto;border-radius:7px;background:rgba(1,6,12,.8);
+ border:1px solid rgba(0,229,255,.14)}
+#mirrorGap{margin-top:5px;font-family:var(--fM);font-size:9px;letter-spacing:.18em;color:var(--amber);
+ text-align:center;height:11px}
+/* gap marker — subtle vertical stripe over the local 3D board (approximate column) */
+#gapMark{position:absolute;top:0;bottom:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .3s;
+ background:linear-gradient(180deg,rgba(255,194,51,.16),rgba(255,194,51,.05) 70%,rgba(255,194,51,.16));
+ border-left:1px dashed rgba(255,194,51,.5);border-right:1px dashed rgba(255,194,51,.5)}
+#gapMark.show{opacity:1}
+#gapMark i{position:absolute;top:8px;left:50%;transform:translateX(-50%);font-style:normal;
+ font-family:var(--fM);font-size:8px;letter-spacing:.2em;color:var(--amber);white-space:nowrap}
+/* chat strip — bottom of the stage */
+#chatStrip{position:absolute;left:10px;right:10px;bottom:10px;z-index:7;display:flex;gap:6px;align-items:center;
+ pointer-events:none}
+#chatStrip>*{pointer-events:auto}
+.chipBtn{flex:none;padding:5px 10px;border-radius:9px;font-family:var(--fM);font-size:10.5px;letter-spacing:.06em;
+ color:var(--ink);background:rgba(2,12,20,.82);border:1px solid rgba(0,229,255,.25);transition:.12s;cursor:pointer}
+.chipBtn:hover{background:rgba(0,229,255,.2);box-shadow:0 0 10px rgba(0,229,255,.35)}
+.chipBtn:active{transform:scale(.92)}
+#chatInput{flex:1;min-width:60px;max-width:230px;height:28px;padding:0 10px;border-radius:9px;
+ background:rgba(2,12,20,.85);border:1px solid rgba(0,229,255,.25);color:var(--ink);
+ font-family:var(--fM);font-size:11px;letter-spacing:.03em;outline:none}
+#chatInput:focus{border-color:var(--cyan);box-shadow:0 0 10px rgba(0,229,255,.3)}
+#chatInput:disabled{opacity:.4}
+#chatBubbles{position:absolute;left:10px;bottom:48px;z-index:7;display:flex;flex-direction:column;gap:5px;
+ pointer-events:none;max-width:70%}
+.chatBubble{align-self:flex-start;max-width:100%;padding:4px 10px;border-radius:10px;font-family:var(--fM);
+ font-size:11px;line-height:1.35;letter-spacing:.02em;color:var(--ink);
+ background:rgba(2,12,20,.88);border:1px solid rgba(0,229,255,.3);animation:chatIn .25s cubic-bezier(.2,1.4,.3,1)}
+.chatBubble.me{align-self:flex-end;border-color:rgba(157,255,32,.4)}
+.chatBubble i{font-style:normal;color:var(--teal);font-size:9px;letter-spacing:.14em;margin-right:6px}
+.chatBubble.out{opacity:0;transition:opacity .5s}
+@keyframes chatIn{from{transform:translateY(8px) scale(.9);opacity:0}to{transform:none;opacity:1}}
+/* lobby */
+.vsCodeWrap{display:flex;align-items:baseline;justify-content:center;gap:12px;margin:14px 0 4px;
+ padding:12px;border-radius:12px;background:rgba(2,12,20,.7);border:1px dashed rgba(0,229,255,.4)}
+.vsCodeWrap i{font-style:normal;font-family:var(--fM);font-size:9px;letter-spacing:.3em;color:var(--faint)}
+.vsCodeWrap b{font-family:var(--fD);font-weight:900;font-size:34px;letter-spacing:.3em;color:var(--cyan);
+ text-shadow:0 0 22px rgba(0,229,255,.6)}
+.vsJoinRow{display:flex;gap:8px;max-width:460px;margin:0 auto}
+#vsJoinInput{flex:1;min-width:0;height:48px;padding:0 14px;border-radius:13px;background:rgba(2,12,20,.75);
+ border:1px solid var(--line);color:var(--ink);font-family:var(--fM);font-size:13px;letter-spacing:.05em;outline:none}
+#vsJoinInput:focus{border-color:var(--cyan);box-shadow:0 0 14px rgba(0,229,255,.3)}
+.vsSep{border:none;height:1px;margin:18px 0;background:linear-gradient(90deg,transparent,rgba(0,229,255,.35),transparent)}
+.vsErr{min-height:16px;margin-top:12px;font-family:var(--fM);font-size:10.5px;letter-spacing:.1em;color:var(--red)}
+.vsHint{margin-top:10px;font-family:var(--fM);font-size:9.5px;letter-spacing:.14em;color:var(--faint);line-height:1.8}
+/* result overlay */
+#resultOv{z-index:65}
+.vsScoreGrid{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:stretch;margin:16px 0 6px}
+.vsScoreCol{padding:12px;border-radius:12px;background:rgba(2,12,20,.65);border:1px solid rgba(0,229,255,.18);text-align:center}
+.vsScoreCol.win{border-color:rgba(157,255,32,.6);box-shadow:0 0 22px rgba(157,255,32,.25)}
+.vsScoreCol i{display:block;font-style:normal;font-family:var(--fM);font-size:9px;letter-spacing:.22em;color:var(--faint);margin-bottom:6px}
+.vsScoreCol b{display:block;font-family:var(--fD);font-weight:800;font-size:20px;color:var(--ink);margin-bottom:2px}
+.vsScoreCol span{font-family:var(--fM);font-size:10px;letter-spacing:.1em;color:var(--dim)}
+.vsVs{align-self:center;font-family:var(--fD);font-weight:900;font-size:18px;color:var(--magenta);text-shadow:0 0 14px rgba(255,61,242,.6)}
+@media (max-width:900px){
+ #mirrorWrap{width:104px;padding:6px}
+ #mirrorName{max-width:52px;font-size:9px}
+ #mirrorStats{font-size:8px}
+ #chatStrip{flex-wrap:wrap;justify-content:center}
+ #chatInput{max-width:150px}
+}
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="gradDefs"></defs></svg>
+
+<div id="app">
+ <header id="hdr">
+  <div class="brand">
+   <svg width="34" height="34" viewBox="0 0 120 120" aria-hidden="true">
+    <g stroke="rgba(0,229,255,.7)" stroke-width="3">
+     <line x1="60" y1="22" x2="93" y2="41"/><line x1="93" y1="41" x2="93" y2="79"/><line x1="93" y1="79" x2="60" y2="98"/>
+     <line x1="60" y1="98" x2="27" y2="79"/><line x1="27" y1="79" x2="27" y2="41"/><line x1="27" y1="41" x2="60" y2="22"/>
+    </g>
+    <circle cx="60" cy="22" r="9" fill="#00e5ff"/><circle cx="93" cy="41" r="9" fill="#ff3df2"/><circle cx="93" cy="79" r="9" fill="#9dff20"/>
+    <circle cx="60" cy="98" r="9" fill="#ffc233"/><circle cx="27" cy="79" r="9" fill="#4d8dff"/><circle cx="27" cy="41" r="9" fill="#ff4757"/>
+    <circle cx="60" cy="60" r="12" fill="#0affd0"/>
+   </svg>
+   <div><b>BIOBLOCKS</b><i>DREAM SYNDICATE · LAB DIVISION</i></div>
+  </div>
+  <div class="hdrBtns">
+   <div id="vsHud" class="hidden" title="Versus match status"><span class="dot" id="vsDot"></span><b id="vsOppName">—</b></div>
+   <button id="btnPause" class="iconBtn dim" aria-label="Pause game">
+    <svg id="icPause" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/></svg>
+    <svg id="icPlay" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z"/></svg>
+   </button>
+   <button id="btnSound" class="iconBtn" aria-label="Toggle sound">
+    <svg id="icSndOn" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+    <svg id="icSndOff" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
+   </button>
+  </div>
+ </header>
+
+ <div id="gameRow">
+  <aside id="leftPanel" class="panel scroll">
+   <div class="pTitle">HOLD <em>C · TAP</em></div>
+   <button id="holdBox" class="miniBox" aria-label="Hold specimen"><div id="holdMini"></div></button>
+   <div class="specimen"><i>ACTIVE SPECIMEN</i><b id="specName">—</b><span id="specForm"></span></div>
+   <div class="stat big"><i>SCORE</i><b id="stScore">0</b></div>
+   <div class="statRow">
+    <div class="stat"><i>CATALYST LV</i><b id="stLevel">1</b></div>
+    <div class="stat"><i>LINES</i><b id="stLines">0</b></div>
+   </div>
+   <div class="lvBar"><span id="lvFill"></span></div>
+   <div class="statRow">
+    <div class="stat"><i>BEST</i><b id="stBest">0</b></div>
+    <div class="stat"><i>TIME</i><b id="stTime">0:00</b></div>
+   </div>
+   <div class="keysHint">◀ ▶ MOVE · ↑ / X ROTATE<br>Z CCW · SPACE HARD DROP<br>↓ SOFT · C HOLD · P PAUSE<br>M SOUND · R RESTART</div>
+  </aside>
+
+  <div id="stage">
+   <canvas id="c3d"></canvas>
+   <div id="scanlines"></div>
+   <div id="vignette"></div>
+   <div id="badges">
+    <span id="comboBadge" class="badge hidden">COMBO ×<b id="comboN">2</b></span>
+    <span id="b2bBadge" class="badge b2b hidden">B2B ×2</span>
+   </div>
+   <div id="dangerTag" class="hidden">⚠ CONTAINMENT RISK</div>
+   <div id="popups"></div>
+   <div id="banner"><b id="bannerMain"></b><i id="bannerSub"></i></div>
+   <div id="countdown" class="hidden"><b id="countNum">3</b></div>
+   <div id="flash"></div>
+   <!-- versus: opponent mirror (2D canvas), garbage-gap marker, chat -->
+   <div id="mirrorWrap" class="hidden">
+    <div id="mirrorHead"><span id="mirrorName">OPPONENT</span><span id="mirrorStats"><b id="mOppScore">0</b> · <b id="mOppLines">0</b> · LV <b id="mOppLv">1</b></span></div>
+    <canvas id="mirrorCv" width="100" height="200"></canvas>
+    <div id="mirrorGap"></div>
+   </div>
+   <div id="gapMark"><i>GAP</i></div>
+   <div id="chatBubbles"></div>
+   <div id="chatStrip" class="hidden">
+    <button class="chipBtn" data-chip="gg">gg</button>
+    <button class="chipBtn" data-chip="nice">nice</button>
+    <button class="chipBtn" data-chip="lag">lag</button>
+    <button class="chipBtn" data-chip="rematch?">rematch?</button>
+    <button class="chipBtn" data-chip="gl">gl</button>
+    <button class="chipBtn" data-chip="lol">lol</button>
+    <button class="chipBtn" data-chip="!!">!!</button>
+    <button class="chipBtn" data-chip="...">...</button>
+    <input id="chatInput" type="text" maxlength="200" placeholder="chat…" autocomplete="off" spellcheck="false">
+   </div>
+  </div>
+
+  <aside id="rightPanel" class="panel scroll">
+   <div class="pTitle">NEXT <em>SYNTH QUEUE</em></div>
+   <div id="nextList"></div>
+  </aside>
+ </div>
+
+ <div id="mobileStrip">
+  <button id="mHoldBox" class="miniBox sm" aria-label="Hold specimen"><div id="mHoldMini"></div><i>HOLD·TAP</i></button>
+  <div id="mScoreWrap">
+   <b id="mScore">0</b>
+   <div class="mSub"><span>LV <b id="mLevel">1</b></span><span>LINES <b id="mLines">0</b></span></div>
+   <div class="lvBar sm"><span id="mLvFill"></span></div>
+  </div>
+  <div id="mNext"></div>
+ </div>
+
+ <div id="touchbar">
+  <div class="tGroup">
+   <button id="btnLeft" class="tBtn" aria-label="Move left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 5.5 8 12 14.5 18.5"/></svg></button>
+   <button id="btnRight" class="tBtn" aria-label="Move right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9.5 5.5 16 12 9.5 18.5"/></svg></button>
+   <button id="btnSoft" class="tBtn" aria-label="Soft drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5.5 9.5 12 16 18.5 9.5"/></svg></button>
+  </div>
+  <div class="tGroup">
+   <button id="btnDrop" class="tBtn drop" aria-label="Hard drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 4.5 12 10.5 18 4.5"/><polyline points="6 11 12 17 18 11"/><line x1="6" y1="20.5" x2="18" y2="20.5"/></svg></button>
+   <button id="btnRotL" class="tBtn" aria-label="Rotate counter-clockwise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><polyline points="4.5 3.5 4.5 8 9 8"/></svg></button>
+   <button id="btnRotR" class="tBtn" aria-label="Rotate clockwise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><polyline points="19.5 3.5 19.5 8 15 8"/></svg></button>
+  </div>
+ </div>
+</div>
+
+<!-- ============ MENU ============ -->
+<div id="menu" class="overlay">
+ <div class="card menuCard scroll">
+  <svg class="logoBig rise" style="--d:0s" viewBox="0 0 120 120" aria-hidden="true">
+   <g stroke="rgba(0,229,255,.65)" stroke-width="2.6">
+    <line x1="60" y1="22" x2="93" y2="41"/><line x1="93" y1="41" x2="93" y2="79"/><line x1="93" y1="79" x2="60" y2="98"/>
+    <line x1="60" y1="98" x2="27" y2="79"/><line x1="27" y1="79" x2="27" y2="41"/><line x1="27" y1="41" x2="60" y2="22"/>
+    <line x1="60" y1="22" x2="60" y2="60"/><line x1="93" y1="79" x2="60" y2="60"/><line x1="27" y1="79" x2="60" y2="60"/>
+   </g>
+   <circle cx="60" cy="22" r="8.5" fill="#00e5ff"/><circle cx="93" cy="41" r="8.5" fill="#ff3df2"/><circle cx="93" cy="79" r="8.5" fill="#9dff20"/>
+   <circle cx="60" cy="98" r="8.5" fill="#ffc233"/><circle cx="27" cy="79" r="8.5" fill="#4d8dff"/><circle cx="27" cy="41" r="8.5" fill="#ff4757"/>
+   <circle cx="60" cy="60" r="12" fill="#0affd0"/><text x="60" y="64.5" text-anchor="middle" font-family="Share Tech Mono,monospace" font-size="11" font-weight="700" fill="#04222b">Bb</text>
+   <g class="orbA"><ellipse cx="60" cy="60" rx="52" ry="17" fill="none" stroke="rgba(10,255,208,.5)" stroke-width="1.4"/><circle cx="112" cy="60" r="3.4" fill="#0affd0"/></g>
+   <g class="orbB"><ellipse cx="60" cy="60" rx="52" ry="17" fill="none" stroke="rgba(255,61,242,.4)" stroke-width="1.4" transform="rotate(64 60 60)"/><circle cx="81" cy="103" r="3" fill="#ff3df2"/></g>
+  </svg>
+  <h1 class="title rise" style="--d:.07s">BIO<span>BLOCKS</span></h1>
+  <p class="tag rise" style="--d:.13s">MOLECULAR STACKING PROTOCOL</p>
+  <div class="menuRow rise" style="--d:.16s">
+   <button id="btnVs" class="btn primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6"/></svg>1v1 VERSUS</button>
+   <button id="btnScores" class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4z"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3"/></svg>LEADERBOARD</button>
+   <a class="btn ghost" href="/games/">BACK TO DSDA ARCADE</a>
+  </div>
+  <div class="diffRow rise" style="--d:.19s">CATALYST
+   <div class="seg" role="group" aria-label="Starting level">
+    <button class="diffBtn active" data-lv="1">LV 1</button><button class="diffBtn" data-lv="3">LV 3</button>
+    <button class="diffBtn" data-lv="5">LV 5</button><button class="diffBtn" data-lv="8">LV 8</button>
+   </div>
+  </div>
+  <button id="btnStart" class="btn primary wide rise" style="--d:.25s">
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v5.2L4.8 17.5A2 2 0 0 0 6.6 20.5h10.8a2 2 0 0 0 1.8-3L14 8.2V3"/><line x1="7.5" y1="14.5" x2="16.5" y2="14.5"/></svg>
+   START SYNTHESIS
+  </button>
+  <div class="menuRow rise" style="--d:.31s">
+   <button id="btnRecords" class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4z"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3"/></svg>LAB RECORDS</button>
+   <button id="btnSoundMenu" class="btn ghost">SOUND: ON</button>
+   <button id="gfx-btn" class="btn ghost">GFX: AUTO</button>
+  </div>
+  <div id="top3" class="rise" style="--d:.37s"></div>
+  <details class="controls rise" style="--d:.43s">
+   <summary>FIELD MANUAL · CONTROLS</summary>
+   <div class="ctrlGrid">
+    <div><h4>KEYBOARD</h4><b>◀ ▶</b> move · <b>↑ / X</b> rotate · <b>Z</b> ccw<br><b>SPACE</b> hard drop · <b>↓</b> soft drop<br><b>C</b> hold · <b>P</b> pause · <b>M</b> sound</div>
+    <div><h4>TOUCH</h4><b>DRAG ◀▶</b> move · <b>TAP</b> rotate<br><b>SWIPE ▼</b> hard drop · <b>DRAG ▼</b> soft<br><b>SWIPE ▲</b> hold · buttons below</div>
+    <div class="objective">Fill a full row of atoms to <b>SYNTHESIZE</b> it away. Chain clears for combos, stack 4 rows for a <b>TETRA-REACT</b>, and empty the chamber for a <b>PURE SYNTHESIS</b> bonus. The reaction accelerates every 10 lines — don't let the stack breach the chamber.</div>
+   </div>
+  </details>
+  <p class="foot rise" style="--d:.5s">CLEAR 4 LINES → <b>TETRA-REACT</b> · FULL CLEAR → PURE SYNTHESIS<br>© DREAM SYNDICATE DIGITAL ASSETS · BUILD 2.6.1</p>
+ </div>
+</div>
+
+<!-- ============ VERSUS LOBBY ============ -->
+<div id="versusLobby" class="overlay hidden">
+ <div class="card">
+  <h2 class="ovTitle">1v1 VERSUS</h2>
+  <p class="ovSub">MIRROR MATCH · GARBAGE WAR</p>
+  <button id="btnVsHost" class="btn primary wide">HOST MATCH</button>
+  <div id="vsRoomBox" class="hidden">
+   <div class="vsCodeWrap"><i>ROOM CODE</i><b id="vsCode">----</b></div>
+   <button id="btnVsCopy" class="btn ghost sm">COPY INVITE LINK</button>
+   <p class="ovSub" id="vsWait" style="margin-top:10px">WAITING FOR OPPONENT…</p>
+  </div>
+  <hr class="vsSep">
+  <div class="vsJoinRow">
+   <input id="vsJoinInput" type="text" maxlength="200" placeholder="PASTE CODE OR INVITE LINK" autocomplete="off" spellcheck="false">
+   <button id="btnVsJoin" class="btn primary">JOIN</button>
+  </div>
+  <p id="vsLobbyErr" class="vsErr"></p>
+  <p class="vsHint">HOST → SHARE THE LINK · OPPONENT PASTES IT<br>LINE-CLEARS FIRE GARBAGE ROWS AT YOUR OPPONENT · FIRST TOPOUT LOSES</p>
+  <div class="menuRow">
+   <button id="btnVsCancel" class="btn ghost">BACK TO SOLO</button>
+  </div>
+ </div>
+</div>
+
+<!-- ============ PAUSE ============ -->
+<div id="pause" class="overlay hidden">
+ <div class="card">
+  <h2 class="ovTitle">REACTION SUSPENDED</h2>
+  <p class="ovSub">CHAMBER IN STASIS · CATALYST PRESERVED</p>
+  <button id="btnResume" class="btn primary wide">RESUME REACTION</button>
+  <div class="menuRow">
+   <button id="btnRestartP" class="btn ghost">RESTART</button>
+   <button id="btnSoundP" class="btn ghost">SOUND: ON</button>
+   <button id="btnTouchP" class="btn ghost">TOUCH PAD: ON</button>
+   <button id="btnQuitP" class="btn danger">ABORT → MENU</button>
+  </div>
+  <p class="pauseKeys">P / ESC RESUME · R RESTART · M SOUND</p>
+ </div>
+</div>
+
+<!-- ============ GAME OVER ============ -->
+<div id="over" class="overlay hidden">
+<div class="card scroll">
+ <div id="molSvg" class="hidden" aria-hidden="true">
+ <!-- celebration compound: skeletal formula draws itself in (bonds, then atoms) -->
+ <svg viewBox="0 0 240 150">
+  <g class="molG">
+   <line class="b" x1="120" y1="37" x2="152.9" y2="56" style="animation-delay:0s"/>
+   <line class="b" x1="152.9" y1="56" x2="152.9" y2="94" style="animation-delay:.05s"/>
+   <line class="b" x1="152.9" y1="94" x2="120" y2="113" style="animation-delay:.1s"/>
+   <line class="b" x1="120" y1="113" x2="87.1" y2="94" style="animation-delay:.15s"/>
+   <line class="b" x1="87.1" y1="94" x2="87.1" y2="56" style="animation-delay:.2s"/>
+   <line class="b" x1="87.1" y1="56" x2="120" y2="37" style="animation-delay:.25s"/>
+   <line class="b b2" x1="120" y1="45" x2="145.3" y2="60.4" style="animation-delay:.3s"/>
+   <line class="b b2" x1="146" y1="90" x2="120" y2="105" style="animation-delay:.35s"/>
+   <line class="b b2" x1="94" y1="90" x2="87.1" y2="64" style="animation-delay:.4s"/>
+   <line class="b s" x1="152.9" y1="56" x2="166" y2="50" style="animation-delay:.5s"/>
+   <line class="b s" x1="152.9" y1="94" x2="166" y2="101" style="animation-delay:.52s"/>
+   <line class="b s" x1="120" y1="113" x2="120" y2="126" style="animation-delay:.55s"/>
+   <line class="b s" x1="87.1" y1="94" x2="76" y2="100" style="animation-delay:.6s"/>
+   <line class="b s" x1="87.1" y1="56" x2="76" y2="50" style="animation-delay:.65s"/>
+   <text class="at" x="178" y="47" text-anchor="middle" fill="#ff3df2" style="animation-delay:.7s">OH</text>
+   <text class="at" x="178" y="114" text-anchor="middle" fill="#4d8dff" style="animation-delay:.75s">NH&#8322;</text>
+   <text class="at" x="120" y="143" text-anchor="middle" fill="#9dff20" style="animation-delay:.8s">CH&#8323;</text>
+   <text class="at" x="62" y="109" text-anchor="middle" fill="#ffc233" style="animation-delay:.85s">SH</text>
+   <text class="at" x="62" y="47" text-anchor="middle" fill="#ff3df2" style="animation-delay:.9s">OH</text>
+  </g>
+ </svg>
+ </div>
+ <div id="newRecord" class="hidden">★ NEW LAB RECORD ★</div>
+  <h2 class="ovTitle red">CONTAINMENT BREACH</h2>
+  <p class="ovSub">THE STACK SATURATED THE REACTION CHAMBER</p>
+  <div class="ovGrid">
+   <div class="ovStat hero"><i>SCORE</i><b id="ovScore">0</b></div>
+   <div class="ovStat"><i>LINES</i><b id="ovLines">0</b></div>
+   <div class="ovStat"><i>CATALYST</i><b id="ovLevel">1</b></div>
+   <div class="ovStat"><i>MAX COMBO</i><b id="ovCombo">0</b></div>
+   <div class="ovStat"><i>TETRA-REACTS</i><b id="ovTetra">0</b></div>
+   <div class="ovStat"><i>TIME</i><b id="ovTime">0:00</b></div>
+  </div>
+  <div class="saveRow" id="saveRow">
+   <input id="nameInput" maxlength="3" placeholder="ABC" autocomplete="off" spellcheck="false">
+   <button id="btnSave" class="btn primary sm" disabled>LOG</button>
+  </div>
+  <div id="memberLine" style="display:none"></div>
+  <div id="saveNote"></div>
+  <div id="overRecords" class="recList scroll"></div>
+  <div class="menuRow">
+   <button id="btnAgain" class="btn primary">RE-SYNTHESIZE</button>
+   <button id="btnMenuO" class="btn ghost">MENU</button>
+  </div>
+ </div>
+</div>
+
+<!-- ============ VERSUS RESULT ============ -->
+<div id="resultOv" class="overlay hidden">
+ <div class="card">
+  <h2 class="ovTitle" id="vsResTitle">VICTORY</h2>
+  <p class="ovSub" id="vsResSub">OPPONENT TOPPED OUT</p>
+  <div class="vsScoreGrid">
+   <div class="vsScoreCol" id="vsResMe"><i id="vsResMeName">YOU</i><b id="vsResMeScore">0</b><span id="vsResMeMeta">0 LINES · LV 1</span></div>
+   <div class="vsVs">VS</div>
+   <div class="vsScoreCol" id="vsResOpp"><i id="vsResOppName">OPP</i><b id="vsResOppScore">0</b><span id="vsResOppMeta">0 LINES · LV 1</span></div>
+  </div>
+  <button id="btnVsRematch" class="btn primary wide">REMATCH</button>
+  <p class="ovSub hidden" id="vsResWait" style="margin-top:10px">WAITING FOR OPPONENT…</p>
+  <div class="menuRow">
+   <button id="btnVsMenu" class="btn ghost">BACK TO MENU</button>
+  </div>
+ </div>
+</div>
+
+<!-- ============ RECORDS ============ -->
+<div id="records" class="overlay hidden">
+ <div class="card">
+  <h2 class="ovTitle">LAB RECORDS</h2>
+  <p class="ovSub">DREAM SYNDICATE · HALL OF SYNTHESIS</p>
+  <div class="tabs">
+   <button id="tabAll" class="tab active">ALL TIME</button>
+   <button id="tabToday" class="tab">TODAY</button>
+  </div>
+  <div id="recordsList" class="recList scroll" style="max-height:330px"></div>
+  <div class="menuRow"><button id="btnCloseRecords" class="btn ghost">CLOSE</button></div>
+ </div>
+</div>
+
+<!-- ============ SCORES (GLOBAL BOARD) ============ -->
+<div id="scoresOv" class="overlay hidden">
+ <div class="card">
+  <h2 class="ovTitle">DSDA ARCADE BOARD</h2>
+  <p class="ovSub" id="scoresLive">LOADING…</p>
+  <div id="scoresGlobal" class="recList scroll" style="max-height:260px"></div>
+  <p class="ovSub" style="margin-top:10px">THIS CABINET</p>
+  <div id="scoresLocal" class="recList scroll" style="max-height:140px"></div>
+  <div class="menuRow"><button id="btnCloseScores" class="btn ghost">CLOSE</button></div>
+ </div>
+</div>
+
+<div id="toast" class="hidden" role="status"></div>
+
+<div id="bootFail" class="overlay hidden" style="z-index:99">
+ <div class="card">
+  <h2 class="ovTitle red">RENDER CORE OFFLINE</h2>
+  <p class="ovSub" id="failMsg">WEBGL UNAVAILABLE OR NETWORK BLOCKED</p>
+  <button class="btn primary wide" onclick="location.reload()">RELOAD CHAMBER</button>
+ </div>
+</div>
+
+<script src="sim.js?v=1"></script><!-- Phase 0: deterministic 60 Hz game sim (source of truth); the cabinet below is a renderer over it -->
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+window.__bbStage='BUILDING CHAMBER';
+
+/* ================= UTILS / CONSTANTS ================= */
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const rand=(a=1,b)=>b===undefined?Math.random()*a:a+Math.random()*(b-a);
+const easeOutCubic=t=>1-Math.pow(1-t,3);
+const backOut=t=>{const c=1.70158;t-=1;return 1+t*t*((c+1)*t+c)};
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const fmtTime=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const COARSE=matchMedia('(pointer: coarse)').matches;
+const COLS=10, ROWS=22, HIDDEN=2, FOV=42;
+const DAS=.16, ARR=.038, SOFT_INT=.06, LOCK_DELAY=.5, MAX_RESETS=15, CLEAR_DUR=.44;
+const wx=c=>c-4.5, wy=r=>11.5-r;
+const speedFor=lv=>Math.max(.016,Math.pow(.8-(lv-1)*.007,lv-1));
+const CLEAR_NAMES=['','SINGLE BOND','DOUBLE BOND','TRIPLE BOND','TETRA-REACT!'];
+const CLEAR_CSS=['','#00e5ff','#9dff20','#ffc233','#ff3df2'];
+const store={
+ get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}},
+ set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+};
+
+/* ================= LEADERBOARD DATA ================= */
+/* Device board: the arcade shows ONLY real scores — the seed array is empty
+   (render path stays, the data is gone — the Hustlers rule, 2026-11-22). */
+const LB_KEY='bioblocks_lb_v1';
+function seedBoard(){
+ return [];
+}
+let board=store.get(LB_KEY,null);
+if(!Array.isArray(board)||!board.length){board=seedBoard();store.set(LB_KEY,board);}
+const sortBoard=()=>board.sort((a,b)=>b.score-a.score);
+sortBoard();
+/* ================= DSDA ARCADE BOARD =================
+   Same contract as every other cabinet at ds-da.ca/games:
+     GET  /api/board/leaderboard?game=bioblocks  -> {updated, top:[{n,s,d,h}], stats}
+     POST /api/board/score  {initials,score,secret,game}
+   Served by the Cloudflare Worker on api.ds-da.ca/api/board/* (the same-origin
+   /api/board twin works too). Falls back to this cabinet's static
+   leaderboard.json. Initials live under the arcade-wide key (dsda-initials).
+   Members (arcade account) post under their handle — the board renders the
+   handle + ◆ badge. ONE gate: the shared arcade-account.js fetch wrapper
+   dedupes member sub-PB posts and queues 429s. */
+const GAME_ID='bioblocks';   // base id: GA4 events + fallback
+const BOARD_API='/api/board';
+const SCORE_SECRET='6216cf68f4e077d3cd991f2d6bd3e878';
+const DSDA_INITS_KEY='dsda-initials';
+let lastPosted=0;
+let globalBoard=null;   // {top,live} from the Worker, or null
+function cleanInits(s){return (s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,3);}
+function getInits(){try{return cleanInits(localStorage.getItem(DSDA_INITS_KEY)||'');}catch(e){return '';}}
+function setInits(v){const i=cleanInits(v);try{localStorage.setItem(DSDA_INITS_KEY,i);}catch(e){}return i;}
+function memberHandle(){try{return(window.DSDA&&DSDA.member&&DSDA.member())||'';}catch(e){return'';}}
+function fetchTimeout(url,opts,ms){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||5000);
+  return fetch(url,Object.assign({signal:c.signal},opts||{})).then(r=>{clearTimeout(t);return r;},e=>{clearTimeout(t);throw e;});
+}
+/* Device board = the local `board` above (bioblocks_lb_v1). */
+function saveDevice(name,score){
+  const entry={name,score:Math.round(score),lines:G.lines,level:G.level,ts:Date.now(),id:'u'+Date.now()};
+  board.push(entry);sortBoard();board=board.slice(0,60);store.set(LB_KEY,board);
+  return entry;
+}
+async function submitScore(initials,sc){
+  if(window.__dsdaChallengeActive)return 'challenge';   // challenge runs never post to the public board
+  if(!sc||sc<=0)return 'local';
+  if(sc<=(lastPosted||0))return 'ok';
+  const inits=cleanInits(initials||getInits());
+  if(!inits)return 'no-inits';
+  try{
+    const r=await fetchTimeout(BOARD_API+'/score',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({initials:inits,score:Math.round(sc),secret:SCORE_SECRET,game:GAME_ID})},5000);
+    if(r.ok){
+      lastPosted=Math.max(lastPosted||0,Math.round(sc));
+      // The shared arcade-account.js gate dedupes member sub-PB posts (fake 200
+      // with deduped:true / X-DSDA-Dedup header). Read it honestly.
+      try{const j=await r.json();if(j&&j.deduped)return 'deduped';}catch(e){}
+      return 'ok';
+    }
+    if(r.status===429)return 'http-429';   // stashed + retried by the shared wrapper
+    return 'http-'+r.status;
+  }catch(e){}
+  return 'board-offline';   // saved to the device board above; re-post from the panel
+}
+async function fetchBoard(){
+  try{
+    const r=await fetchTimeout(BOARD_API+'/leaderboard?game='+GAME_ID,{cache:'no-store'});
+    if(!r.ok)throw new Error('http-'+r.status);
+    const j=await r.json();
+    if(j&&Array.isArray(j.top))return{top:j.top,live:true};
+    throw new Error('bad shape');
+  }catch(e){
+    try{
+      const r=await fetch('leaderboard.json?nocache='+Date.now(),{cache:'no-store'});
+      if(!r.ok)return null;
+      const j=await r.json();
+      if(j&&Array.isArray(j.top))return{top:j.top,live:false};
+      if(Array.isArray(j))return{top:j,live:false};
+      return null;
+    }catch(e2){return null;}
+  }
+}
+function track(ev,params){try{if(typeof gtag==='function')gtag('event',ev,Object.assign({game:GAME_ID},params||{}));}catch(e){}}
+
+let best=store.get('bioblocks_best',0);
+let lastRecId=null, recTab='all';
+function relTime(ts){
+  const d=Date.now()-ts;
+ if(d<6e4)return'JUST NOW'; if(d<36e5)return Math.floor(d/6e4)+'M AGO';
+ if(d<864e5)return Math.floor(d/36e5)+'H AGO'; if(d<7*864e5)return Math.floor(d/864e5)+'D AGO';
+ return new Date(ts).toLocaleDateString(undefined,{month:'short',day:'numeric'}).toUpperCase();
+}
+
+/* ================= AUDIO ENGINE ================= */
+const audio=(()=>{
+ let ctx=null,master,sfx,mus,comp,noiseBuf,delaySend;
+ let muted=store.get('bioblocks_mute',false);
+ let musicOn=false,schedTimer=null,nextTime=0,step=0;
+ let intensity=0,ducked=false;
+ const lastPlay={};
+ const mtof=m=>440*Math.pow(2,(m-69)/12);
+ function ensure(){
+  if(!ctx){
+   try{
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    comp=ctx.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=5;comp.connect(ctx.destination);
+    master=ctx.createGain();master.gain.value=muted?0:1;master.connect(comp);
+    sfx=ctx.createGain();sfx.gain.value=.9;sfx.connect(master);
+    mus=ctx.createGain();mus.gain.value=0;/* DSDA Radio is the music source — procedural music muted (SFX kept) */;mus.connect(master);
+    noiseBuf=ctx.createBuffer(1,ctx.sampleRate*1.5,ctx.sampleRate);
+    const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    const dl=ctx.createDelay(1);dl.delayTime.value=.27;
+    const fb=ctx.createGain();fb.gain.value=.33;
+    const df=ctx.createBiquadFilter();df.type='lowpass';df.frequency.value=2400;
+    dl.connect(df);df.connect(fb);fb.connect(dl);
+    const wet=ctx.createGain();wet.gain.value=.5;df.connect(wet);wet.connect(mus);
+    delaySend=ctx.createGain();delaySend.gain.value=1;delaySend.connect(dl);
+   }catch(e){ctx=null;return}
+  }
+  if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+ }
+ function gate(key,min){const t=performance.now();if(lastPlay[key]&&t-lastPlay[key]<min)return false;lastPlay[key]=t;return true}
+ function tone(o){
+  if(!ctx||muted)return;
+  try{
+   const t0=ctx.currentTime+(o.at||0);
+   const osc=ctx.createOscillator();osc.type=o.type||'sine';
+   osc.frequency.setValueAtTime(o.f0,t0);
+   if(o.f1)osc.frequency.exponentialRampToValueAtTime(Math.max(20,o.f1),t0+(o.dur||.1));
+   const g=ctx.createGain();const a=o.a||.004,dur=o.dur||.1;
+   g.gain.setValueAtTime(.0001,t0);
+   g.gain.linearRampToValueAtTime(o.g||.1,t0+a);
+   g.gain.exponentialRampToValueAtTime(.0001,t0+a+dur);
+   let node=osc;
+   if(o.lp){const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=o.lp;osc.connect(f);node=f;}
+   node.connect(g);g.connect(o.dest||sfx);
+   if(o.echo&&delaySend)g.connect(delaySend);
+   osc.start(t0);osc.stop(t0+a+dur+.08);
+   osc.onended=()=>{try{osc.disconnect();g.disconnect()}catch(e){}};
+  }catch(e){}
+ }
+ function noise(o){
+  if(!ctx||muted)return;
+  try{
+   const t0=ctx.currentTime+(o.at||0);
+   const src=ctx.createBufferSource();src.buffer=noiseBuf;src.loop=true;
+   const f=ctx.createBiquadFilter();f.type=o.ft||'lowpass';f.frequency.setValueAtTime(o.f0||1000,t0);
+   if(o.f1)f.frequency.exponentialRampToValueAtTime(o.f1,t0+(o.dur||.1));
+   f.Q.value=o.q||.8;
+   const g=ctx.createGain();const a=o.a||.003,dur=o.dur||.1;
+   g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(o.g||.08,t0+a);
+   g.gain.exponentialRampToValueAtTime(.0001,t0+a+dur);
+   src.connect(f);f.connect(g);g.connect(o.dest||sfx);
+   src.start(t0);src.stop(t0+a+dur+.08);
+   src.onended=()=>{try{src.disconnect();f.disconnect();g.disconnect()}catch(e){}};
+  }catch(e){}
+ }
+ /* --- music sequencer --- */
+ const CHORDS=[{r:45,iv:[0,3,7,12],pent:[0,3,7,10,12,15]},{r:41,iv:[0,4,7,12],pent:[0,4,7,9,12,16]},
+               {r:48,iv:[0,4,7,12],pent:[0,4,7,9,12,16]},{r:43,iv:[0,4,7,12],pent:[0,4,7,9,12,16]}];
+ const ARP_VEL=[1,0,.55,0,.8,0,.5,.35,1,0,.55,0,.8,.4,.55,.3];
+ const BASS_ST={0:1,3:.7,6:.8,8:1,11:.7,14:.85};
+ function bpm(){return 92+Math.min(18,intensity*3)}
+ function scheduleStep(s,t){
+  const bar=Math.floor(s/16)%4,ch=CHORDS[bar],sub=s%16,beat=60/bpm();
+  if(sub===0){ /* pad */
+   try{
+    const barDur=beat*4;
+    ch.iv.forEach((iv,i)=>{
+     [-6,6].forEach(det=>{
+      const o=ctx.createOscillator();o.type='sawtooth';o.frequency.value=mtof(ch.r+iv+12);o.detune.value=det;
+      const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=650+intensity*120;
+      const g=ctx.createGain();g.gain.setValueAtTime(.0001,t);
+      g.gain.linearRampToValueAtTime(.016,t+.5);
+      g.gain.setValueAtTime(.016,t+barDur-.3);
+      g.gain.linearRampToValueAtTime(.0001,t+barDur+.25);
+      o.connect(f);f.connect(g);g.connect(mus);o.start(t);o.stop(t+barDur+.4);
+      o.onended=()=>{try{o.disconnect();f.disconnect();g.disconnect()}catch(e){}};
+     });
+    });
+   }catch(e){}
+  }
+  const bv=BASS_ST[sub];
+  if(bv)tone({type:'triangle',f0:mtof(ch.r-12),dur:.2,g:.13*bv,lp:300,dest:mus,at:t-ctx.currentTime});
+  if(sub===0||sub===8)tone({type:'sine',f0:110,f1:42,dur:.13,g:.14,dest:mus,at:t-ctx.currentTime});
+  if(sub===4||sub===12){noise({ft:'bandpass',f0:1900,dur:.09,g:.035,q:1.2,dest:mus,at:t-ctx.currentTime});}
+  if(sub%2===0||(intensity>=2&&sub%4===3))noise({ft:'highpass',f0:7200,dur:.03,g:sub%4===0?.02:.012,dest:mus,at:t-ctx.currentTime});
+  const av=ARP_VEL[sub];
+  if(av&&intensity>=1){
+   const idx=(s*7+bar*3)%ch.pent.length;
+   const oct=intensity>=3?12:0;
+   tone({type:'triangle',f0:mtof(ch.r+24+ch.pent[idx]+oct),dur:.14,g:.05*av,lp:3200,dest:mus,echo:true,at:t-ctx.currentTime});
+  }
+ }
+ function scheduler(){
+  if(!ctx||!musicOn)return;
+  if(nextTime<ctx.currentTime-.1)nextTime=ctx.currentTime+.06;
+  while(nextTime<ctx.currentTime+.14){
+   if(!muted)scheduleStep(step,nextTime);
+   nextTime+=(60/bpm())/4;step++;
+  }
+ }
+ function startMusic(){/* DSDA Radio is the music source (Cory 2026-12-03) — the procedural sequencer is RETIRED: no scheduling, no oscillators. SFX stays on the sfx bus; mus stays at gain 0. */}
+ function setMuted(m){
+  muted=m;store.set('bioblocks_mute',m);
+  if(ctx&&master)master.gain.setTargetAtTime(m?0:1,ctx.currentTime,.03);
+ }
+ function duck(on){ducked=on;if(ctx&&mus)mus.gain.setTargetAtTime(on?.2:.8,ctx.currentTime,.25);}
+ return {
+  ensure,startMusic,setMuted,duck,
+  get muted(){return muted},
+  setIntensity(i){intensity=clamp(i,0,4)},
+  move(){if(gate('mv',45))tone({type:'square',f0:210,f1:170,dur:.035,g:.04,lp:1300})},
+  rotate(cw){tone({type:'sine',f0:cw?330:520,f1:cw?540:320,dur:.06,g:.07});noise({ft:'highpass',f0:5000,dur:.02,g:.02})},
+  soft(){if(gate('sf',60))tone({type:'sine',f0:130,dur:.025,g:.028})},
+  hard(){tone({type:'sine',f0:165,f1:42,dur:.13,g:.3});noise({f0:900,dur:.08,g:.16})},
+  lock(){tone({type:'sine',f0:1320,dur:.08,g:.055});tone({type:'sine',f0:1980,dur:.06,g:.035,at:.012});tone({type:'sine',f0:95,dur:.06,g:.11})},
+  hold(){noise({ft:'bandpass',f0:500,f1:1600,dur:.12,g:.07,q:2});tone({type:'sine',f0:440,f1:660,dur:.08,g:.05})},
+  deny(){tone({type:'square',f0:110,dur:.07,g:.07,lp:600});tone({type:'square',f0:90,dur:.08,g:.07,lp:600,at:.09})},
+  spawn(){tone({type:'sine',f0:700,f1:900,dur:.05,g:.025})},
+  clear(n,combo){
+   const base=72+clamp(combo,0,8)*2,pent=[0,3,5,7,10,12,14,15];
+   for(let i=0;i<n+2;i++)tone({type:'sawtooth',f0:mtof(base+pent[i]),dur:.16,g:.09,lp:2600,at:i*.055,echo:true});
+   tone({type:'sine',f0:70,f1:30,dur:.3,g:.18+.07*n});
+   noise({ft:'highpass',f0:4000,dur:.25,g:.05+.02*n});
+   if(n===4){
+    [60,64,67,72].forEach((m,i)=>tone({type:'sawtooth',f0:mtof(m),dur:.7,g:.07,lp:1500,at:.1+i*.02,echo:true}));
+    tone({type:'sawtooth',f0:200,f1:1700,dur:.4,g:.06,lp:2200,at:.05});
+    noise({f0:6000,f1:800,dur:.6,g:.11,at:.08});
+   }
+  },
+  perfect(){[72,76,79,84,88].forEach((m,i)=>tone({type:'triangle',f0:mtof(m),dur:.3,g:.09,at:i*.07,echo:true}));noise({ft:'highpass',f0:5000,dur:.5,g:.05,at:.1})},
+  levelup(){[0,4,7,12].forEach((iv,i)=>tone({type:'triangle',f0:mtof(69+iv),dur:.22,g:.1,at:i*.07,echo:true}));tone({type:'sawtooth',f0:110,f1:220,dur:.5,g:.05,lp:800})},
+  over(){tone({type:'sawtooth',f0:420,f1:52,dur:1.2,g:.12,lp:900});noise({f0:1200,f1:150,dur:1.5,g:.09});[0,.35,.75].forEach(at=>tone({type:'sine',f0:60,dur:.2,g:.16,at}))},
+  count(){tone({type:'sine',f0:660,dur:.09,g:.1})},
+  go(){tone({type:'sine',f0:990,dur:.2,g:.12});tone({type:'sine',f0:1485,dur:.18,g:.07,at:.02})},
+  ui(){tone({type:'sine',f0:520,dur:.04,g:.045})},
+  record(){[60,64,67,72,76].forEach((m,i)=>tone({type:'triangle',f0:mtof(m),dur:.3,g:.1,at:i*.08,echo:true}));noise({ft:'highpass',f0:6000,dur:.5,g:.05,at:.15})}
+ };
+})();
+
+/* ================= PIECES (COMPOUNDS) ================= */
+const PIECES={
+ I:{sym:'Xe',name:'XENON CHAIN',hex:0x00e5ff,css:'#00e5ff',n:4,cells:[[0,1],[1,1],[2,1],[3,1]]},
+ O:{sym:'C', name:'CYCLOBUTANE',hex:0x9dff20,css:'#9dff20',n:2,cells:[[0,0],[1,0],[0,1],[1,1]]},
+ T:{sym:'N', name:'AMMONIA FORK',hex:0xff3df2,css:'#ff3df2',n:3,cells:[[1,0],[0,1],[1,1],[2,1]]},
+ S:{sym:'S', name:'SULFUR HELIX',hex:0xffdf3d,css:'#ffdf3d',n:3,cells:[[1,0],[2,0],[0,1],[1,1]]},
+ Z:{sym:'O', name:'OXIDE ZIG',hex:0xff4757,css:'#ff4757',n:3,cells:[[0,0],[1,0],[1,1],[2,1]]},
+ J:{sym:'Co',name:'COBALT HOOK',hex:0x4d8dff,css:'#4d8dff',n:3,cells:[[0,0],[0,1],[1,1],[2,1]]},
+ L:{sym:'P', name:'PHOSPHOR ARM',hex:0xff8a1e,css:'#ff8a1e',n:3,cells:[[2,0],[0,1],[1,1],[2,1]]}
+};
+const TYPES=Object.keys(PIECES);
+for(const t of TYPES){
+ const cs=PIECES[t].cells,pairs=[];
+ for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++)
+  if(Math.abs(cs[i][0]-cs[j][0])+Math.abs(cs[i][1]-cs[j][1])===1)pairs.push([i,j]);
+ PIECES[t].pairs=pairs;
+}
+const rotCells=(cells,n,dir)=>cells.map(([x,y])=>dir===1?[n-1-y,x]:[y,n-1-x]);
+/* SRS kicks, published y-up (negated on apply) */
+const K_J={ '01':[[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],'10':[[0,0],[1,0],[1,-1],[0,2],[1,2]],
+ '12':[[0,0],[1,0],[1,-1],[0,2],[1,2]],'21':[[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+ '23':[[0,0],[1,0],[1,1],[0,-2],[1,-2]],'32':[[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+ '30':[[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],'03':[[0,0],[1,0],[1,1],[0,-2],[1,-2]] };
+const K_I={ '01':[[0,0],[-2,0],[1,0],[-2,-1],[1,2]],'10':[[0,0],[2,0],[-1,0],[2,1],[-1,-2]],
+ '12':[[0,0],[-1,0],[2,0],[-1,2],[2,-1]],'21':[[0,0],[1,0],[-2,0],[1,-2],[-2,1]],
+ '23':[[0,0],[2,0],[-1,0],[2,1],[-1,-2]],'32':[[0,0],[-2,0],[1,0],[-2,-1],[1,2]],
+ '30':[[0,0],[1,0],[-2,0],[1,-2],[-2,1]],'03':[[0,0],[-1,0],[2,0],[-1,2],[2,-1]] };
+
+/* ================= THREE SCENE ================= */
+const stage=$('stage'),canvas=$('c3d');
+let renderer,scene,camera,composer,bloom;
+/* SAFE render path: no EffectComposer (no half-float render targets), render
+   straight to the canvas. Auto-enabled after a lost context — Fundy's WebView
+   drops the GL context ~1s into the menu with the composer path, while
+   direct-render cabinets (TappyCat) survive. ?safe=1 forces it, ?safe=0 clears. */
+const SAFE_KEY='dsda:bioblocks:safe';
+(function(){try{const q=new URLSearchParams(location.search).get('safe');if(q==='1')localStorage.setItem(SAFE_KEY,'1');else if(q==='0')localStorage.removeItem(SAFE_KEY);}catch(e){}})();
+const SAFE=(()=>{try{return localStorage.getItem(SAFE_KEY)==='1';}catch(e){return false;}})();
+const DIAG=new URLSearchParams(location.search).get('diag')==='1';
+const DEV=new URLSearchParams(location.search).has('dev'); // dev-only __tl hooks (test/record); never on the live page
+const GFX=window.DSDAGfx?DSDAGfx.profile('bioblocks'):null;   /* house graphics tier (games/gfx.js) — AUTO/HIGH/LOW */
+let camBaseZ=30,uScaleP=800,quality=1,baseDPR=GFX?GFX.pixelRatio:Math.min(devicePixelRatio||1,COARSE?1.6:2);
+const atomTexList=[];
+let sphereGeo,torusGeo,dotGeo,bondGeo,ghostGeo;
+const atomMat={},glowMat={},ringMat={},ghostMat={};
+let bondMat,dotMat,ghostLineMat;
+const atomPool={},bondPool=[],ringPool=[];
+let atomLayer,bondLayer,pieceLayer,fxLayer,bgLayer;
+let ghostAtoms=[],ghostLines,ghostGroup,ghostTarget=new THREE.Vector3(),ghostVisible=false;
+let topBarMat,railStripMatL,railStripMatR,floorStripMat,dangerLight,rimLight,fillLight,hexTex,shaftA,shaftB,stars,motes,bgMols=[];
+const desaturables=[];
+let particles,pData,pGeo,pMat;
+const P_MAX=1600;let pIdx=0;
+const rings=[];const streaks=[];
+const UP=new THREE.Vector3(0,1,0),tmpV=new THREE.Vector3(),tmpV2=new THREE.Vector3(),tmpQ=new THREE.Quaternion();
+
+function makeCanvas(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);return c}
+function canvasTex(c,srgb=true){const t=new THREE.CanvasTexture(c);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t}
+function shade(hex,toWhite,t){const c=new THREE.Color(hex);c.lerp(new THREE.Color(toWhite),t);return '#'+c.getHexString()}
+
+function drawAtomFace(ctx2,def){
+ const w=256,h=128;
+ const g=ctx2.createLinearGradient(0,0,0,h);
+ g.addColorStop(0,shade(def.hex,0xffffff,.5));g.addColorStop(.45,def.css);g.addColorStop(1,shade(def.hex,0x000000,.55));
+ ctx2.fillStyle=g;ctx2.fillRect(0,0,w,h);
+ ctx2.fillStyle='rgba(0,0,0,.16)';ctx2.fillRect(0,58,w,26);
+ ctx2.font='700 42px "Share Tech Mono",monospace';ctx2.textAlign='center';ctx2.textBaseline='middle';
+ ctx2.fillStyle='rgba(255,255,255,.35)';ctx2.fillText(def.sym,129,63);
+ ctx2.fillStyle='rgba(3,14,22,.9)';ctx2.fillText(def.sym,128,61);
+}
+function buildTextures(){
+ for(const t of TYPES){
+  const def=PIECES[t];
+  const c=makeCanvas(256,128,ctx2=>drawAtomFace(ctx2,def));
+  const tex=canvasTex(c);tex.anisotropy=4;
+  atomTexList.push({c,tex,def});
+  atomMat[t]=new THREE.MeshStandardMaterial({map:tex,emissive:def.hex,emissiveMap:tex,emissiveIntensity:.55,roughness:.32,metalness:.18});
+  desaturables.push({m:atomMat[t],base:new THREE.Color(0xffffff),eBase:new THREE.Color(def.hex),prop:'map'});
+ }
+}
+function buildMaterials(){
+ const glowC=makeCanvas(128,128,(g,w,h)=>{
+  const r=g.createRadialGradient(64,64,2,64,64,62);
+  r.addColorStop(0,'rgba(255,255,255,.9)');r.addColorStop(.35,'rgba(255,255,255,.28)');r.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=r;g.fillRect(0,0,w,h);
+ });
+ const glowTex=canvasTex(glowC);
+ for(const t of TYPES){
+  const def=PIECES[t];
+  glowMat[t]=new THREE.SpriteMaterial({map:glowTex,color:def.hex,blending:THREE.AdditiveBlending,transparent:true,opacity:.4,depthWrite:false,fog:false});
+  ringMat[t]=new THREE.MeshBasicMaterial({color:def.hex,blending:THREE.AdditiveBlending,transparent:true,opacity:.75,depthWrite:false,fog:false});
+  ghostMat[t]=new THREE.MeshBasicMaterial({color:def.hex,wireframe:true,transparent:true,opacity:.24,depthWrite:false,fog:false});
+  atomPool[t]=[];
+ }
+ bondMat=new THREE.MeshStandardMaterial({color:0xcfe8f2,emissive:0x9fd8ff,emissiveIntensity:.32,metalness:.7,roughness:.28});
+ dotMat=new THREE.MeshBasicMaterial({color:0xffffff,blending:THREE.AdditiveBlending,transparent:true,opacity:.95,depthWrite:false,fog:false});
+ ghostLineMat=new THREE.LineBasicMaterial({color:0x9fd8ff,transparent:true,opacity:.28,depthWrite:false,fog:false});
+ return glowTex;
+}
+function buildGeometries(){
+ sphereGeo=new THREE.SphereGeometry(.36,24,16);
+ ghostGeo=new THREE.SphereGeometry(.36,10,7);
+ torusGeo=new THREE.TorusGeometry(.52,.016,8,40);
+ dotGeo=new THREE.SphereGeometry(.055,8,6);
+ const c1=new THREE.CylinderGeometry(.048,.048,1.02,10,1,true);c1.translate(.075,0,0);
+ const c2=c1.clone();c2.translate(-.15,0,0);
+ bondGeo=mergeGeometries([c1,c2]);
+}
+function acquireAtom(type,parent){
+ let a=atomPool[type].pop();
+ if(!a){
+  const mesh=new THREE.Mesh(sphereGeo,atomMat[type]);mesh.rotation.y=-Math.PI/2;
+  const sprite=new THREE.Sprite(glowMat[type]);sprite.scale.set(1.7,1.7,1);
+  a={mesh,sprite,type};
+ }
+ parent.add(a.mesh);parent.add(a.sprite);
+ a.mesh.visible=a.sprite.visible=true;
+ a.sprite.position.copy(a.mesh.position);
+ return a;
+}
+function releaseAtom(a){
+ a.mesh.visible=a.sprite.visible=false;
+ if(a.mesh.parent)a.mesh.parent.remove(a.mesh);
+ if(a.sprite.parent)a.sprite.parent.remove(a.sprite);
+ atomPool[a.type].push(a);
+}
+function acquireBond(parent){
+ let b=bondPool.pop();
+ if(!b)b={mesh:new THREE.Mesh(bondGeo,bondMat)};
+ parent.add(b.mesh);b.mesh.visible=true;return b;
+}
+function releaseBond(b){b.mesh.visible=false;if(b.mesh.parent)b.mesh.parent.remove(b.mesh);bondPool.push(b);}
+function acquireRing(parent,type){
+ let r=ringPool.pop();
+ if(!r){const ring=new THREE.Mesh(torusGeo,ringMat.I);const dot=new THREE.Mesh(dotGeo,dotMat);ring.add(dot);r={ring,dot};}
+ r.ring.material=ringMat[type];
+ r.ring.rotation.set(rand(-.9,.9),rand(-.9,.9),rand(0,6));
+ r.ang=rand(0,6);r.spd=rand(1.4,2.6);
+ parent.add(r.ring);r.ring.visible=true;return r;
+}
+function releaseRing(r){r.ring.visible=false;if(r.ring.parent)r.ring.parent.remove(r.ring);ringPool.push(r);}
+
+function buildChamber(){
+ /* hex backdrop */
+ const hexC=makeCanvas(512,512,(g)=>{
+  g.fillStyle='#03101b';g.fillRect(0,0,512,512);
+  const s=30,hh=s*Math.sqrt(3)/2;
+  g.strokeStyle='rgba(0,229,255,.11)';g.lineWidth=1.2;
+  for(let row=-1;row<12;row++)for(let col=-1;col<12;col++){
+   const x=col*s*1.5,y=row*hh*2+(col%2?hh:0);
+   g.beginPath();
+   for(let i=0;i<6;i++){const a=Math.PI/3*i+Math.PI/6;const px=x+s*Math.cos(a),py=y+s*Math.sin(a);i?g.lineTo(px,py):g.moveTo(px,py);}
+   g.closePath();
+   if(Math.random()<.08){g.fillStyle='rgba(0,229,255,.05)';g.fill();}
+   g.stroke();
+  }
+  const v=g.createRadialGradient(256,256,80,256,256,360);
+  v.addColorStop(0,'rgba(3,16,27,0)');v.addColorStop(1,'rgba(2,8,14,.9)');
+  g.fillStyle=v;g.fillRect(0,0,512,512);
+ });
+ hexTex=canvasTex(hexC);hexTex.wrapS=hexTex.wrapT=THREE.RepeatWrapping;hexTex.repeat.set(2.2,1.3);
+ const hexPlane=new THREE.Mesh(new THREE.PlaneGeometry(72,42),new THREE.MeshBasicMaterial({map:hexTex}));
+ hexPlane.position.set(0,1,-21);bgLayer.add(hexPlane);
+ /* chamber back grid */
+ const gridC=makeCanvas(256,512,(g)=>{
+  g.fillStyle='#051722';g.fillRect(0,0,256,512);
+  g.strokeStyle='rgba(0,229,255,.09)';g.lineWidth=1;
+  for(let i=0;i<=10;i++){const x=i*25.6;g.beginPath();g.moveTo(x,0);g.lineTo(x,512);g.stroke();}
+  for(let i=0;i<=20;i++){const y=i*25.6;g.beginPath();g.moveTo(0,y);g.lineTo(256,y);g.stroke();}
+  const rg=g.createRadialGradient(128,470,10,128,470,300);
+  rg.addColorStop(0,'rgba(0,229,255,.12)');rg.addColorStop(1,'rgba(0,229,255,0)');
+  g.fillStyle=rg;g.fillRect(0,0,256,512);
+ });
+ const back=new THREE.Mesh(new THREE.PlaneGeometry(10.06,20.06),new THREE.MeshBasicMaterial({map:canvasTex(gridC)}));
+ back.position.set(0,0,-.85);scene.add(back);
+ /* rails */
+ const railMat=new THREE.MeshStandardMaterial({color:0x0a2230,emissive:0x00e5ff,emissiveIntensity:.22,roughness:.5,metalness:.4});
+ const railGeo=new THREE.BoxGeometry(.3,20.8,1.5);
+ const railL=new THREE.Mesh(railGeo,railMat);railL.position.set(-5.33,0,-.1);scene.add(railL);
+ const railR=railL.clone();railR.position.x=5.33;scene.add(railR);
+ const stripGeo=new THREE.BoxGeometry(.06,20.8,.06);
+ railStripMatL=new THREE.MeshStandardMaterial({color:0x00e5ff,emissive:0x00e5ff,emissiveIntensity:2.2});
+ railStripMatR=railStripMatL.clone();
+ const sL=new THREE.Mesh(stripGeo,railStripMatL);sL.position.set(-5.17,0,.68);scene.add(sL);
+ const sR=new THREE.Mesh(stripGeo,railStripMatR);sR.position.set(5.17,0,.68);scene.add(sR);
+ /* injector bar + floor */
+ topBarMat=new THREE.MeshStandardMaterial({color:0xff3df2,emissive:0xff3df2,emissiveIntensity:.7});
+ const top=new THREE.Mesh(new THREE.BoxGeometry(10.9,.16,.4),topBarMat);top.position.set(0,10.28,.2);scene.add(top);
+ const floor=new THREE.Mesh(new THREE.BoxGeometry(11.3,.5,2.6),new THREE.MeshStandardMaterial({color:0x0a2230,emissive:0x0affd0,emissiveIntensity:.18,roughness:.5,metalness:.4}));
+ floor.position.set(0,-10.32,0);scene.add(floor);
+ floorStripMat=new THREE.MeshStandardMaterial({color:0x0affd0,emissive:0x0affd0,emissiveIntensity:1.7});
+ const fs=new THREE.Mesh(new THREE.BoxGeometry(11.3,.07,.07),floorStripMat);fs.position.set(0,-10.06,1.28);scene.add(fs);
+ /* glow planes */
+ const softC=makeCanvas(128,128,(g)=>{
+  const r=g.createRadialGradient(64,64,4,64,64,62);
+  r.addColorStop(0,'rgba(255,255,255,.8)');r.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=r;g.fillRect(0,0,128,128);
+ });
+ const softTex=canvasTex(softC);
+ const halo=new THREE.Mesh(new THREE.PlaneGeometry(30,27),new THREE.MeshBasicMaterial({map:softTex,color:0x0a5f78,blending:THREE.AdditiveBlending,transparent:true,opacity:.5,depthWrite:false,fog:false}));
+ halo.position.set(0,0,-6);bgLayer.add(halo);
+ const floorGlow=new THREE.Mesh(new THREE.PlaneGeometry(26,4.5),new THREE.MeshBasicMaterial({map:softTex,color:0x0affd0,blending:THREE.AdditiveBlending,transparent:true,opacity:.2,depthWrite:false,fog:false}));
+ floorGlow.position.set(0,-10.2,1.4);scene.add(floorGlow);
+ /* light shafts */
+ const shaftC=makeCanvas(64,256,(g)=>{
+  const gr=g.createLinearGradient(0,0,0,256);
+  gr.addColorStop(0,'rgba(255,255,255,.55)');gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr;g.fillRect(0,0,64,256);
+ });
+ const shaftTex=canvasTex(shaftC);
+ const shaftGeo=new THREE.PlaneGeometry(6,27);
+ shaftA=new THREE.Mesh(shaftGeo,new THREE.MeshBasicMaterial({map:shaftTex,color:0x00e5ff,blending:THREE.AdditiveBlending,transparent:true,opacity:.07,depthWrite:false,fog:false}));
+ shaftA.position.set(-6.5,4,-3);shaftA.rotation.z=.38;bgLayer.add(shaftA);
+ shaftB=new THREE.Mesh(shaftGeo,new THREE.MeshBasicMaterial({map:shaftTex,color:0xff3df2,blending:THREE.AdditiveBlending,transparent:true,opacity:.055,depthWrite:false,fog:false}));
+ shaftB.position.set(6.5,4,-3.5);shaftB.rotation.z=-.38;bgLayer.add(shaftB);
+ return softTex;
+}
+function buildAmbient(softTex){
+ /* stars */
+ const sN=650,sPos=new Float32Array(sN*3);
+ for(let i=0;i<sN;i++){
+  const r=rand(30,58),th=rand(0,Math.PI*2),ph=Math.acos(rand(-1,1));
+  sPos[i*3]=r*Math.sin(ph)*Math.cos(th);sPos[i*3+1]=r*Math.cos(ph)*.7;sPos[i*3+2]=-Math.abs(r*Math.sin(ph)*Math.sin(th))-6;
+ }
+ const sGeo=new THREE.BufferGeometry();sGeo.setAttribute('position',new THREE.BufferAttribute(sPos,3));
+ stars=new THREE.Points(sGeo,new THREE.PointsMaterial({size:.18,map:softTex,color:0x6fd8ff,transparent:true,opacity:.7,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+ bgLayer.add(stars);
+ /* motes */
+ const mN=200,mPos=new Float32Array(mN*3);
+ for(let i=0;i<mN;i++){mPos[i*3]=rand(-8,8);mPos[i*3+1]=rand(-11,12);mPos[i*3+2]=rand(-2,3);}
+ const mGeo=new THREE.BufferGeometry();mGeo.setAttribute('position',new THREE.BufferAttribute(mPos,3));
+ motes=new THREE.Points(mGeo,new THREE.PointsMaterial({size:.07,map:softTex,color:0x2fd8ff,transparent:true,opacity:.45,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+ scene.add(motes);
+ /* drifting background molecules */
+ for(let i=0;i<7;i++){
+  const g=new THREE.Group();
+  const n=3+Math.floor(rand(0,3));const t=TYPES[i%TYPES.length];
+  const pts=[[0,0,0]];
+  for(let k=1;k<n;k++){
+   const p=pts[Math.floor(rand(0,pts.length))];
+   const dir=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1]][Math.floor(rand(0,5))];
+   pts.push([p[0]+dir[0],p[1]+dir[1],p[2]+dir[2]]);
+  }
+  const dimAtom=new THREE.MeshStandardMaterial({map:atomMat[t].map,emissive:PIECES[t].hex,emissiveMap:atomMat[t].map,emissiveIntensity:.22,roughness:.4,metalness:.2,transparent:true,opacity:.34});
+  const dimBond=new THREE.MeshStandardMaterial({color:0x9fc4d4,emissive:0x9fd8ff,emissiveIntensity:.12,transparent:true,opacity:.28});
+  const meshes=[];
+  pts.forEach(p=>{
+   const m=new THREE.Mesh(sphereGeo,dimAtom);m.rotation.y=-Math.PI/2;m.position.set(p[0],p[1],p[2]);g.add(m);meshes.push(m);
+  });
+  for(let a=0;a<pts.length;a++)for(let b=a+1;b<pts.length;b++){
+   const d=Math.abs(pts[a][0]-pts[b][0])+Math.abs(pts[a][1]-pts[b][1])+Math.abs(pts[a][2]-pts[b][2]);
+   if(d===1){
+    const bm=new THREE.Mesh(bondGeo,dimBond);
+    tmpV.set(pts[a][0],pts[a][1],pts[a][2]);tmpV2.set(pts[b][0],pts[b][1],pts[b][2]);
+    bm.position.copy(tmpV).add(tmpV2).multiplyScalar(.5);
+    tmpV2.sub(tmpV).normalize();bm.quaternion.setFromUnitVectors(UP,tmpV2);
+    g.add(bm);
+   }
+  }
+  const side=i%2?1:-1;
+  g.position.set(side*rand(8.5,16),rand(-8,9),rand(-14,-6));
+  g.scale.setScalar(rand(.8,1.5));
+  g.userData={rx:rand(-.15,.15),ry:rand(-.2,.2),bob:rand(0,6),bs:rand(.2,.5)};
+  bgLayer.add(g);bgMols.push(g);
+ }
+}
+function buildParticles(){
+ pGeo=new THREE.BufferGeometry();
+ const pos=new Float32Array(P_MAX*3),col=new Float32Array(P_MAX*3),size=new Float32Array(P_MAX),life=new Float32Array(P_MAX);
+ pGeo.setAttribute('position',new THREE.BufferAttribute(pos,3).setUsage(THREE.DynamicDrawUsage));
+ pGeo.setAttribute('aColor',new THREE.BufferAttribute(col,3).setUsage(THREE.DynamicDrawUsage));
+ pGeo.setAttribute('aSize',new THREE.BufferAttribute(size,1).setUsage(THREE.DynamicDrawUsage));
+ pGeo.setAttribute('aLife',new THREE.BufferAttribute(life,1).setUsage(THREE.DynamicDrawUsage));
+ pMat=new THREE.ShaderMaterial({
+  uniforms:{uScale:{value:800}},
+  vertexShader:`attribute vec3 aColor;attribute float aSize;attribute float aLife;
+   varying vec3 vC;varying float vL;uniform float uScale;
+   void main(){vC=aColor;vL=aLife;
+    vec4 mv=modelViewMatrix*vec4(position,1.0);
+    gl_PointSize=aSize*uScale/max(0.1,-mv.z)*smoothstep(0.0,0.12,aLife);
+    gl_Position=projectionMatrix*mv;}`,
+  fragmentShader:`varying vec3 vC;varying float vL;
+   void main(){float d=length(gl_PointCoord-0.5);
+    float a=smoothstep(0.5,0.06,d)*vL;
+    gl_FragColor=vec4(vC*(1.0+1.6*vL),a);}`,
+  blending:THREE.AdditiveBlending,transparent:true,depthWrite:false
+ });
+ particles=new THREE.Points(pGeo,pMat);particles.frustumCulled=false;scene.add(particles);
+ pData={vel:new Float32Array(P_MAX*3),decay:new Float32Array(P_MAX),pos,col,size,life};
+}
+function burst(x,y,z,cssHex,count,spd,life=.9,size=.14){
+ const c=new THREE.Color(cssHex);
+ for(let i=0;i<count;i++){
+  const k=pIdx;pIdx=(pIdx+1)%P_MAX;
+  pData.pos[k*3]=x+rand(-.2,.2);pData.pos[k*3+1]=y+rand(-.2,.2);pData.pos[k*3+2]=z+rand(-.1,.3);
+  const th=rand(0,Math.PI*2),ph=Math.acos(rand(-1,1)),s=spd*rand(.3,1.2);
+  pData.vel[k*3]=Math.sin(ph)*Math.cos(th)*s;
+  pData.vel[k*3+1]=Math.cos(ph)*s+spd*.35;
+  pData.vel[k*3+2]=Math.sin(ph)*Math.sin(th)*s*.5;
+  const w=Math.random()<.25;
+  pData.col[k*3]=w?1:c.r;pData.col[k*3+1]=w?1:c.g;pData.col[k*3+2]=w?1:c.b;
+  pData.size[k]=size*rand(.5,1.6);pData.life[k]=1;pData.decay[k]=1/(life*rand(.6,1.3));
+ }
+ pGeo.attributes.aColor.needsUpdate=true;pGeo.attributes.aSize.needsUpdate=true;
+}
+function updateParticles(dt){
+ let any=false;
+ for(let k=0;k<P_MAX;k++){
+  if(pData.life[k]<=0)continue;any=true;
+  pData.life[k]-=dt*pData.decay[k];
+  if(pData.life[k]<=0){pData.life[k]=0;continue}
+  pData.vel[k*3+1]-=6*dt;
+  pData.vel[k*3]*=1-1.6*dt;pData.vel[k*3+1]*=1-1.2*dt;pData.vel[k*3+2]*=1-1.6*dt;
+  pData.pos[k*3]+=pData.vel[k*3]*dt;pData.pos[k*3+1]+=pData.vel[k*3+1]*dt;pData.pos[k*3+2]+=pData.vel[k*3+2]*dt;
+ }
+ if(any){pGeo.attributes.position.needsUpdate=true;pGeo.attributes.aLife.needsUpdate=true;}
+}
+/* ================= NEW-GLOBAL-TOP CELEBRATION =================
+   A brand-new #1 on the DSDA board earns the full ceremony: the chamber
+   synthesizes a glowing drug compound — benzene core, double bonds,
+   heteroatom side groups — which assembles itself (atoms pop, bonds
+   grow), rises above the stack, and orbits there for the whole
+   game-over screen while the score counts up. */
+let molGroup=null,molT=0,molAtoms=[],molBonds=[],molMats=[],molGeos=[],molSpark=0;
+let bondUnitGeo=null;
+const MOL_COL={C:0x9dff20,N:0x4d8dff,O:0xff3df2,H:0xdfe9ff,S:0xffc233};
+function spawnMolecule(){
+ clearMolecule();
+ molGroup=new THREE.Group();molGroup.position.set(0,2,2);molGroup.scale.setScalar(.72);scene.add(molGroup);
+ molT=0;molSpark=0;molAtoms=[];molBonds=[];molMats=[];molGeos=[];
+ bondUnitGeo=bondUnitGeo||new THREE.CylinderGeometry(1,1,1.02,10);
+ const atomGeo=new THREE.SphereGeometry(1,20,16);molGeos.push(atomGeo);
+ const mkMat=c=>{const m=new THREE.MeshStandardMaterial({color:new THREE.Color(c).multiplyScalar(.22),emissive:new THREE.Color(c),emissiveIntensity:1.5,roughness:.35,metalness:.1});molMats.push(m);return m;};
+ const mkBondMat=()=>{const m=new THREE.MeshStandardMaterial({color:0x0a2233,emissive:new THREE.Color(0x00e5ff),emissiveIntensity:.9,roughness:.4,metalness:.2});molMats.push(m);return m;};
+ const UP=new THREE.Vector3(0,1,0);
+ const A=[];   // {x,y,z,s,c,d}
+ const R=1.05;
+ for(let i=0;i<6;i++){const a=i/6*Math.PI*2-Math.PI/2;A.push({x:Math.cos(a)*R,y:Math.sin(a)*R,z:0,s:.24,c:MOL_COL.C,d:.05+i*.07});}
+ // side groups on ring atoms: OH (upper-right), NH2 (lower-right), CH3 (bottom), S (lower-left), OH (upper-left)
+ const out=(i,len)=>{const a=i/6*Math.PI*2-Math.PI/2;return{x:Math.cos(a)*(R+len),y:Math.sin(a)*(R+len),z:0};};
+ const p1=out(1,1.1),p2=out(2,1.15),p3=out(3,1.15),p4=out(4,1.1),p5=out(5,1.1);
+ A.push({x:p1.x,y:p1.y,z:0,s:.2,c:MOL_COL.O,d:.56});                       // O
+ A.push({x:p1.x+.34,y:p1.y+.32,z:0,s:.11,c:MOL_COL.H,d:.68});              // H
+ A.push({x:p2.x,y:p2.y,z:0,s:.22,c:MOL_COL.N,d:.5});                       // N
+ A.push({x:p2.x+.4,y:p2.y+.22,z:0,s:.11,c:MOL_COL.H,d:.62});               // H
+ A.push({x:p2.x-.1,y:p2.y+.44,z:0,s:.11,c:MOL_COL.H,d:.66});               // H
+ A.push({x:p3.x,y:p3.y,z:0,s:.22,c:MOL_COL.C,d:.6});                       // CH3 carbon
+ A.push({x:p3.x-.4,y:p3.y-.28,z:0,s:.11,c:MOL_COL.H,d:.72});
+ A.push({x:p3.x+.4,y:p3.y-.28,z:0,s:.11,c:MOL_COL.H,d:.76});
+ A.push({x:p3.x,y:p3.y-.5,z:0,s:.11,c:MOL_COL.H,d:.8});
+ A.push({x:p4.x,y:p4.y,z:0,s:.23,c:MOL_COL.S,d:.64});                      // S
+ A.push({x:p5.x,y:p5.y,z:0,s:.2,c:MOL_COL.O,d:.6});                        // O
+ A.push({x:p5.x-.34,y:p5.y+.32,z:0,s:.11,c:MOL_COL.H,d:.74});              // H
+ // bonds: [a, b, radius, double?]
+ const B=[[0,1,.045,true],[1,2,.045,false],[2,3,.045,true],[3,4,.045,false],[4,5,.045,true],[5,0,.045,false]];
+ const link=(a,b,r)=>B.push([a,b,r,false]);
+ link(1,6,.04);link(6,7,.035);
+ link(2,8,.04);link(8,9,.035);link(8,10,.035);
+ link(3,11,.04);link(11,12,.035);link(11,13,.035);link(11,14,.035);link(4,15,.04);link(5,16,.04);link(16,17,.035);
+ for(const a of A){
+  const m=new THREE.Mesh(atomGeo,mkMat(a.c));
+  m.position.set(a.x,a.y,a.z);m.scale.setScalar(.001);
+  molGroup.add(m);molAtoms.push({mesh:m,d:a.d,s:a.s});
+ }
+ for(const [i,j,r,dbl] of B){
+  const Aa=A[i],Bb=A[j];
+  const mk=(off,rr)=>{
+   const m=new THREE.Mesh(bondUnitGeo,mkBondMat());
+   const ax=Aa.x-off,ay=Aa.y-off,bx=Bb.x-off,by=Bb.y-off;
+   m.position.set((ax+bx)/2,(ay+by)/2,0);
+   const dir=new THREE.Vector3(bx-ax,by-ay,0);const len=dir.length()||.001;dir.normalize();
+   m.quaternion.setFromUnitVectors(UP,dir);
+   m.scale.set(.001,.001,.001);
+   molGroup.add(m);molBonds.push({mesh:m,d:Math.max(Aa.d,Bb.d)+.08,r:rr,len:dbl?len*.92:len});
+  };
+  mk(0,r);
+  if(dbl)mk(0,R*.34);   // inner parallel line = double bond
+ }
+}
+function clearMolecule(){
+ if(!molGroup)return;
+ scene.remove(molGroup);
+ for(const g of molGeos){try{g.dispose();}catch(e){}}
+ for(const m of molMats){try{m.dispose();}catch(e){}}
+ molGroup=null;molAtoms=[];molBonds=[];molMats=[];molGeos=[];
+}
+function updateMolecule(dt){
+ if(!molGroup)return;
+ molT+=dt;
+ const rk=easeOutCubic(clamp(molT/1.1,0,1));
+ molGroup.position.y=2+7.3*rk;   // parks at y≈9.3: above the over-card's top edge
+ molGroup.rotation.y=molT*.55;
+ molGroup.rotation.x=Math.sin(molT*.8)*.12;
+ for(const a of molAtoms){const k=clamp((molT-a.d)/.18,0,1);a.mesh.scale.setScalar(Math.max(.001,backOut(k)*a.s));}
+ for(const b of molBonds){const k=easeOutCubic(clamp((molT-b.d)/.15,0,1));b.mesh.scale.set(b.r*k,b.len*k,b.r*k);}
+ const pulse=1.35+Math.sin(molT*2.4)*.55;
+ for(const m of molMats)m.emissiveIntensity=pulse;
+ molSpark-=dt;
+ if(molSpark<=0){
+  molSpark=.14+rand()*.2;
+  const a=molAtoms[(Math.random()*molAtoms.length)|0];
+  const wp=new THREE.Vector3();a.mesh.getWorldPosition(wp);
+  burst(wp.x,wp.y,wp.z,Math.random()<.5?'#ffc233':'#00e5ff',3,.9,.7,.1);
+ }
+}
+
+function buildFxPools(){
+ const ringGeo=new THREE.RingGeometry(.46,.5,64);
+ for(let i=0;i<8;i++){
+  const m=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:0x00e5ff,blending:THREE.AdditiveBlending,transparent:true,opacity:0,depthWrite:false,fog:false,side:THREE.DoubleSide}));
+  m.visible=false;m.position.z=.55;fxLayer.add(m);
+  rings.push({m,t:0,dur:.5,to:8,active:false});
+ }
+ const stC=makeCanvas(32,128,(g)=>{
+  const gr=g.createLinearGradient(0,0,0,128);
+  gr.addColorStop(0,'rgba(255,255,255,0)');gr.addColorStop(1,'rgba(255,255,255,.85)');
+  g.fillStyle=gr;g.fillRect(0,0,32,128);
+ });
+ const stTex=canvasTex(stC);
+ const stGeo=new THREE.PlaneGeometry(1,1);
+ for(let i=0;i<10;i++){
+  const m=new THREE.Mesh(stGeo,new THREE.MeshBasicMaterial({map:stTex,color:0x00e5ff,blending:THREE.AdditiveBlending,transparent:true,opacity:0,depthWrite:false,fog:false}));
+  m.visible=false;fxLayer.add(m);streaks.push({m,t:0,active:false});
+ }
+}
+function fireRing(x,y,cssHex,to,dur=.5){
+ const r=rings.find(r=>!r.active)||rings[0];
+ r.active=true;r.t=0;r.dur=dur;r.to=to;
+ r.m.visible=true;r.m.position.set(x,y,.55);r.m.material.color.set(cssHex);
+}
+function fireStreak(x,yMid,len,cssHex){
+ const s=streaks.find(s=>!s.active)||streaks[0];
+ s.active=true;s.t=0;
+ s.m.visible=true;s.m.position.set(x,yMid,.15);s.m.scale.set(.62,len,1);s.m.material.color.set(cssHex);
+}
+function updateFx(dt){
+ for(const r of rings){
+  if(!r.active)continue;
+  r.t+=dt;const k=r.t/r.dur;
+  if(k>=1){r.active=false;r.m.visible=false;continue}
+  const s=lerp(.5,r.to,easeOutCubic(k));
+  r.m.scale.set(s,s,1);r.m.material.opacity=(1-k)*.85;
+ }
+ for(const s of streaks){
+  if(!s.active)continue;
+  s.t+=dt;const k=s.t/.2;
+  if(k>=1){s.active=false;s.m.visible=false;continue}
+  s.m.material.opacity=(1-k)*.55;s.m.scale.x=.62*(1-k*.6);
+ }
+}
+
+/* ================= GAME STATE ================= */
+const G={
+ mode:'MENU',prevMode:'PLAYING',
+ grid:[],cells:[],bonds:[],piece:null,
+ bag:[],queue:[],hold:null,usedHold:false,
+ score:0,dispScore:0,lines:0,level:1,startLevel:store.get('bioblocks_lv',1),
+ combo:-1,b2bChain:0,lastTetris:false,danger:false,
+ gravAcc:0,lockT:0,resets:0,grounded:false,lowestY:0,
+ clearT:0,clearRows:[],countT:0,countI:-1,countSeq:['3','2','1','GO'],countStep:.62,countFresh:true,
+ overT:0,time:0,timeAcc:0,
+ stats:{pieces:0,tetrises:0,maxCombo:0,perfects:0},
+ trauma:0,bloomPulse:0,timeScale:1,shakePhase:0,
+ par:{x:0,y:0,tx:0,ty:0},
+ saved:false
+};
+// v1's `const inp={...}` moved into the sim (das + soft live in sim.js)
+const fxTimeouts=[];
+function fxLater(fn,ms){fxTimeouts.push(setTimeout(fn,ms))}
+function clearFxTimeouts(){fxTimeouts.forEach(clearTimeout);fxTimeouts.length=0}
+function emptyGrid(){return Array.from({length:ROWS},()=>Array(COLS).fill(null))}
+// ---------------- Phase 0 sim engine ----------------
+// ALL gameplay state lives in sim.js (BioSim) — deterministic 60 Hz, one
+// mulberry32, tick-only time, 12-bit input mask (BITS_MAX 0xFFF). The renderer
+// owns meshes + cosmetics and syncs from simState (syncFromSim + sim events).
+// Genesis lock: mechanic changes need Cory's sign-off; sim.test.js proves
+// equivalence vs v1 @ 848b770 at 60 Hz.
+let simState = BioSim.init(cryptoSeed(), { startLevel: G.startLevel }); // menu-state sim; startGame() re-inits per run
+let simAcc = 0;               // fixed-timestep accumulator (rAF delta -> 60 Hz steps)
+let challengeSeed = null;     // set by the challenge harness; null = crypto seed per run
+let lastSeed = null;          // seed of the current run (the gate recorder needs it)
+function cryptoSeed() { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] >>> 0; }
+// Phase 1: challenges read the sim tick to timestamp the [tick,bits] input log
+window.__dsdaTick = () => (simState && simState.tick != null) ? simState.tick : 0;
+
+// input capture — the sim sees only the per-tick 12-bit mask (encodeBits);
+// edges land in pendingPress, levels in the held flags.
+const pendingPress = new Set();
+let heldL = false, heldR = false, softHeld = false;
+let lastKeyT = 0, lastDownT = 0;
+const KEY_TIMEOUT = 1.5; // self-heals phantom keys (lost keyups happen on remote sessions)
+// 12-bit mask (sim.js header): bit0 L-press · bit1 L-hold · bit2 R-press · bit3 R-hold
+// · bit4 soft-hold · bit5 hard · bit6 rot-CW · bit7 rot-CCW · bit8 hold · bit9 drag-L
+// · bit10 drag-R · bit11 soft-drag-step
+function encodeBits() {
+  let b = 0;
+  if (heldL) b |= 2;
+  if (heldR) b |= 8;
+  if (softHeld) b |= 16;
+  for (const p of pendingPress) {
+    if (p === 'left') b |= 1;
+    else if (p === 'right') b |= 4;
+    else if (p === 'hard') b |= 32;
+    else if (p === 'rotR') b |= 64;
+    else if (p === 'rotL') b |= 128;
+    else if (p === 'hold') b |= 256;
+    else if (p === 'dragL') b |= 512;
+    else if (p === 'dragR') b |= 1024;
+    else if (p === 'softdrag') b |= 2048;
+  }
+  return b;
+}
+function clearInput() { heldL = false; heldR = false; softHeld = false; pendingPress.clear(); }
+
+/* ---------- active piece (renderer view of simState.piece) ---------- */
+function makePiece(type) {
+ const def=PIECES[type];
+ const group=new THREE.Group();pieceLayer.add(group);
+ const sp=simState.piece;
+ // spawn-kill: the sim emitted the spawn event then nulled the piece (it didn't
+ // fit). Fall back to the sim's default spawn position so the visual matches v1.
+ const px=sp?sp.px:(type==='I'?3:type==='O'?4:3);
+ const py=sp?sp.py:0;
+ const cells=(sp?sp.cells:def.cells).map(c=>[...c]);
+ const p={type,def,cells,rot:sp?sp.rot:0,px,py,group,atoms:[],bonds:[],rings:[],target:new THREE.Vector3(wx(px),wy(py),0)};
+ group.position.copy(p.target);
+ cells.forEach(([cx,cy],i)=>{
+  const a=acquireAtom(type,group);
+  a.mesh.position.set(cx,-cy,0);a.sprite.position.copy(a.mesh.position);
+  a.from=a.mesh.position.clone();a.to=a.mesh.position.clone();a.t=1;a.pop=0;
+  p.atoms.push(a);
+  const r=acquireRing(a.mesh,type);p.rings.push(r);
+ });
+ def.pairs.forEach(([i,j])=>{const b=acquireBond(group);b.i=i;b.j=j;p.bonds.push(b);});
+ G.piece=p;
+ computeGhost();refreshSpecimen();
+ topBarMat.emissiveIntensity=3;
+ audio.spawn();
+ return p;
+}
+function releasePiece(){
+ const p=G.piece;if(!p)return;
+ p.rings.forEach(releaseRing);p.bonds.forEach(releaseBond);p.atoms.forEach(releaseAtom);
+ pieceLayer.remove(p.group);G.piece=null;ghostVisible=false;ghostGroup.visible=false;
+}
+function syncPieceTargets(){
+ const p=G.piece;if(!p)return;
+ p.target.set(wx(p.px),wy(p.py),0);
+}
+
+/* ---------- locked cells (renderer view of simState.grid) ---------- */
+// One visual per sim cell OBJECT — persistent across clears (v1's G.cells
+// pattern: the same atom moves when its cell shifts down).
+const cellVisual = new Map(); // sim cell {gx,gy,type} -> visual cell
+function createCellVisual(simCell, gx, gy) {
+ // gx/gy = LOCK-TIME position (from the event's immutable ev.cells). simCell is
+ // the live sim object used ONLY for identity (the clear can shift its gy in the
+ // same step, so we must not read its position for placement).
+ const a=acquireAtom(simCell.type,atomLayer);
+ a.mesh.position.set(wx(gx),wy(gy),0);a.sprite.position.copy(a.mesh.position);
+ a.mesh.scale.setScalar(1);a.sprite.scale.set(1.7,1.7,1);
+ const cell={gx,gy,atom:a,target:new THREE.Vector3(wx(gx),wy(gy),0),settled:false,squash:0,dying:false,deathT:0,bonds:[],type:simCell.type,sim:simCell};
+ cellVisual.set(simCell,cell);
+ G.cells.push(cell);
+ return cell;
+}
+function releaseBondObj(bond){
+ if(bond.dead)return;bond.dead=true;
+ releaseBond(bond.bm);
+ const idx=G.bonds.indexOf(bond);if(idx>=0){G.bonds[idx]=G.bonds[G.bonds.length-1];G.bonds.pop();}
+ bond.a.bonds=bond.a.bonds.filter(x=>x!==bond);
+ bond.b.bonds=bond.b.bonds.filter(x=>x!==bond);
+}
+// v1's startClear/finishClear/updateDanger live in sim.js now — the renderer
+// reacts to sim events (handleSimEvents) and mirrors scalars (syncFromSim).
+
+/* ---------- sim events -> renderer FX (v1's state-function FX, verbatim) ---------- */
+function handleSimEvents(){
+ const evs=simState.events;
+ for(const ev of evs){
+  try{
+  switch(ev.t){
+   case 'spawn':
+    releasePiece();
+    makePiece(ev.type);
+    break;
+   case 'move': audio.move(); break;
+   case 'rotate': audio.rotate(ev.dir===1); break;
+   case 'soft': audio.soft(); break;
+   case 'harddrop': {
+    const p=G.piece;
+    if(p&&ev.rows>0){
+     p.group.position.copy(p.target);
+     p.atoms.forEach(a=>{a.t=1;a.pop=1;a.mesh.position.copy(a.to);a.sprite.position.copy(a.to);});
+     const cols=new Map();
+     p.cells.forEach(([cx,cy])=>{const gx=p.px+cx;if(!cols.has(gx)||cy<cols.get(gx))cols.set(gx,cy);});
+     cols.forEach((cy,gx)=>{
+      const topY=wy(p.py+cy)+ev.rows;
+      fireStreak(wx(gx),(topY+wy(p.py+cy))/2,Math.max(.5,topY-wy(p.py+cy)),p.def.css);
+     });
+    }
+    if(p)p.cells.forEach(([cx,cy])=>burst(wx(p.px+cx),wy(p.py+cy)-.3,.3,p.def.css,6,3,.5,.1));
+    addTrauma(.16);G.bloomPulse=Math.max(G.bloomPulse,.18);
+    audio.hard();
+    break;
+   }
+   case 'lock': {
+    // visuals appear exactly where the piece locked (v1 lockPiece shape).
+    // Key each visual on its sim cell OBJECT (ev.cellsObj) — NOT on the grid
+    // slot, which the sim has already rebuilt if this lock also cleared rows.
+    // ev.cells is the FULL list (incl. gy<0); ev.cellsObj is the gy>=0 subset,
+    // in the same order — walk both in lockstep.
+    let objIdx = 0;
+    const vis = ev.cells.map(([gx, gy]) => {
+      // v1 lockPiece gates on gy<0 ONLY — off-board side cells (gx<0) get a
+      // visual in v1 too, and cellsObj is the gy>=0 subset in order. Filtering
+      // on gx here would desync the lockstep and mis-key every later cell.
+      if (gy < 0) return null;
+      const sc = ev.cellsObj ? ev.cellsObj[objIdx++] : { gx, gy, type: ev.type };
+      const cell = createCellVisual(sc, gx, gy);
+      return cell;
+    });
+    releasePiece();
+    ev.pairs.forEach(([i, j]) => {
+      const a = vis[i], b = vis[j];
+      if (!a || !b) return;
+      const bm = acquireBond(bondLayer);
+      const bond = { a, b, mesh: bm.mesh, bm, dead: false };
+      a.bonds.push(bond); b.bonds.push(bond); G.bonds.push(bond);
+    });
+    audio.lock();
+    computeGhost();
+    break;
+   }
+   case 'clear': {
+    const rowSet=new Set(ev.rows);
+    G.cells.forEach(c=>{
+     if(rowSet.has(c.gy)&&!c.dying){
+      c.dying=true;c.deathT=0;
+      [...c.bonds].forEach(releaseBondObj);
+      burst(c.atom.mesh.position.x,c.atom.mesh.position.y,.3,PIECES[c.type].css,10+4*ev.n,4+ev.n,.9,.15);
+     }
+    });
+    // survivors: the sim already shifted their c.gy — retarget the atoms
+    G.cells.forEach(c=>{if(!c.dying){c.gy=c.sim.gy;c.target.set(wx(c.gx),wy(c.gy),0);c.settled=false;}});
+    const css=CLEAR_CSS[ev.n];
+    ev.rows.forEach(r=>fireRing(0,wy(r),css,7+ev.n*2.5,.45+ev.n*.06));
+    if(ev.n===4)fireRing(0,0,'#ffffff',26,.7);
+    flashScreen(css,.14+.11*ev.n,ev.n===4);
+    addTrauma(.2+.17*ev.n);
+    G.bloomPulse=Math.max(G.bloomPulse,.3+.35*ev.n);
+    if(ev.n===4&&!RM)G.timeScale=.32;
+    audio.clear(ev.n,ev.combo);
+    showBanner(CLEAR_NAMES[ev.n],`+${fmt(ev.pts)}${ev.b2b?' · B2B ×1.5':''}`,ev.n);
+    popup(`+${fmt(ev.pts)}`,css,50,42+rand(-6,6));
+    if(ev.combo>=1)popup(`COMBO ×${ev.combo}`,'#9dff20',50,58);
+    if(ev.perfect){
+     fxLater(()=>{showBanner('PURE SYNTHESIS',`+${fmt(2000*ev.level)} CHAMBER CLEARED`,5);audio.perfect();flashScreen('#0affd0',.4,true);
+      for(let i=0;i<10;i++)burst(rand(-4.5,4.5),rand(-9,9),.4,'#0affd0',10,5,1.1,.13);},450);
+    }
+    if(ev.leveled){
+     track('level_up',{level:ev.level});
+     fxLater(()=>{showBanner('CATALYST LV.'+ev.level,'REACTION RATE INCREASED',6);audio.levelup();G.bloomPulse=Math.max(G.bloomPulse,.5);
+      document.documentElement.style.setProperty('--lvhue',((ev.level-1)*9%360)+'deg');
+      audio.setIntensity(Math.min(4,1+Math.floor(ev.level/3)));},ev.n===4?900:550);
+    }
+    refreshStats();refreshBadges();
+    break;
+   }
+   case 'deny':
+    audio.deny();$('holdBox').classList.add('locked');$('mHoldBox').classList.add('locked');
+    fxLater(()=>{$('holdBox').classList.remove('locked');$('mHoldBox').classList.remove('locked')},350);
+    break;
+   case 'hold': refreshHold();audio.hold(); break;
+   case 'count': audio.count(); break;
+   case 'go': audio.go(); break;
+   case 'over': gameOver(); break;
+  }
+  }catch(e){
+   // LOUD: a render-handler throw is a visible glitch — log it, gtag it, and keep
+   // the event (no silent desync). The sim step itself is never wrapped: a sim
+   // error must crash the frame, not hide.
+   const msg=(e&&e.message?e.message:String(e))+' @ '+((e&&e.stack||'').split('\n')[1]||'').trim().slice(0,120);
+   console.error('[bioblocks] render event handler threw ('+ev.t+'): '+msg,e);
+   track('bb_render_err',{ev:ev.t,msg:msg.slice(0,180)});
+   window.__bbEventErr=msg;
+  }
+ }
+ evs.length=0;
+}
+/* ---------- sim state -> renderer mirror (every frame) ---------- */
+function syncFromSim(){
+ const s=simState;if(!s)return;
+ // mode mirror (over stays OVER_ANIM until showGameOver flips it to OVER)
+ if(s.mode!=='over')G.mode=s.mode.toUpperCase();
+ G.grid=s.grid;
+ G.score=s.score;G.lines=s.lines;G.level=s.level;
+ G.combo=s.combo;G.b2bChain=s.b2bChain;G.lastTetris=s.lastTetris;
+ if(s.mode!=='menu'){G.queue=s.queue;G.hold=s.hold;G.usedHold=s.usedHold;}
+ G.stats=s.stats;G.time=s.time;
+ // danger vignette (v1 updateDanger's DOM side)
+ if(G.danger!==s.danger){
+  G.danger=s.danger;
+  $('vignette').classList.toggle('danger',s.danger);
+  $('dangerTag').classList.toggle('hidden',!s.danger);
+ }
+ // piece position/rotation (events handle create/destroy + tweens)
+ if(s.piece){
+  if(!G.piece&&s.mode==='playing')makePiece(s.piece.type);
+  const p=G.piece;
+  if(p){
+   if(p.rot!==s.piece.rot){
+    p.cells=s.piece.cells.map(c=>[...c]);p.rot=s.piece.rot;
+    s.piece.cells.forEach(([cx,cy],i)=>{
+     const a=p.atoms[i];a.from.copy(a.mesh.position);a.to.set(cx,-cy,0);a.t=0;
+    });
+   }
+   if(p.px!==s.piece.px||p.py!==s.piece.py){p.px=s.piece.px;p.py=s.piece.py;syncPieceTargets();}
+   // ghost refresh: the pre-sim code recomputed it in afterSuccessfulShift(),
+   // which the bridge no longer calls (lock logic moved to sim.js). Refresh it
+   // here, after px/py/rot/cells are synced, so the landing preview tracks the
+   // piece on every move/rotate/gravity step. Cheap (4 cells) — runs every tick
+   // while a piece is live.
+   computeGhost();
+  }
+ }
+ // countdown DOM (sim owns the sequence; renderer just mirrors the label)
+ {
+  const cd=$('countdown');
+  if(s.mode==='countdown'){
+   cd.classList.remove('hidden');
+   const n=$('countNum');
+   const label=s.countSeq[Math.max(0,s.countI)];
+   if(n.textContent!==label){
+    n.textContent=label;
+    n.classList.remove('tick');void n.offsetWidth;n.classList.add('tick');
+   }
+  }else if(!cd.classList.contains('hidden')){
+   cd.classList.add('hidden');
+  }
+ }
+ // queue/hold UI
+ refreshQueue();refreshHold();
+ // wall clock (v1's .25 s HUD throttle, from sim time)
+ if(Math.floor(s.time*4)!==syncFromSim._lastT){syncFromSim._lastT=Math.floor(s.time*4);$('stTime').textContent=fmtTime(s.time);}
+}
+
+/* ---------- ghost ---------- */
+function computeGhost(){
+ const p=G.piece;
+ if(!p){ghostVisible=false;ghostGroup.visible=false;return}
+ const d=BioSim.dropDist(simState);
+ ghostVisible=d>0;
+ ghostGroup.visible=ghostVisible;
+ if(!ghostVisible)return;
+ ghostTarget.set(wx(p.px),wy(p.py+d),-.06);
+ const posAttr=ghostLines.geometry.attributes.position;
+ p.cells.forEach(([cx,cy],i)=>{ghostAtoms[i].position.set(cx,-cy,0);ghostAtoms[i].material=ghostMat[p.type];});
+ p.def.pairs.forEach(([i,j],k)=>{
+  posAttr.setXYZ(k*2,p.cells[i][0],-p.cells[i][1],0);
+  posAttr.setXYZ(k*2+1,p.cells[j][0],-p.cells[j][1],0);
+ });
+ posAttr.needsUpdate=true;
+ ghostLines.geometry.setDrawRange(0,p.def.pairs.length*2);
+ ghostLines.material.color.set(p.def.hex);
+}
+
+/* ---------- flow ---------- */
+// v1 flow functions — sim-driven now. Visual/FX reset lines kept verbatim;
+// game state lines moved to sim.js (BioSim.start/pause/resume).
+function resetVisuals(){
+ clearFxTimeouts();
+ releasePiece();
+ clearMolecule();
+ [...G.bonds].forEach(releaseBondObj);
+ [...G.cells].forEach(c=>{releaseAtom(c.atom);});
+ G.cells=[];G.bonds=[];cellVisual.clear();
+ pData.life.fill(0);pGeo.attributes.aLife.needsUpdate=true;
+ rings.forEach(r=>{r.active=false;r.m.visible=false});
+ streaks.forEach(s=>{s.active=false;s.m.visible=false});
+ G.trauma=0;G.bloomPulse=0;G.timeScale=1;G.saved=false;G.dispScore=0;
+ G.danger=false;$('vignette').classList.remove('danger');$('dangerTag').classList.add('hidden');
+ clearInput();
+ $('popups').innerHTML='';$('banner').classList.remove('show');
+ $('comboBadge').classList.add('hidden');$('b2bBadge').classList.add('hidden');
+ $('flash').getAnimations().forEach(a=>a.cancel());$('flash').style.opacity=0;
+ desaturables.forEach(d=>{d.m.color.copy(d.base);d.m.emissive.copy(d.eBase);});
+ railStripMatL.emissive.set(0x00e5ff);railStripMatR.emissive.set(0x00e5ff);
+}
+async function startGame(){
+ audio.ensure();audio.startMusic();audio.duck(false);
+ // Seed source: challenge runs (Phase 1) await the seed provider, which burns
+ // an attempt on the Worker and returns the per-attempt seed. Normal play
+ // seeds from crypto.getRandomValues() per run.
+ let seed;
+ let blocked = false;
+ if (typeof window.__dsdaGetChallengeSeed === 'function') {
+  const cs = await window.__dsdaGetChallengeSeed('bioblocks');
+  if (cs && cs.blocked) { blocked = true; }
+  else if (cs != null) { seed = cs >>> 0; }
+  else { seed = (challengeSeed != null) ? challengeSeed >>> 0 : await cryptoSeed(); }
+ } else {
+  seed = (challengeSeed != null) ? challengeSeed >>> 0 : await cryptoSeed();
+ }
+ if (blocked) return; // run/start failed — modal is showing, don't start
+ // challenges lock the start level to 1 (like other cabinets lock their mode)
+ const lv = window.__dsdaChallengeMode ? 1 : G.startLevel;
+ resetVisuals();
+ $('menu').classList.add('hidden');$('over').classList.add('hidden');$('pause').classList.add('hidden');$('scoresOv').classList.add('hidden');
+ simState = BioSim.init(seed, { startLevel: lv });
+ lastSeed = seed;
+ BioSim.start(simState);
+ G.mode = 'COUNTDOWN';
+ $('countdown').classList.remove('hidden');
+ document.documentElement.style.setProperty('--lvhue',((lv-1)*9%360)+'deg');
+ track('game_start',{level:lv});
+ refreshAll();
+ refreshPauseBtn();
+}
+function pauseGame(){
+ if(G.mode!=='PLAYING'&&G.mode!=='CLEARING')return;
+ BioSim.pause(simState);
+ G.mode='PAUSED';
+ $('pause').classList.remove('hidden');audio.duck(true);audio.ui();refreshPauseBtn();
+}
+function resumeGame(){
+ if(G.mode!=='PAUSED')return;
+ BioSim.resume(simState);
+ G.mode='COUNTDOWN';
+ $('pause').classList.add('hidden');audio.duck(false);audio.ui();
+ $('countdown').classList.remove('hidden');
+ refreshPauseBtn();
+}
+function quitToMenu(){
+ $('pause').classList.add('hidden');$('over').classList.add('hidden');$('scoresOv').classList.add('hidden');
+ resetVisuals();
+ simState = BioSim.init(lastSeed != null ? lastSeed : cryptoSeed(), { startLevel: G.startLevel });
+ G.mode='MENU';
+ $('menu').classList.remove('hidden');
+ audio.duck(false);audio.setIntensity(0);refreshPauseBtn();renderTop3();
+}
+function gameOver(){
+ if(G.mode==='OVER_ANIM'||G.mode==='OVER')return;
+ releasePiece();
+ G.mode='OVER_ANIM';G.overT=0;clearInput();
+ addTrauma(.8);flashScreen('#ff4757',.5,true);
+ audio.over();audio.duck(true);audio.setIntensity(0);
+ G.danger=false;$('vignette').classList.remove('danger');$('dangerTag').classList.add('hidden');
+ if(simState.score>best){best=simState.score;store.set('bioblocks_best',best);}
+ track('game_over',{final_score:simState.score,level_reached:simState.level});
+ refreshStats();refreshPauseBtn();
+}
+async function showGameOver(){
+ G.mode='OVER';
+ $('ovLines').textContent=G.lines;
+ $('ovLevel').textContent=G.level;
+ $('ovCombo').textContent=G.stats.maxCombo;
+ $('ovTetra').textContent=G.stats.tetrises;
+ $('ovTime').textContent=fmtTime(G.time);
+ const gb=await fetchBoard();
+ globalBoard=gb;
+ const topSrc=(gb&&gb.top&&gb.top.length)?gb.top:board;
+ const isRecord=G.score>0&&G.score>(topSrc[0]?(topSrc[0].score!=null?topSrc[0].score:topSrc[0].s):0);
+ const rank=topSrc.filter(e=>(e.score!=null?e.score:e.s)>G.score).length+1;
+ // a brand-new #1 on the LIVE global board (not the offline device fallback)
+ const isGlobalTop=isRecord&&rank===1&&!!(gb&&gb.top&&gb.top.length);
+ // score count-up: quick juice normally, a slow ceremonial climb for a new global top
+ countUpScore($('ovScore'),G.score,isGlobalTop?1900:900);
+ const nr=$('newRecord');
+ nr.classList.toggle('hidden',!isRecord);
+ nr.classList.toggle('top',isGlobalTop);
+ nr.textContent=isGlobalTop?'★ NEW GLOBAL TOP ★':'★ NEW LAB RECORD ★';
+ // the compound draws itself in at the top of the card (display:none -> block
+ // restarts the CSS draw-in animations on every game over)
+ $('molSvg').classList.toggle('hidden',!isGlobalTop);
+ prepOverSave(rank);
+ $('over').classList.remove('hidden');
+ if(isRecord){audio.record();for(let i=0;i<8;i++)burst(rand(-4,4),rand(4,9),.5,['#ffc233','#00e5ff','#ff3df2','#9dff20'][i%4],14,5,1.2,.14);}
+ if(isGlobalTop){
+  spawnMolecule();
+  flashScreen('#ffc233',.4,true);
+  for(let i=0;i<6;i++)setTimeout(()=>burst(rand(-3,3),rand(6,10),1.5,Math.random()<.5?'#ffc233':'#ffffff',10,4,1.4,.16),i*160);
+ }
+}
+/* score count-up: ease-out climb with a breathing hero number */
+function countUpScore(el,to,dur){
+ const t0=performance.now();
+ el.classList.add('counting');
+ (function tick(){
+  const k=Math.min(1,(performance.now()-t0)/dur);
+  el.textContent=fmt(to*easeOutCubic(k));
+  if(k<1)requestAnimationFrame(tick);
+  else{el.classList.remove('counting');el.textContent=fmt(to);}
+ })();
+}
+/* House initials pattern: shared dsda-initials prefill, SAVE disabled until
+   ≥1 char, no silent default, member panel = no initials + auto-post. */
+function setSaveEnabled(){$('btnSave').disabled=cleanInits($('nameInput').value).length<1&&!memberHandle();}
+function prepOverSave(rank){
+ const member=memberHandle();
+ const inp=$('nameInput');
+ inp.value=getInits();
+ inp.disabled=false;
+ $('saveRow').style.display=(member||G.score<=0)?'none':'';
+ $('memberLine').style.display=member?'':'none';
+ if(member){$('memberLine').textContent='POSTING AS '+member.toUpperCase()+' ';const b=document.createElement('span');b.className='member-badge';b.title=member;b.textContent='◆';$('memberLine').appendChild(b);}
+ if(G.score<=0)$('saveNote').textContent='NO REACTION DATA — SCORE 0';
+ else $('saveNote').textContent='WOULD RANK #'+rank+' ON THE DSDA ARCADE BOARD';
+ setSaveEnabled();
+ renderOverRecords();
+ if(member&&G.score>0)doOverSave();
+ else if(!COARSE&&G.score>0&&!member)fxLater(()=>{inp.focus({preventScroll:true});},350);
+}
+function renderOverRecords(highlightEntry){
+ const el=$('overRecords');
+ if(globalBoard&&globalBoard.top&&globalBoard.top.length){
+  el.innerHTML='';
+  const me=memberHandle()||getInits();
+  globalBoard.top.slice(0,5).forEach((e,i)=>el.appendChild(globalRow(e,i+1,me)));
+ }else{
+  renderRecList(el,board.slice(0,5),lastRecId,5,highlightEntry,
+   highlightEntry?board.findIndex(x=>x.id===highlightEntry.id)+1:0);
+ }
+}
+function globalRow(e,rank,me){
+ const row=document.createElement('div');row.className='recRow'+((me&&((e.h||e.n)===me))?' me':'');
+ const m=document.createElement('span');m.className='medal '+medalCls(rank-1);m.textContent=rank;
+ const mid=document.createElement('div');
+ const nm=document.createElement('div');nm.className='recName';nm.textContent=(e.h||String(e.n||'???')).toUpperCase();
+ if(e.h){const b=document.createElement('span');b.className='member-badge';b.title=e.h;b.textContent='◆';nm.appendChild(b);}
+ const meta=document.createElement('div');meta.className='recMeta';meta.textContent=relTime(e.d);
+ mid.appendChild(nm);mid.appendChild(meta);
+ const sc=document.createElement('div');sc.className='recScore';sc.textContent=fmt(e.s);
+ row.appendChild(m);row.appendChild(mid);row.appendChild(sc);
+ return row;
+}
+async function doOverSave(){
+ if(G.saved||G.score<=0)return;
+ const member=memberHandle();
+ const inits=member?(DSDA.memberInits?DSDA.memberInits():getInits()):setInits($('nameInput').value);
+ if(!inits){$('saveNote').textContent='ENTER YOUR INITIALS';$('nameInput').focus();return;}
+ $('btnSave').disabled=true;$('saveNote').textContent='POSTING…';
+ track('score_submit',{score:G.score});
+ const res=await submitScore(inits,G.score);
+ const name=member?member.toUpperCase():inits;
+ const entry=saveDevice(name,G.score);
+ lastRecId=entry.id;G.saved=true;
+ if(res==='ok')$('saveNote').textContent='ON THE DSDA ARCADE BOARD'+(member?' AS '+member.toUpperCase()+' ◆':'')+' ✓';
+ else if(res==='deduped')$('saveNote').textContent='PERSONAL BEST STANDS — NOT REPOSTED';
+ else if(res==='http-429')$('saveNote').textContent='RATE LIMITED — QUEUED FOR RETRY';
+ else $('saveNote').textContent='BOARD OFFLINE — SAVED TO THIS CABINET';
+ $('nameInput').disabled=true;
+ // refresh the global board so the freshly-posted score (often a brand-new #1)
+ // actually lands in the lists — the board was fetched BEFORE the post
+ if(res==='ok'){try{globalBoard=await fetchBoard();}catch(e){}}
+ renderOverRecords(entry);
+ renderTop3();
+ const rank=board.findIndex(e=>e.id===entry.id)+1;
+ if(rank===1){audio.record();toast('★ NEW LAB RECORD ★');flashScreen('#ffc233',.35,true);}
+ else{audio.ui();toast('RESULT LOGGED');}
+}
+
+/* ================= FX / UI HELPERS ================= */
+function addTrauma(x){G.trauma=clamp(G.trauma+x*(RM?.3:1),0,1)}
+function flashScreen(css,peak,double){
+ const f=$('flash');
+ f.style.background=`radial-gradient(80% 80% at 50% 45%, #ffffff 0%, ${css} 34%, transparent 78%)`;
+ f.getAnimations().forEach(a=>a.cancel());
+ const p=RM?peak*.5:peak;
+ f.animate(double?[{opacity:p},{opacity:p*.15,offset:.3},{opacity:p*.65,offset:.5},{opacity:0}]:[{opacity:p},{opacity:0}],
+  {duration:double?520:300,easing:'ease-out'});
+}
+function showBanner(main,sub,sev){
+ const b=$('banner');
+ $('bannerMain').textContent=main;$('bannerSub').textContent=sub;
+ const colors={1:'#00e5ff',2:'#9dff20',3:'#ffc233',4:'#ff3df2',5:'#0affd0',6:'#4d8dff'};
+ b.style.setProperty('--bc',colors[sev]||'#00e5ff');
+ b.classList.remove('show','sev4');void b.offsetWidth;
+ if(sev===4)b.classList.add('sev4');
+ b.classList.add('show');
+}
+function popup(text,css,xPct,yPct){
+ const holder=$('popups');
+ while(holder.children.length>11)holder.firstChild.remove();
+ const d=document.createElement('div');d.className='pop';d.textContent=text;
+ d.style.color=css;d.style.left=xPct+'%';d.style.top=yPct+'%';
+ d.addEventListener('animationend',()=>d.remove());
+ holder.appendChild(d);
+}
+let toastTimer=null;
+function toast(msg){
+ const t=$('toast');t.textContent=msg;t.classList.remove('hidden');
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.add('hidden'),2200);
+}
+
+/* ---------- SVG molecule minis ---------- */
+function buildGradDefs(){
+ let s='';
+ for(const t of TYPES){
+  const d=PIECES[t];
+  s+=`<radialGradient id="ag-${d.sym}" cx="38%" cy="32%" r="75%">
+   <stop offset="0%" stop-color="${shade(d.hex,0xffffff,.6)}"/>
+   <stop offset="48%" stop-color="${d.css}"/>
+   <stop offset="100%" stop-color="${shade(d.hex,0x000000,.5)}"/></radialGradient>`;
+ }
+ $('gradDefs').innerHTML=s;
+}
+function miniSVG(type){
+ if(!type)return `<svg viewBox="0 0 72 46"><circle cx="36" cy="23" r="13" fill="none" stroke="rgba(0,229,255,.25)" stroke-width="1.5" stroke-dasharray="4 4"/><text x="36" y="27" text-anchor="middle" font-family="Share Tech Mono,monospace" font-size="10" fill="rgba(143,168,184,.5)">∅</text></svg>`;
+ const d=PIECES[type],u=22,r=9;
+ const xs=d.cells.map(c=>c[0]),ys=d.cells.map(c=>c[1]);
+ const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+ const W=(maxX-minX+1)*u+12,H=(maxY-minY+1)*u+12;
+ const px=c=>(c[0]-minX)*u+u/2+6,py=c=>(c[1]-minY)*u+u/2+6;
+ let s=`<svg viewBox="0 0 ${W} ${H}">`;
+ d.pairs.forEach(([i,j])=>{
+  const a=d.cells[i],b=d.cells[j];
+  const x1=px(a),y1=py(a),x2=px(b),y2=py(b);
+  const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy)||1;
+  const ox=-dy/len*1.7,oy=dx/len*1.7;
+  s+=`<line x1="${x1+ox}" y1="${y1+oy}" x2="${x2+ox}" y2="${y2+oy}" stroke="#b9dbe8" stroke-width="1.6" opacity=".8"/>`;
+  s+=`<line x1="${x1-ox}" y1="${y1-oy}" x2="${x2-ox}" y2="${y2-oy}" stroke="#b9dbe8" stroke-width="1.6" opacity=".8"/>`;
+ });
+ d.cells.forEach(c=>{
+  const x=px(c),y=py(c);
+  s+=`<circle cx="${x}" cy="${y}" r="${r+3.5}" fill="${d.css}" opacity=".16"/>`;
+  s+=`<circle cx="${x}" cy="${y}" r="${r}" fill="url(#ag-${d.sym})" stroke="rgba(255,255,255,.3)" stroke-width=".7"/>`;
+  s+=`<text x="${x}" y="${y+3}" text-anchor="middle" font-family="Share Tech Mono,monospace" font-weight="700" font-size="8" fill="#04121c">${d.sym}</text>`;
+ });
+ return s+'</svg>';
+}
+function refreshQueue(){
+ $('nextList').innerHTML=G.queue.map((t,i)=>`<div class="nextItem${i===0?' lead':''}">${miniSVG(t)}</div>`).join('');
+ $('mNext').innerHTML=G.queue.slice(0,3).map(t=>`<div class="nextItem">${miniSVG(t)}</div>`).join('');
+}
+function refreshHold(){
+ $('holdMini').innerHTML=miniSVG(G.hold);
+ $('mHoldMini').innerHTML=miniSVG(G.hold);
+ $('holdBox').style.opacity=G.usedHold?.55:1;
+ $('mHoldBox').style.opacity=G.usedHold?.55:1;
+}
+function refreshSpecimen(){
+ const p=G.piece;
+ $('specName').textContent=p?p.def.name:'—';
+ $('specForm').innerHTML=p?`${p.def.sym}<sub>4</sub>`:'';
+}
+function refreshStats(){
+ $('stLevel').textContent=G.level;$('mLevel').textContent=G.level;
+ $('stLines').textContent=G.lines;$('mLines').textContent=G.lines;
+ $('stBest').textContent=fmt(best);
+ const pct=(G.lines%10)*10;
+ $('lvFill').style.width=pct+'%';$('mLvFill').style.width=pct+'%';
+}
+function refreshBadges(){
+ const cb=$('comboBadge');
+ if(G.combo>=1){cb.classList.remove('hidden');$('comboN').textContent=G.combo;}
+ else cb.classList.add('hidden');
+ const bb=$('b2bBadge');
+ if(G.b2bChain>=2){bb.classList.remove('hidden');bb.textContent='B2B ×'+G.b2bChain;}
+ else bb.classList.add('hidden');
+}
+function refreshPauseBtn(){
+ const inGame=G.mode==='PLAYING'||G.mode==='CLEARING'||G.mode==='PAUSED'||G.mode==='COUNTDOWN';
+ $('btnPause').classList.toggle('dim',!inGame);
+ $('icPause').classList.toggle('hidden',G.mode==='PAUSED');
+ $('icPlay').classList.toggle('hidden',G.mode!=='PAUSED');
+}
+function refreshSoundUI(){
+ const m=audio.muted;
+ $('icSndOn').classList.toggle('hidden',m);
+ $('icSndOff').classList.toggle('hidden',!m);
+ $('btnSound').classList.toggle('off',m);
+ $('btnSoundMenu').textContent='SOUND: '+(m?'OFF':'ON');
+ $('btnSoundP').textContent='SOUND: '+(m?'OFF':'ON');
+}
+/* ---------- touch pad toggle (pause menu) ----------
+   Manual show/hide for the on-screen touch bar. The auto-hide (html.dsda-pad,
+   gamepad.js) doesn't fire in every WebView (Fundy) — a sticky manual switch
+   works everywhere. Default ON (bar shown). Display-only: sim/recorder/input
+   and the #stage gestures are untouched. */
+const TOUCH_KEY='dsda:bioblocks:touchpad';
+function applyTouchPad(){
+ const off=store.get(TOUCH_KEY,false);
+ document.documentElement.classList.toggle('bb-touch-off',off);
+ $('btnTouchP').textContent='TOUCH PAD: '+(off?'OFF':'ON');
+}
+$('btnTouchP').addEventListener('click',()=>{
+ store.set(TOUCH_KEY,!store.get(TOUCH_KEY,false)); applyTouchPad();
+});
+applyTouchPad();   // boot, before the first frame — no flash of the bar
+function refreshAll(){refreshQueue();refreshHold();refreshSpecimen();refreshStats();refreshBadges();refreshPauseBtn();refreshSoundUI();$('stScore').textContent='0';$('mScore').textContent='0';$('stTime').textContent='0:00';}
+
+/* ---------- leaderboard UI ---------- */
+function medalCls(i){return i===0?'m1':i===1?'m2':i===2?'m3':'mx'}
+function renderRecList(el,entries,highlightId,limit,extraEntry,extraRank){
+ el.innerHTML='';
+ const rows=entries.slice(0,limit);
+ const hasExtra=extraEntry&&extraRank>limit;
+ rows.forEach((e,i)=>el.appendChild(recRow(e,i+1,e.id===highlightId)));
+ if(hasExtra){
+  const dots=document.createElement('div');dots.className='recRow';dots.innerHTML='<span></span><span class="recMeta">· · ·</span><span></span>';el.appendChild(dots);
+  el.appendChild(recRow(extraEntry,extraRank,true));
+ }
+ if(!rows.length&&!hasExtra){
+  const d=document.createElement('div');d.className='recRow';d.innerHTML='<span></span><span class="recMeta">NO EXPERIMENTS LOGGED TODAY</span><span></span>';el.appendChild(d);
+ }
+}
+function recRow(e,rank,me){
+ const row=document.createElement('div');row.className='recRow'+(me?' me':'');
+ const m=document.createElement('span');m.className='medal '+medalCls(rank-1);m.textContent=rank;
+ const mid=document.createElement('div');
+ const nm=document.createElement('div');nm.className='recName';nm.textContent=e.name;
+ const meta=document.createElement('div');meta.className='recMeta';meta.textContent=`LV ${e.level} · ${e.lines} LINES · ${relTime(e.ts)}`;
+ mid.appendChild(nm);mid.appendChild(meta);
+ const sc=document.createElement('div');sc.className='recScore';sc.textContent=fmt(e.score);
+ row.appendChild(m);row.appendChild(mid);row.appendChild(sc);
+ return row;
+}
+async function renderTop3(){
+ const el=$('top3');el.innerHTML='';
+ // Global arcade board first (top 3); device board is the offline fallback.
+ const gb=globalBoard||(await fetchBoard());
+ globalBoard=gb;
+ const src=(gb&&gb.top&&gb.top.length)?gb.top:board;
+ if(!src.length){
+  el.innerHTML='<div class="chip empty">NO SYNTHESIS ON RECORD — FIRST SCORE GOES TO YOU</div>';
+  return;
+ }
+ src.slice(0,3).forEach((e,i)=>{
+  const c=document.createElement('div');c.className='chip';
+  const m=document.createElement('span');m.className='medal '+medalCls(i);m.textContent=i+1;
+  const b=document.createElement('b');b.textContent=(e.name||(e.h||String(e.n||'???'))).toUpperCase();
+  const s=document.createElement('span');s.textContent=fmt(e.score!=null?e.score:e.s);
+  c.appendChild(m);c.appendChild(b);c.appendChild(s);el.appendChild(c);
+ });
+}
+function showScores(){
+ showOvScores();
+}
+function showOvScores(){
+ $('scoresOv').classList.remove('hidden');
+ $('scoresLive').textContent='LOADING…';
+ const gl=$('scoresGlobal');gl.innerHTML='';
+ renderRecList($('scoresLocal'),board.slice(0,5),lastRecId,5);
+ fetchBoard().then(gb=>{
+  if($('scoresOv').classList.contains('hidden'))return;
+  if(gb&&gb.top&&gb.top.length){
+   gl.innerHTML='';
+   const me=memberHandle()||getInits();
+   gb.top.slice(0,10).forEach((e,i)=>gl.appendChild(globalRow(e,i+1,me)));
+   $('scoresLive').textContent=gb.live?'LIVE · DSDA ARCADE BOARD':'DSDA ARCADE BOARD (MIRROR)';
+  }else{
+   gl.innerHTML='<div class="recRow"><span></span><span class="recMeta">NO RUNS ON RECORD — FIRST SCORE GOES TO YOU</span><span></span></div>';
+   $('scoresLive').textContent='OFFLINE — BOARD UNREACHABLE';
+  }
+ });
+}
+function renderRecordsTab(){
+ $('tabAll').classList.toggle('active',recTab==='all');
+ $('tabToday').classList.toggle('active',recTab==='today');
+ let list=board;
+ if(recTab==='today'){const d0=new Date();d0.setHours(0,0,0,0);list=board.filter(e=>e.ts>=d0.getTime());}
+ renderRecList($('recordsList'),list,lastRecId,10);
+}
+
+/* ================= INPUT ================= */
+function typingInInput(){
+ const el=document.activeElement;
+ return el&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA'||el.isContentEditable);
+}
+window.addEventListener('keydown',e=>{
+ if(typingInInput()){
+  if(e.code==='Enter'){e.preventDefault();doOverSave();}
+  return;
+ }
+ const c=e.code;
+ const gameKeys=['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space','KeyZ','KeyX','KeyC','KeyP','KeyM','KeyR','Escape','ShiftLeft','ShiftRight','Enter'];
+ if(gameKeys.includes(c))e.preventDefault();
+ if(c==='KeyM'){toggleMute();return}
+ if(c==='KeyP'||c==='Escape'){
+  if(G.mode==='PAUSED')resumeGame();else pauseGame();
+  return;
+ }
+ if(c==='KeyR'){if(G.mode==='PAUSED'||G.mode==='OVER'){audio.ui();startGame();}return}
+ if(c==='Enter'){
+  if(G.mode==='MENU')startGame();
+  else if(G.mode==='OVER')startGame();
+  return;
+ }
+ // game input → 12-bit mask (the sim gates by mode internally, like v1's handlers)
+ lastKeyT=performance.now()/1000;
+ if(c==='ArrowLeft'&&!e.repeat){pendingPress.add('left');heldL=true;}
+ else if(c==='ArrowRight'&&!e.repeat){pendingPress.add('right');heldR=true;}
+ else if(c==='ArrowDown'){softHeld=true;lastDownT=performance.now()/1000;}
+ else if((c==='ArrowUp'||c==='KeyX')&&!e.repeat)pendingPress.add('rotR');
+ else if(c==='KeyZ'&&!e.repeat)pendingPress.add('rotL');
+ else if(c==='Space'&&!e.repeat)pendingPress.add('hard');
+ else if((c==='KeyC'||c==='ShiftLeft'||c==='ShiftRight')&&!e.repeat)pendingPress.add('hold');
+});
+window.addEventListener('keyup',e=>{
+ const c=e.code;
+ if(c==='ArrowLeft')heldL=false;
+ else if(c==='ArrowRight')heldR=false;
+ else if(c==='ArrowDown')softHeld=false;
+});
+/* touch buttons — bits (the sim gates by mode) */
+function bindHoldBtn(id,on,off){
+ const b=$(id);
+ b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('press');on();});
+ const end=e=>{b.classList.remove('press');off&&off();};
+ b.addEventListener('pointerup',end);b.addEventListener('pointercancel',end);
+ b.addEventListener('contextmenu',e=>e.preventDefault());
+}
+bindHoldBtn('btnLeft',()=>{pendingPress.add('left');heldL=true;},()=>{heldL=false;});
+bindHoldBtn('btnRight',()=>{pendingPress.add('right');heldR=true;},()=>{heldR=false;});
+bindHoldBtn('btnSoft',()=>{softHeld=true;},()=>{softHeld=false;});
+bindHoldBtn('btnRotL',()=>pendingPress.add('rotL'));
+bindHoldBtn('btnRotR',()=>pendingPress.add('rotR'));
+bindHoldBtn('btnDrop',()=>pendingPress.add('hard'));
+$('holdBox').addEventListener('click',()=>pendingPress.add('hold'));
+$('mHoldBox').addEventListener('click',()=>pendingPress.add('hold'));
+/* canvas gestures — drag travel converts to per-tick drag bits (one cell per
+   sim step, v1's pointermove loop shape); tap/swipes are edge bits */
+let gest=null;
+stage.addEventListener('pointerdown',e=>{
+ if(G.mode!=='PLAYING')return;
+ if(e.target.closest&&e.target.closest('#chatStrip'))return; /* chat taps are not game gestures */
+ if(gest)return;
+ gest={id:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),moved:0,softAcc:0};
+ stage.setPointerCapture(e.pointerId);
+});
+stage.addEventListener('pointermove',e=>{
+ if(e.pointerType==='mouse'){
+  const r=stage.getBoundingClientRect();
+  G.par.tx=((e.clientX-r.left)/r.width-.5)*2;G.par.ty=-((e.clientY-r.top)/r.height-.5)*2;
+ }
+ if(!gest||e.pointerId!==gest.id||G.mode!=='PLAYING')return;
+ const cellPx=Math.max(14,stage.clientHeight/(2*Math.tan(THREE.MathUtils.degToRad(FOV/2))*camBaseZ)*.9);
+ let dx=e.clientX-gest.x;
+ let guard=0;
+ while(Math.abs(dx)>=cellPx&&guard++<6){
+  const s=Math.sign(dx);
+  // one cell of travel this tick → drag bit (bypasses DAS, like v1 tryMove)
+  pendingPress.add(s<0?'dragL':'dragR');
+  gest.x+=s*cellPx;gest.moved+=cellPx;dx=e.clientX-gest.x;
+ }
+ const dy=e.clientY-gest.y;
+ if(dy>0){gest.softAcc+=dy;gest.y=e.clientY;
+  let g2=0;
+  while(gest.softAcc>=cellPx*.85&&g2++<6){gest.softAcc-=cellPx*.85;pendingPress.add('softdrag');gest.moved+=cellPx;}
+ }else{gest.y=e.clientY;}
+});
+function gestEnd(e){
+ if(!gest||e.pointerId!==gest.id)return;
+ const dt=performance.now()-gest.t0;
+ const dx=e.clientX-gest.x0,dy=e.clientY-gest.y0;
+ if(G.mode==='PLAYING'){
+  if(gest.moved<12&&Math.abs(dx)<12&&Math.abs(dy)<12&&dt<260)pendingPress.add('rotR');
+  else if(dy>64&&dt<230&&dy>Math.abs(dx)*1.4)pendingPress.add('hard');
+  else if(dy<-56&&dt<280&&-dy>Math.abs(dx)*1.4)pendingPress.add('hold');
+ }
+ gest=null;
+}
+stage.addEventListener('pointerup',gestEnd);
+stage.addEventListener('pointercancel',()=>{gest=null});
+stage.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ================= UI BINDINGS ================= */
+function toggleMute(){audio.ensure();audio.setMuted(!audio.muted);refreshSoundUI();toast(audio.muted?'SOUND OFF':'SOUND ON');if(!audio.muted){audio.startMusic();audio.ui();}}
+$('btnSound').addEventListener('click',toggleMute);
+$('btnSoundMenu').addEventListener('click',toggleMute);
+$('btnSoundP').addEventListener('click',toggleMute);
+$('btnPause').addEventListener('click',()=>{if(G.mode==='PAUSED')resumeGame();else pauseGame();});
+$('btnStart').addEventListener('click',()=>{audio.ensure();audio.startMusic();audio.ui();startGame();});
+$('btnResume').addEventListener('click',resumeGame);
+$('btnRestartP').addEventListener('click',()=>{audio.ui();startGame();});
+$('btnQuitP').addEventListener('click',()=>{audio.ui();quitToMenu();});
+$('btnAgain').addEventListener('click',()=>{audio.ui();startGame();});
+$('btnMenuO').addEventListener('click',()=>{audio.ui();quitToMenu();});
+$('btnSave').addEventListener('click',doOverSave);
+$('nameInput').addEventListener('input',e=>{e.target.value=cleanInits(e.target.value);setSaveEnabled();});
+$('btnRecords').addEventListener('click',()=>{audio.ensure();audio.startMusic();audio.ui();renderRecordsTab();$('records').classList.remove('hidden');});
+$('btnCloseRecords').addEventListener('click',()=>{audio.ui();$('records').classList.add('hidden');});
+$('btnScores').addEventListener('click',()=>{audio.ensure();audio.startMusic();audio.ui();showScores();});
+$('btnCloseScores').addEventListener('click',()=>{audio.ui();$('scoresOv').classList.add('hidden');});
+$('tabAll').addEventListener('click',()=>{recTab='all';audio.ui();renderRecordsTab();});
+$('tabToday').addEventListener('click',()=>{recTab='today';audio.ui();renderRecordsTab();});
+document.querySelectorAll('.diffBtn').forEach(b=>{
+ b.addEventListener('click',()=>{
+  document.querySelectorAll('.diffBtn').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');G.startLevel=parseInt(b.dataset.lv,10);store.set('bioblocks_lv',G.startLevel);
+  G.level=G.startLevel;refreshStats();audio.ensure();audio.ui();
+ });
+ if(parseInt(b.dataset.lv,10)===G.startLevel){document.querySelectorAll('.diffBtn').forEach(x=>x.classList.remove('active'));b.classList.add('active');}
+});
+window.addEventListener('pointerdown',()=>{audio.ensure();if(!audio.muted)audio.startMusic();},{once:true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(G.mode==='PLAYING'||G.mode==='CLEARING'))pauseGame();});
+canvas.addEventListener('webglcontextlost',e=>{
+ e.preventDefault();
+ if(document.visibilityState!=='visible')return;   /* backgrounded/leaving — the browser reclaims GL; not a crash */
+ window.__bbLost=true;
+ if(DIAG){let at='?';try{at=localStorage.getItem('dsda:bioblocks:diag');}catch(e){}
+  $('failMsg').textContent='DIAG: CONTEXT DIED AT STEP '+at;$('bootFail').classList.remove('hidden');return;}
+ if(!SAFE){
+  /* First loss on the full pipeline: switch this device to SAFE and reload once, automatically. */
+  try{localStorage.setItem(SAFE_KEY,'1');}catch(e){}
+  let tried=false;try{tried=sessionStorage.getItem('dsda:bioblocks:safe-reload')==='1';sessionStorage.setItem('dsda:bioblocks:safe-reload','1');}catch(e){}
+  if(!tried){$('failMsg').textContent='GRAPHICS CONTEXT LOST — SWITCHING TO SAFE GRAPHICS…';$('bootFail').classList.remove('hidden');setTimeout(()=>location.reload(),900);return;}
+ }
+ $('failMsg').textContent='GRAPHICS CONTEXT LOST'+(SAFE?' (SAFE MODE)':'')+' — RELOAD CHAMBER';$('bootFail').classList.remove('hidden');
+});
+canvas.addEventListener('webglcontextrestored',()=>$('bootFail').classList.add('hidden'));
+
+/* ================= INIT THREE ================= */
+function initThree(){
+ renderer=new THREE.WebGLRenderer({canvas,antialias:GFX?GFX.antialias:true,powerPreference:'high-performance'});
+ renderer.outputColorSpace=THREE.SRGBColorSpace;
+ renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x020a12);
+ scene.fog=new THREE.Fog(0x030d15,34,80);
+ camera=new THREE.PerspectiveCamera(FOV,1,.1,120);
+ camera.position.set(0,.3,30);
+ bgLayer=new THREE.Group();scene.add(bgLayer);
+ atomLayer=new THREE.Group();scene.add(atomLayer);
+ bondLayer=new THREE.Group();scene.add(bondLayer);
+ pieceLayer=new THREE.Group();scene.add(pieceLayer);
+ fxLayer=new THREE.Group();scene.add(fxLayer);
+ scene.add(new THREE.AmbientLight(0x33475a,.6));
+ scene.add(new THREE.HemisphereLight(0x9fd4ff,0x0a1420,.5));
+ const key=new THREE.DirectionalLight(0xbfe9ff,1.25);key.position.set(6,10,12);scene.add(key);
+ rimLight=new THREE.PointLight(0xff3df2,320,70,2);rimLight.position.set(-14,10,-4);scene.add(rimLight);
+ fillLight=new THREE.PointLight(0x00e5ff,260,70,2);fillLight.position.set(12,-4,10);scene.add(fillLight);
+ dangerLight=new THREE.PointLight(0xff2233,0,50,2);dangerLight.position.set(0,12,6);scene.add(dangerLight);
+ buildTextures();
+ const softTex=buildMaterials();
+ buildGeometries();
+ buildChamber();
+ buildAmbient(softTex);
+ buildParticles();
+ buildFxPools();
+ /* ghost */
+ ghostGroup=new THREE.Group();scene.add(ghostGroup);ghostGroup.visible=false;
+ for(let i=0;i<4;i++){const m=new THREE.Mesh(ghostGeo,ghostMat.I);ghostGroup.add(m);ghostAtoms.push(m);}
+ const lg=new THREE.BufferGeometry();
+ lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(24),3).setUsage(THREE.DynamicDrawUsage));
+ ghostLines=new THREE.LineSegments(lg,ghostLineMat);ghostGroup.add(ghostLines);
+ /* composer (skipped in SAFE: direct render, no post) */
+ if(SAFE){applySize();return;}
+ composer=new EffectComposer(renderer);
+ composer.addPass(new RenderPass(scene,camera));
+ bloom=new UnrealBloomPass(new THREE.Vector2(800,600),.85,.45,.8);
+ composer.addPass(bloom);
+ if(GFX&&GFX.tier==='low')bloom.enabled=false;   /* LOW tier: skip the bloom pass — the heaviest cost (WebView survival) */
+ composer.addPass(new OutputPass());
+ applySize();
+}
+function applySize(){
+ const w=Math.max(2,stage.clientWidth),h=Math.max(2,stage.clientHeight);
+ const dpr=baseDPR*quality;
+ renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);
+ if(composer){composer.setPixelRatio(dpr);composer.setSize(w,h);}
+ camera.aspect=w/h;
+ const t=Math.tan(THREE.MathUtils.degToRad(FOV/2));
+ camBaseZ=Math.max(11.35/t,6.55/(t*camera.aspect))+.6;
+ camera.updateProjectionMatrix();
+ uScaleP=(h*dpr)*.5/t;
+ pMat.uniforms.uScale.value=uScaleP;
+}
+new ResizeObserver(()=>{if(renderer)applySize()}).observe(stage);
+window.addEventListener('resize',()=>{if(renderer)applySize()});
+
+/* ================= MAIN LOOP ================= */
+let lastT=performance.now(),tGlobal=0,fpsAvg=60,qTimer=0,qUpTimer=0;
+const rimBase=new THREE.Color(0xff3df2),fillBase=new THREE.Color(0x00e5ff);
+function loop(){
+ requestAnimationFrame(loop);
+ const now=performance.now();
+ let dtRaw=Math.min(.05,(now-lastT)/1000);lastT=now;
+ tGlobal+=dtRaw;
+ G.timeScale=lerp(G.timeScale,1,1-Math.exp(-dtRaw*4));
+ const dt=dtRaw*G.timeScale;
+ /* ---- Phase 0 sim step (fixed timestep: rAF delta -> 60 Hz) ---- */
+ if(!window.__bbFreeze&&simState&&G.mode!=='MENU'&&G.mode!=='PAUSED'&&G.mode!=='OVER'&&G.mode!=='OVER_ANIM'){
+  simAcc+=dtRaw;
+  let steps=0;
+  while(simAcc>=BioSim.TICK&&steps<6){
+   BioSim.step(simState,encodeBits());
+   pendingPress.clear();   // edges apply to the tick in which the keydown occurred
+   simAcc-=BioSim.TICK;
+   steps++;
+   if(simState.mode==='over')break; // dead game: freeze the tick at the game-over tick
+  }
+  if(steps===6)simAcc=0; // can't keep up — drop the frame
+  vsAfterStep();   // versus: attacks from this step's events + snap (no-op in solo)
+  handleSimEvents();
+ }
+ syncFromSim();
+ vsFrame();        // versus: mode-transition pause/resume signaling (no-op in solo)
+ /* ---- game-over animation (renderer-side; the sim stays 'over') ---- */
+ if(G.mode==='OVER_ANIM'){
+  G.overT+=dtRaw;
+  const k=clamp(G.overT/.9,0,1);
+  desaturables.forEach(d=>{d.m.color.copy(d.base).lerp(new THREE.Color(0x5a6a72),k);d.m.emissive.copy(d.eBase).lerp(new THREE.Color(0x39444c),k);});
+  railStripMatL.emissive.copy(new THREE.Color(0x00e5ff)).lerp(new THREE.Color(0xff2233),k);
+  railStripMatR.emissive.copy(railStripMatL.emissive);
+  if(G.overT>=1.25)showGameOver();
+ }
+ /* ---- new-global-top molecule celebration (orbits above the stack) ---- */
+ updateMolecule(dtRaw);
+ /* ---- piece animation ---- */
+ const p=G.piece;
+ if(p){
+  p.group.position.lerp(p.target,1-Math.exp(-dtRaw*22));
+  p.atoms.forEach(a=>{
+   if(a.t<1){a.t=Math.min(1,a.t+dtRaw/.07);a.mesh.position.lerpVectors(a.from,a.to,easeOutCubic(a.t));}
+   if(a.pop<1){a.pop=Math.min(1,a.pop+dtRaw/.14);const s=backOut(a.pop);a.mesh.scale.setScalar(Math.max(.001,s));a.sprite.scale.set(1.7*s,1.7*s,1);}
+   a.sprite.position.copy(a.mesh.position);
+  });
+  p.bonds.forEach(b=>{
+   const A=p.atoms[b.i].mesh.position,B=p.atoms[b.j].mesh.position;
+   tmpV.copy(A).add(B).multiplyScalar(.5);b.mesh.position.copy(tmpV);
+   tmpV2.copy(B).sub(A);const len=tmpV2.length()||.001;tmpV2.divideScalar(len);
+   b.mesh.quaternion.setFromUnitVectors(UP,tmpV2);b.mesh.scale.set(1,len/1.02,1);
+  });
+  p.rings.forEach((r,i)=>{
+   r.ring.rotation.z+=dtRaw*r.spd;
+   r.ang+=dtRaw*3.4;
+   r.dot.position.set(Math.cos(r.ang)*.52,Math.sin(r.ang)*.52,0);
+  });
+ }
+ if(ghostGroup.visible)ghostGroup.position.lerp(ghostTarget,1-Math.exp(-dtRaw*26));
+ /* ---- locked cells ---- */
+ for(let i=G.cells.length-1;i>=0;i--){
+  const c=G.cells[i];const m=c.atom.mesh;
+  if(c.dying){
+   c.deathT+=dt;
+   const s=c.deathT<.08?1+c.deathT*4:Math.max(0,1.3-(c.deathT-.08)*9);
+   m.scale.setScalar(Math.max(.001,s));c.atom.sprite.scale.set(1.7*s,1.7*s,1);
+   c.atom.sprite.position.copy(m.position);
+   if(c.deathT>.24){
+    releaseAtom(c.atom);
+    G.cells[i]=G.cells[G.cells.length-1];G.cells.pop();
+   }
+   continue;
+  }
+  if(!c.settled){
+   m.position.lerp(c.target,1-Math.exp(-dt*13));
+   if(m.position.distanceTo(c.target)<.02){m.position.copy(c.target);c.settled=true;c.squash=1;}
+  }
+  if(c.squash>0.001){
+   c.squash*=Math.exp(-dt*8);
+   m.scale.set(1+.18*c.squash,1-.3*c.squash,1+.18*c.squash);
+  }else m.scale.setScalar(1);
+  c.atom.sprite.position.copy(m.position);
+  c.atom.sprite.scale.set(1.7*m.scale.x,1.7*m.scale.y,1);
+ }
+ for(const b of G.bonds){
+  const A=b.a.atom.mesh.position,B=b.b.atom.mesh.position;
+  tmpV.copy(A).add(B).multiplyScalar(.5);b.mesh.position.copy(tmpV);
+  tmpV2.copy(B).sub(A);const len=tmpV2.length()||.001;tmpV2.divideScalar(len);
+  b.mesh.quaternion.setFromUnitVectors(UP,tmpV2);b.mesh.scale.set(1,len/1.02,1);
+ }
+ /* ---- fx & ambience ---- */
+ updateParticles(dt);
+ updateFx(dt);
+ topBarMat.emissiveIntensity=lerp(topBarMat.emissiveIntensity,.7,1-Math.exp(-dtRaw*5));
+ const breathe=.55+Math.sin(tGlobal*2)*.08;
+ if(G.mode!=='OVER_ANIM'&&G.mode!=='OVER')for(const t of TYPES)atomMat[t].emissiveIntensity=breathe;
+ hexTex.offset.x+=dtRaw*.006;hexTex.offset.y+=dtRaw*.002;
+ stars.rotation.z+=dtRaw*.004;
+ motes.position.y=Math.sin(tGlobal*.12)*.4;motes.rotation.y=Math.sin(tGlobal*.05)*.1;
+ shaftA.rotation.z=.38+Math.sin(tGlobal*.3)*.04;
+ shaftB.rotation.z=-.38+Math.cos(tGlobal*.26)*.04;
+ bgMols.forEach(g=>{
+  g.rotation.x+=dtRaw*g.userData.rx;g.rotation.y+=dtRaw*g.userData.ry;
+  g.position.y+=Math.sin(tGlobal*g.userData.bs+g.userData.bob)*dtRaw*.3;
+ });
+ const hue=((G.level-1)*.012)%1;
+ rimLight.color.copy(rimBase).offsetHSL(hue,0,0);
+ fillLight.color.copy(fillBase).offsetHSL(hue*.5,0,0);
+ dangerLight.intensity=lerp(dangerLight.intensity,G.danger?300+Math.sin(tGlobal*6)*120:0,1-Math.exp(-dtRaw*6));
+ /* ---- camera ---- */
+ G.par.x=lerp(G.par.x,G.par.tx,1-Math.exp(-dtRaw*4));
+ G.par.y=lerp(G.par.y,G.par.ty,1-Math.exp(-dtRaw*4));
+ G.trauma=Math.max(0,G.trauma-dtRaw*1.5);
+ const amp=G.trauma*G.trauma;
+ G.shakePhase+=dtRaw*30;
+ const sp=G.shakePhase;
+ const shX=amp*.5*(Math.sin(sp*1.7)+Math.sin(sp*2.3+1))*.5;
+ const shY=amp*.5*(Math.cos(sp*1.9)+Math.sin(sp*2.7+2))*.5;
+ const menuDrift=G.mode==='MENU'&&!RM;
+ const driftX=menuDrift?Math.sin(tGlobal*.12)*2.2:(RM?0:Math.sin(tGlobal*.23)*.3);
+ const driftY=menuDrift?Math.cos(tGlobal*.09)*.8:(RM?0:Math.cos(tGlobal*.19)*.22);
+ camera.position.set(driftX+G.par.x*.8+shX,.25+driftY+G.par.y*.5+shY,camBaseZ);
+ camera.lookAt(0,0,0);
+ camera.rotation.z+=amp*.035*Math.sin(sp*2.1);
+ if(amp>.001&&!RM){
+  document.documentElement.style.setProperty('--shx',(shX*10).toFixed(1)+'px');
+  document.documentElement.style.setProperty('--shy',(shY*10).toFixed(1)+'px');
+ }else{
+  document.documentElement.style.setProperty('--shx','0px');
+  document.documentElement.style.setProperty('--shy','0px');
+ }
+ if(bloom)bloom.strength=.85+G.bloomPulse;
+ G.bloomPulse*=Math.exp(-dtRaw*3.2);
+ /* ---- HUD score tween ---- */
+ if(Math.abs(G.dispScore-G.score)>.5){
+  G.dispScore=lerp(G.dispScore,G.score,1-Math.exp(-dtRaw*10));
+  if(Math.abs(G.dispScore-G.score)<1)G.dispScore=G.score;
+  const s=fmt(G.dispScore);$('stScore').textContent=s;$('mScore').textContent=s;
+ }
+ /* ---- auto quality ---- */
+ fpsAvg=lerp(fpsAvg,1/Math.max(.001,dtRaw),.05);
+ qTimer+=dtRaw;
+ if(qTimer>2){
+  qTimer=0;
+  if(fpsAvg<43&&quality>.6){quality=Math.max(.6,quality-.15);applySize();}
+  else if(fpsAvg>57&&quality<1){qUpTimer+=2;if(qUpTimer>=4){qUpTimer=0;quality=Math.min(1,quality+.15);applySize();}}
+  else qUpTimer=0;
+ }
+ if(window.DSDAGfx)DSDAGfx.frame();
+ if(gfxPending&&G.mode!=='PLAYING'){gfxPending();gfxPending=null;}
+ if(!window.__bbBoot)window.__bbStage='FIRST FRAME (SHADERS)';
+ if(composer)composer.render();else renderer.render(scene,camera);
+ if(!window.__bbBoot){window.__bbBoot=true;if(window.__bbWatchdog){window.__bbWatchdog=false;$('bootFail').classList.add('hidden');}}
+}
+
+/* ================= GFX TIERS (house DSDAGfx) =================
+   AUTO/HIGH/LOW from games/gfx.js — shared arcade setting, remembered per
+   device. Changes apply between runs, never mid-run (TappyCat pattern). */
+let gfxPending=null;
+function applyGfx(P){
+ baseDPR=P.pixelRatio;
+ if(bloom)bloom.enabled=P.tier!=='low';
+ applySize();
+}
+if(window.DSDAGfx){
+ DSDAGfx.watch({game:'bioblocks',onLow:(P)=>{if(G.mode==='PLAYING')gfxPending=()=>applyGfx(P);else applyGfx(P);}});
+ DSDAGfx.onChange(()=>{const P=DSDAGfx.profile('bioblocks');if(G.mode==='PLAYING')gfxPending=()=>applyGfx(P);else applyGfx(P);});
+ const gfxBtn=$('gfx-btn');
+ if(gfxBtn)DSDAGfx.button(gfxBtn,'bioblocks');
+ if(SAFE&&gfxBtn){
+  const safeLbl=()=>{gfxBtn.textContent='GFX: SAFE';};safeLbl();
+  /* tapping through to HIGH opts back into the full pipeline */
+  DSDAGfx.onChange((P,mode)=>{if(mode==='high'){try{localStorage.removeItem(SAFE_KEY);sessionStorage.removeItem('dsda:bioblocks:safe-reload');}catch(e){}location.reload();}else safeLbl();});
+ }
+}
+
+/* ================= DIAG (?diag=1) =================
+   One-shot GPU bisect for in-app browsers we can't debug remotely. Starts on a
+   blank clear-colour frame with the menu hidden, then adds the scene back one
+   piece every 2.5s. A lost context reports the step it died on. */
+function startDiag(redrawAtomFaces){
+ const hud=document.createElement('div');
+ hud.style.cssText='position:fixed;left:6px;right:6px;top:6px;z-index:100;font:12px/1.35 monospace;color:#9dff20;background:rgba(0,0,0,.82);border:1px solid #9dff20;border-radius:8px;padding:6px 8px;white-space:pre-wrap;pointer-events:none';
+ document.body.appendChild(hud);
+ const menu=$('menu');menu.style.display='none';
+ const steps=[];
+ const lbl=o=>{const m=o.material;const mt=m?(Array.isArray(m)?m[0].type:m.type):'';
+  const n=o.isPoints&&o.geometry&&o.geometry.attributes.position?' x'+o.geometry.attributes.position.count:'';
+  return (o.name?o.name+' ':'')+o.type+(mt?' / '+mt:'')+n+(m&&m.blending===THREE.AdditiveBlending?' (additive)':'');};
+ const detach=o=>{const p=o.parent;p.remove(o);steps.push({label:lbl(o),run:()=>p.add(o)});};
+ [...bgLayer.children].forEach(detach);
+ scene.children.filter(o=>!o.isLight&&o!==bgLayer&&!o.isGroup).forEach(detach);
+ [atomLayer,bondLayer,pieceLayer,fxLayer,ghostGroup].forEach(g=>{if(g&&g.parent){const p=g.parent;p.remove(g);steps.push({label:'layer group ('+g.children.length+' kids)',run:()=>p.add(g)});}});
+ steps.push({label:'ATOM TEXTURE REDRAW (fonts)',run:redrawAtomFaces});
+ steps.push({label:'MENU OVERLAY ON (CSS blur over canvas)',run:()=>{menu.style.display='';}});
+ const info='GPU: '+(window.DSDAGfx?DSDAGfx.gpu:'?')+'\nDPR '+renderer.getPixelRatio()+'  canvas '+canvas.width+'x'+canvas.height+'  '+(SAFE?'SAFE':'FULL')+'  tier '+(GFX?GFX.tier:'?');
+ let i=-1;
+ const show=t=>{hud.textContent='DIAG step '+(i+1)+'/'+steps.length+': '+t+'\n'+info;try{localStorage.setItem('dsda:bioblocks:diag',(i+1)+'/'+steps.length+': '+t);}catch(e){}};
+ show('BLANK (clear colour only)');
+ const tick=()=>{if(window.__bbLost)return;i++;
+  if(i>=steps.length){hud.textContent='DIAG DONE — survived all '+steps.length+' steps\n'+info;try{localStorage.setItem('dsda:bioblocks:diag','survived all');}catch(e){}return;}
+  try{steps[i].run();}catch(e){show(steps[i].label+' THREW '+e.message);return;}
+  show(steps[i].label);setTimeout(tick,2000);};
+ setTimeout(tick,2000);
+}
+
+/* ================= BOOT ================= */
+try{
+ buildGradDefs();
+ window.__bbStage='CREATING WEBGL CONTEXT';
+ initThree();
+ window.__bbStage='STARTING LOOP';
+ G.grid=simState.grid;
+ // cosmetic menu queue (Math.random — display only; the sim owns the real bag)
+ for(let i=0;i<5;i++)G.queue.push(TYPES[Math.floor(Math.random()*TYPES.length)]);
+ refreshAll();renderTop3();
+ G.level=G.startLevel;refreshStats();
+ document.documentElement.style.setProperty('--lvhue',((G.startLevel-1)*9%360)+'deg');
+ const redrawAtomFaces=()=>atomTexList.forEach(({c,tex,def})=>{drawAtomFace(c.getContext('2d'),def);tex.needsUpdate=true;});
+ if(DIAG)startDiag(redrawAtomFaces);
+ else if(document.fonts&&document.fonts.ready)document.fonts.ready.then(redrawAtomFaces);
+ requestAnimationFrame(loop);
+}catch(err){
+ $('failMsg').textContent='INIT ERROR: '+(err&&err.message?err.message:'UNKNOWN').toUpperCase();
+ $('bootFail').classList.remove('hidden');
+ console.error(err);
+}
+/* ================= __tl test harness ================= */
+window.__tl={
+ state:()=>({mode:G.mode,score:G.score,lines:G.lines,level:G.level,combo:G.combo,tetrises:G.stats.tetrises,saved:G.saved,globalTop:globalBoard?globalBoard.top.length:0,boardLen:board.length}),
+ start:()=>{startGame();return 'started';},
+ pause:()=>{pauseGame();return 'paused';},
+ resume:()=>{resumeGame();return 'resumed';},
+ toMenu:()=>{quitToMenu();return 'menu';},
+ showScores:()=>{showScores();return 'scores';},
+ saveScore:()=>doOverSave(),
+ board:()=>fetchBoard(),
+ inits:()=>getInits(),
+ setInits:v=>setInits(v),
+ dataLayer:()=>(window.dataLayer||[]).slice(),
+ radio:()=>{try{return typeof DSDARadio!=='undefined'&&(DSDARadio.manifest?'ready':'no-manifest');}catch(e){return 'absent';}},
+ // DEV inputs (drive a run headless) — bits now; the sim consumes them next tick
+ move:dx=>{pendingPress.add(dx<0?'left':'right');heldL=dx<0;heldR=dx>0;return 'queued';},
+ rotate:dir=>{pendingPress.add(dir===1?'rotR':'rotL');return 'queued';},
+ hardDrop:()=>{pendingPress.add('hard');return 'queued';},
+ soft:on=>{softHeld=!!on;return 'ok';},
+ hold:()=>{pendingPress.add('hold');return 'queued';},
+ addScore:n=>{return G.score;},
+ gameOver:()=>{if(G.mode!=='OVER'&&G.mode!=='OVER_ANIM')gameOver();return 'over';}
+};
+// dev-only hooks (cheat surface — ?dev=1 only; the Phase 1 recorder reads
+// window.__dsdaTick, not these)
+if(DEV)Object.assign(window.__tl,{
+ tick:()=>simState.tick,
+ setSeed:s=>{challengeSeed=s>>>0;return 'seed=' + challengeSeed;},
+ setScore:n=>{G.score=n|0;simState.score=n|0;return G.score;},
+ forceOver:()=>{simState.mode='over';return 'sim-over';},
+ mol:()=>({active:!!molGroup,t:Math.round(molT*100)/100,atoms:molAtoms.length,bonds:molBonds.length}),
+ // deterministic driving (Phase 1 recorder shape): freeze the rAF sim step and
+ // step the sim directly, one bit per call — identical to Node
+ freeze:on=>{window.__bbFreeze=!!on;simAcc=0;return 'freeze=' + window.__bbFreeze;},
+ step:b=>{if(window.__bbFreeze&&simState&&simState.mode!=='over'){BioSim.step(simState,b>>>0||0);handleSimEvents();syncFromSim();}return simState?simState.tick:-1;},
+ // Phase 0 bridge check: visual cell list vs sim grid (identity, per cell)
+ cellCheck:()=>{
+  let simN=0,bad=0;
+  for(const row of simState.grid)for(const sc of row)if(sc){simN++;if(!G.cells.some(c=>!c.dying&&c.sim===sc))bad++;}
+  return {simN,visN:G.cells.filter(c=>!c.dying).length,bad};
+ },
+ missing:()=>{
+  const out=[];
+  for(let gy=0;gy<ROWS;gy++)for(let gx=0;gx<COLS;gx++){
+   const sc=simState.grid[gy][gx];
+   if(sc&&!G.cells.some(c=>!c.dying&&c.sim===sc))out.push(gx+','+gy);
+  }
+  return out;
+ },
+ dumpCol:gx=>{
+  const sim=[];
+  for(let gy=16;gy<22;gy++){const sc=simState.grid[gy][gx];if(sc)sim.push(gy);}
+  const vis=[];
+  G.cells.forEach(c=>{if(c.gx===gx)vis.push({gy:c.gy,dying:c.dying,simGy:c.sim&&c.sim.gy,simGx:c.sim&&c.sim.gx,claims:Object.values(cellVisual).indexOf(c)});});
+  return {simRows:sim,vis};
+ },
+ dbg:()=>({simCells:simState.cells.length,gridN:(()=>{let n=0;for(const r of simState.grid)for(const c of r)if(c)n++;return n;})(),vis:G.cells.length,cv:cellVisual.size,ev:simState.events.length,piece:!!simState.piece,mode:G.mode,tick:simState.tick}),
+ // ================= GATE HOOKS (?dev=1) — deterministic headless driver + recorder + scripted tetris =================
+ // Deterministic bot (ported verbatim from sim.test.js greedy) — pure fn of sim state -> 12-bit mask.
+ // Touch-only (drag/rot/softdrag) so held-L/R/soft stay 0; identical output on every engine for identical state.
+ __bbBot(seed) {
+   const mb = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+   const rng = mb((seed >>> 0) ^ 0x600B);
+   const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+   let prev = null, cache = { rot: 0, tx: 4 };
+   return function (s) {
+     if (s.mode !== 'playing' || !s.piece) return 0;
+     const p = s.piece;
+     const spawned = prev && (p.type !== prev.type || p.py < prev.py - 1);
+     if (!prev || p.type !== prev.type || p.rot !== prev.rot || spawned) {
+       const def = BioSim.PIECES[p.type];
+       let best = { score: Infinity, rot: p.rot, px: p.px };
+       for (let rot = 0; rot < 4; rot++) {
+         const cells = rotN(def.cells, def.n, rot);
+         for (let px = 0; px <= 9 - def.n; px++) {
+           let dy = 0;
+           while (BioSim.fits(s, cells, px, p.py + dy + 1)) dy++;
+           const occ = s.grid.map(row => row.slice());
+           for (const [cx, cy] of cells) { const gx = px + cx, gy = p.py + dy + cy; if (gy >= 0 && gy < 22) occ[gy][gx] = true; }
+           let lines = 0, holes = 0, agg = 0, pits = 0, maxH = 0;
+           const h = new Array(10);
+           for (let x = 0; x < 10; x++) {
+             let top = 21; for (let y = 0; y < 22; y++) if (occ[y][x]) { top = y; break; }
+             h[x] = 21 - top; agg += h[x]; maxH = Math.max(maxH, h[x]);
+             for (let y = top + 1; y < 22; y++) if (!occ[y][x]) holes++;
+           }
+           for (let y = 0; y < 22; y++) { let full = true; for (let x = 0; x < 10; x++) if (!occ[y][x]) { full = false; break; } if (full) lines++; }
+           for (let x = 1; x < 9; x++) if (h[x] > h[x - 1] && h[x] > h[x + 1]) pits++;
+           const score = -40 * lines + agg + 12 * holes + 4 * pits + 0.5 * maxH;
+           if (score < best.score || (score === best.score && rng() < .3)) best = { score, rot, px };
+         }
+       }
+       cache = { rot: best.rot, tx: best.px };
+     }
+     prev = { type: p.type, rot: p.rot, py: p.py };
+     const d = (cache.rot - p.rot + 4) % 4;
+     let b = 0;
+     if (d === 1 || d === 2) b |= 64;
+     else if (d === 3) b |= 128;
+     else if (p.px < cache.tx) b |= 1024;
+     else if (p.px > cache.tx) b |= 512;
+     else b |= 2048;
+     return b;
+   };
+ },
+ // Dellacherie-style CLEARING bot (?dev=1 gate): deterministic 1-ply heuristic search
+ // over (rotation, column) with GA-evolved weights. Hard-drops every piece. Clears
+ // 70-100+ lines (level 8+) vs __bbBot's 0-line random-ish play. No randomness —
+ // bit-identical through replay_one.js. Weights = [holes, aggHeight, heightChange,
+ // bumpiness, lines, wall, fill] (evolved to maximize lines across 25 seeds).
+ __bbClearWeights: [4.9899, -11.0031, -1.6098, -2.4348, 6.6731, 6.1955, 1.4117],
+ __bbClearBot() {
+   const COLS = 10, ROWS = 22;
+   const W = window.__tl.__bbClearWeights;
+   const [wh, wa, wc, wb, wl, ww, wf] = W;
+   const rotN = (cells, n, r) => { let c = cells; for (let i = 0; i < r; i++) c = BioSim.rotCells(c, n, 1); return c; };
+   const dropRow = (grid, cells, col) => { let d = 0; const fits = (py) => { for (const [cx, cy] of cells) { const gx = col + cx, gy = py + cy; if (gx < 0 || gx >= COLS || gy >= ROWS) return false; if (gy >= 0 && grid[gy][gx]) return false; } return true; }; while (fits(d + 1)) d++; return d; };
+   const metrics = (grid) => { const h = new Array(COLS).fill(0); let holes = 0, agg = 0, bump = 0; for (let x = 0; x < COLS; x++) { let top = ROWS; for (let y = 0; y < ROWS; y++) if (grid[y][x]) { top = y; break; } h[x] = ROWS - top; agg += h[x]; for (let y = top + 1; y < ROWS; y++) if (!grid[y][x]) holes++; } for (let x = 1; x < COLS; x++) bump += Math.abs(h[x] - h[x - 1]); return { holes, agg, bump }; };
+   const apply = (grid, cells, col, row) => { const g = grid.map(r => r.slice()); for (const [cx, cy] of cells) { const gx = col + cx, gy = row + cy; if (gy >= 0 && gy < ROWS && gx >= 0 && gx < COLS) g[gy][gx] = true; } let lines = 0; const kept = g.filter(r => { if (r.every(c => c)) { lines++; return false; } return true; }); while (kept.length < ROWS) kept.unshift(new Array(COLS).fill(null)); return { g: kept, lines }; };
+   const score = (grid, cells, col, prevAgg) => {
+     const row0 = dropRow(grid, cells, col);
+     const { g, lines } = apply(grid, cells, col, row0);
+     const m = metrics(g);
+     let wall = 0, fill = 0;
+     for (const [cx, cy] of cells) { const gx = col + cx, gy = row0 + cy; if (gy < 0 || gy >= ROWS || gx < 0 || gx >= COLS) continue; if (gx === 0 || gx === COLS - 1) wall++; if (gy >= ROWS - 8) fill++; }
+     return wh * m.holes + wa * m.agg + wc * (m.agg - prevAgg) + wb * m.bump + wl * lines + ww * wall + wf * fill;
+   };
+   const bestPlacement = (s, p) => {
+     const def = BioSim.PIECES[p.type];
+     const prevAgg = metrics(s.grid).agg;
+     const fitsTop = (grid, cells, col) => { for (const [cx, cy] of cells) { const gx = col + cx, gy = cy; if (gx < 0 || gx >= COLS || gy >= ROWS) return false; if (gy >= 0 && grid[gy][gx]) return false; } return true; };
+     let best = { score: -Infinity, rot: p.rot, col: p.px };
+     for (let rot = 0; rot < 4; rot++) { const cells = rotN(def.cells, def.n, rot); for (let col = 0; col <= COLS - def.n; col++) { if (!fitsTop(s.grid, cells, col)) continue; const sc = score(s.grid, cells, col, prevAgg); if (sc > best.score) best = { score: sc, rot, col }; } }
+     return best;
+   };
+   return function (s) {
+     if (s.mode !== 'playing' || !s.piece) return 0;
+     const p = s.piece;
+     const best = bestPlacement(s, p);
+     if (p.rot !== best.rot) { const cw = (best.rot - p.rot + 4) % 4, ccw = (p.rot - best.rot + 4) % 4; return cw <= ccw ? 64 : 128; }
+     if (p.px < best.col) return 1024;  // touch R
+     if (p.px > best.col) return 512;  // touch L
+     return 32;  // hard drop
+   };
+ },
+ // Frozen deterministic driver: init(seed) -> bot-driven BioSim.step loop -> [tick,bits] log.
+ // Faithful to the rAF fixed-timestep loop (calls BioSim.step(simState, bits) exactly as the
+ // accumulator does). The sim advances its own tick; we step until mode==='over'.
+ headless(seed, maxTicks) {
+   const t0 = performance.now();
+   simState = BioSim.init((seed >>> 0), { startLevel: 1 });
+   lastSeed = seed >>> 0;
+   BioSim.start(simState);
+   window.__bbFreeze = true; simAcc = 0;
+   clearInput();
+   const bot = window.__tl.__bbBot(seed >>> 0);
+   const events = [];
+   let lastBits = -1, ticks = 0, ghostFails = 0, firstGhostFail = null;
+   const cap = maxTicks || 60000;
+   for (let i = 0; i < cap; i++) {
+     const bits = bot(simState);
+     const preTick = simState.tick; // event tick = tick BEFORE this step (matches replay_one.js loop index + dropblock's recorder)
+     BioSim.step(simState, bits);
+     if (bits !== lastBits) { events.push([preTick, bits]); lastBits = bits; }
+     ticks = simState.tick;
+     // ghost assertion leg: replicate the real rAF loop's per-tick renderer path
+     // (handleSimEvents creates/releases the piece visual on spawn/lock;
+     // syncFromSim updates px/py/rot + refreshes the ghost), then assert the
+     // ghost target matches the sim's own hard-drop landing. Sim state is
+     // untouched by the renderer calls, so score/ticks are unchanged.
+     handleSimEvents();
+     syncFromSim();
+     const gc = window.__tl.ghostCheck();
+     if (!gc.ok) { ghostFails++; if (!firstGhostFail) firstGhostFail = { tick: preTick, gc }; }
+     if (simState.mode === 'over') break;
+   }
+   window.__bbFreeze = false;
+   const wallSec = (performance.now() - t0) / 1000;
+   return {
+     seed: lastSeed, events,
+     score: BioSim.score(simState), ticks,
+     reason: 'over', mode: 'normal',
+     ghostFails, firstGhostFail,
+     wallSec: +wallSec.toFixed(3),
+     rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
+     };
+     },
+     // Clearing-bot leg driver: like headless() but uses __bbClearBot (deterministic
+     // Dellacherie-style, no seed) and a higher tick cap (100+ lines = ~20k+ ticks).
+     // Reports lines/level/stats so the gate can assert the clearing threshold.
+     // startLevel (test-only, ?dev=1): start the run at a fixed gravity level so the
+     // gate can exercise high/sub-tick gravity (level 8, and level 14 = max-speed floor).
+     headlessClear(seed, maxTicks, startLevel) {
+     const t0 = performance.now();
+     simState = BioSim.init((seed >>> 0), { startLevel: startLevel || 1 });
+     lastSeed = seed >>> 0;
+     BioSim.start(simState);
+     window.__bbFreeze = true; simAcc = 0;
+     clearInput();
+     const bot = window.__tl.__bbClearBot();
+     const events = [];
+     let lastBits = -1, ticks = 0, ghostFails = 0, firstGhostFail = null;
+     const cap = maxTicks || 120000;
+     for (let i = 0; i < cap; i++) {
+      const bits = bot(simState);
+      const preTick = simState.tick;
+      BioSim.step(simState, bits);
+      if (bits !== lastBits) { events.push([preTick, bits]); lastBits = bits; }
+      ticks = simState.tick;
+      handleSimEvents();
+      syncFromSim();
+      const gc = window.__tl.ghostCheck();
+      if (!gc.ok) { ghostFails++; if (!firstGhostFail) firstGhostFail = { tick: preTick, gc }; }
+      if (simState.mode === 'over') break;
+     }
+     window.__bbFreeze = false;
+     const wallSec = (performance.now() - t0) / 1000;
+     return {
+      seed: lastSeed, events,
+      score: BioSim.score(simState), ticks,
+      lines: simState.lines, level: simState.level,
+      stats: simState.stats,
+      reason: 'over', mode: 'normal',
+      ghostFails, firstGhostFail,
+      wallSec: +wallSec.toFixed(3),
+      rate: wallSec > 0 ? +(ticks / wallSec).toFixed(1) : null,
+     };
+     },
+ // Scripted mechanic cases (?dev=1 gate): single/double/triple, back-to-back tetris,
+ // perfect clear, level-up gravity change, hold during breather, top-out at the
+ // breather, combos. Each sets up a board (grid+cells), runs an action, asserts the
+ // expected sim behavior. Returns [{name, pass, detail}]. Runs on every engine.
+ scriptedCases() {
+   const COLS = 10, ROWS = 22;
+   const fresh = (seed) => { const s = BioSim.init(seed >>> 0, { startLevel: 1 }); BioSim.start(s); return s; };
+   const setCell = (s, gx, gy, t) => { const c = { gx, gy, type: t }; s.grid[gy][gx] = c; s.cells.push(c); };
+   const fillRow = (s, row, t, skip) => { for (let x = 0; x < COLS; x++) if (x !== skip) setCell(s, x, row, t); };
+   const stepN = (s, n, bits) => { for (let i = 0; i < n; i++) { s.events.length = 0; BioSim.step(s, bits || 0); } };
+   const place = (s, type, px, py, rot) => { const d = BioSim.PIECES[type]; let c = d.cells.map(v => [...v]); for (let i = 0; i < rot; i++) c = BioSim.rotCells(c, d.n, 1); s.piece = { type, n: d.n, cells: c, rot, px, py }; s.gravAcc = 0; s.lockT = 0; s.resets = 0; s.grounded = false; };
+   const drop = (s) => { s.events.length = 0; BioSim.step(s, 32); return s.events.slice(); };
+   const results = [];
+   const check = (name, cond, detail) => results.push({ name, pass: !!cond, detail: cond ? '' : detail });
+   // [1] single
+   { const s = fresh(1); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines, sb = s.score; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('single clear', !!c && c.n === 1, 'no clear'); check('single lines+1', s.lines === b + 1, `lines ${b}->${s.lines}`); check('single score', s.score - sb >= 100 * s.level, `delta=${s.score - sb}`); }
+   // [2] double
+   { const s = fresh(2); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 20, 'X', 0); fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('double clear', !!c && c.n === 2, 'no clear'); check('double lines+2', s.lines === b + 2, `lines ${b}->${s.lines}`); }
+   // [3] triple
+   { const s = fresh(3); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 19, 'X', 0); fillRow(s, 20, 'X', 0); fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const b = s.lines; const ev = drop(s); const c = ev.find(e => e.t === 'clear'); check('triple clear', !!c && c.n === 3, 'no clear'); check('triple lines+3', s.lines === b + 3, `lines ${b}->${s.lines}`); }
+   // [4] back-to-back tetris
+   { const s = fresh(4); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c1 = drop(s).find(e => e.t === 'clear'); check('b2b first tetris', !!c1 && c1.n === 4, 'no tetris'); check('b2b first no-bonus', c1 && c1.b2b === false, `b2b=${c1 && c1.b2b}`); stepN(s, 40); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c2 = drop(s).find(e => e.t === 'clear'); check('b2b second tetris', !!c2 && c2.n === 4, 'no tetris'); check('b2b second bonus', c2 && c2.b2b === true, `b2b=${c2 && c2.b2b}`); }
+   // [5] perfect clear
+   { const s = fresh(5); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 19; r <= 21; r++) for (let x = 0; x < COLS; x++) if (r >= 21 || x >= 2) setCell(s, x, r, 'X'); const sb = s.score; place(s, 'O', 0, 0, 0); const c = drop(s).find(e => e.t === 'clear'); check('perfect clear', !!c && c.perfect === true, 'not perfect'); check('perfect board empty', s.cells.filter(c => !c.dying).length === 0, `survivors=${s.cells.filter(c => !c.dying).length}`); check('perfect bonus', s.score - sb >= 2000 * s.level, `delta=${s.score - sb}`); }
+   // [6] level-up gravity change
+   { const s = fresh(6); stepN(s, 160); s.lines = 9; s.level = 1; s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const sb = BioSim.speedFor(s.level); const c = drop(s).find(e => e.t === 'clear'); check('level-up fires', c && c.leveled === true, `leveled=${c && c.leveled}`); check('level 1->2', s.level === 2, `level=${s.level}`); check('gravity faster', BioSim.speedFor(s.level) < sb, `spd ${sb}->${BioSim.speedFor(s.level)}`); }
+   // [7] hold during breather
+   { const s = fresh(7); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); drop(s); check('hold breather clearing', s.mode === 'clearing', `mode=${s.mode}`); check('hold breather dur', Math.abs(s.clearDur - 0.6) < 1e-9, `dur=${s.clearDur}`); const mb = s.mode; s.events.length = 0; BioSim.step(s, 256); check('hold no crash', s.mode === mb, `mode ${mb}->${s.mode}`); stepN(s, 40); check('hold breather ends', s.mode === 'playing', `mode=${s.mode}`); }
+   // [8] top-out at the breather
+   { const s = fresh(8); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 18; r <= 21; r++) fillRow(s, r, 'X', 0); place(s, 'I', -2, 0, 1); const c = drop(s).find(e => e.t === 'clear'); check('topout tetris', !!c && c.n === 4, 'no tetris'); check('topout clearing', s.mode === 'clearing', `mode=${s.mode}`); s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; for (let r = 0; r < ROWS; r++) for (let x = 0; x < COLS; x++) setCell(s, x, r, 'X'); s.clearT = 0.6; s.events.length = 0; BioSim.step(s, 0); check('topout after breather', s.mode === 'over', `mode=${s.mode}`); }
+   // [9] combos
+   { const s = fresh(9); stepN(s, 160); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const c1 = drop(s).find(e => e.t === 'clear'); check('combo first=0', c1 && c1.combo === 0, `combo=${c1 && c1.combo}`); stepN(s, 30); s.piece = null; s.grid = Array.from({ length: ROWS }, () => new Array(COLS).fill(null)); s.cells = []; fillRow(s, 21, 'X', 0); place(s, 'I', -2, 0, 1); const c2 = drop(s).find(e => e.t === 'clear'); check('combo second=1', c2 && c2.combo === 1, `combo=${c2 && c2.combo}`); check('combo bonus', c2 && c2.pts > 100 * s.level, `pts=${c2 && c2.pts}`); }
+   const pass = results.filter(r => r.pass).length;
+   return { total: results.length, pass, fail: results.length - pass, allOk: pass === results.length, results };
+ },
+ // Scripted tetris breather: board full in rows 18-21 (cols 1-9), vertical I dropped in col 0.
+ // Verifies the 4-line clear fires AND the 36-tick breather (clear->next-spawn gap) on this engine.
+ tetris() {
+   const seed = 0x5EED1234;
+   simState = BioSim.init(seed, { startLevel: 1 });
+   lastSeed = seed;
+   BioSim.start(simState);
+   for (let t = 0; t < 160; t++) BioSim.step(simState, 0);
+   if (simState.mode !== 'playing') return { ok: false, why: 'not playing: ' + simState.mode };
+   const cells = [], grid = [];
+   for (let y = 0; y < 22; y++) {
+     const row = [];
+     for (let x = 0; x < 10; x++) {
+       if (y >= 18 && x >= 1) { const c = { gx: x, gy: y, type: 'T' }; cells.push(c); row.push({ gx: x, gy: y, type: 'T' }); }
+       else row.push(null);
+     }
+     grid.push(row);
+   }
+   simState.grid = grid;
+   simState.cells = cells;
+   const idef = BioSim.PIECES.I;
+   const icells = BioSim.rotCells(idef.cells.map(c => [...c]), idef.n, 1);
+   simState.piece = { type: 'I', n: idef.n, cells: icells, rot: 1, px: -2, py: 0 };
+   simState.lockT = 0; simState.gravAcc = 0; simState.grounded = false; simState.lowestY = 0; simState.resets = 0;
+   let clearN = null, clearStart = -1, spawnAfter = -1;
+   for (let t = 0; t < 1600; t++) {
+     BioSim.step(simState, 0);
+     for (const ev of simState.events.splice(0)) {
+       if (ev.t === 'clear') { clearN = ev.n; clearStart = simState.tick; }
+       else if (ev.t === 'spawn' && clearStart >= 0 && spawnAfter < 0) spawnAfter = simState.tick;
+     }
+     if (simState.mode === 'over') break;
+   }
+   const tetrises = simState.stats.tetrises;
+   return {
+     ok: clearN === 4 && tetrises === 1,
+     clearN, tetrises, score: simState.score, ticks: simState.tick,
+     clearStart, spawnAfter, clearGap: (clearStart >= 0 && spawnAfter > 0) ? (spawnAfter - clearStart) : null,
+   };
+ },
+ // ghost regression check (?dev=1): assert the renderer ghost target equals the
+ // sim's OWN hard-drop landing for the live piece (computed independently from
+ // sim state, not from the renderer piece). Catches a stale ghost (the bug
+ // where computeGhost ran only at spawn). Returns {ok, ghost, sim, dropDist}.
+ ghostCheck() {
+   const s = simState;
+   if (!s || !s.piece) return { ok: true, why: 'no live piece' };
+   const d = BioSim.dropDist(s);
+   const shouldShow = d > 0;
+   // the ghost must be visible IFF the piece can still drop
+   if (ghostVisible !== shouldShow) return { ok: false, why: 'visibility', ghostVisible, shouldShow, dropDist: d };
+   // on the ground the ghost is hidden; its target is intentionally stale (not
+   // updated while hidden), so the position is irrelevant there
+   if (!shouldShow) return { ok: true, why: 'on ground, ghost hidden' };
+   // when visible, the ghost target must equal the sim's own hard-drop landing
+   const expX = wx(s.piece.px);
+   const expY = wy(s.piece.py + d);
+   const gx = ghostTarget.x, gy = ghostTarget.y;
+   const ok = Math.abs(gx - expX) < 1e-3 && Math.abs(gy - expY) < 1e-3;
+   return { ok, ghost: [gx, gy], sim: [expX, expY], dropDist: d, ghostVisible };
+ },
+ // real-time recorder (dropblock pattern) — wraps BioSim.step, records [tick,bits] change events.
+ recordStart() {
+   const L = { events: [], bits: 0, steps: 0, t0: null, tEnd: null };
+   const orig = BioSim.step;
+   BioSim.step = (s, b) => {
+     const now = performance.now();
+     if (L.t0 === null) L.t0 = now;
+     L.tEnd = now;
+     L.steps++;
+     if (b !== L.bits) { L.events.push([s.tick, b]); L.bits = b; }
+     return orig(s, b);
+   };
+   L.restore = () => { BioSim.step = orig; };
+   window.__rec = L;
+   return 'recording';
+ },
+ recordStop() {
+   const L = window.__rec;
+   if (L && L.restore) L.restore();
+   window.__rec = null;
+   const s = simState;
+   const wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
+   return {
+     seed: lastSeed, events: L ? L.events : [],
+     score: s ? s.score : 0, ticks: s ? s.tick : 0,
+     phase: s ? s.mode : null,
+     wallSec: +wallSec.toFixed(3),
+     rate: wallSec > 0 ? +(L.steps / wallSec).toFixed(4) : null,
+   };
+ },
+});
+window.__dsdaStartRunLog = () => (window.__tl && window.__tl.recordStart) ? window.__tl.recordStart() : null;
+window.__dsdaGetRunLog = () => (window.__tl && window.__tl.recordStop) ? window.__tl.recordStop() : null;
+
+/* ================= VERSUS V2 — additive net layer =================
+   Two tabs play a live match through the DSDA board Worker:
+     POST <base>/api/versus/room  (Bearer dsda-token)  -> host
+     POST <base>/api/versus/join  (Bearer dsda-token)  -> joiner {code}
+     WS   <base>/api/versus/ws?room=<roomId>&ticket=<ticket>  (single-use ticket)
+   base = ?api=<url> URL param, falling back to window.DSDA_API_BASE || same-origin.
+   Both clients run the SAME deterministic BioSim with the SAME seed — shared via
+   the invite link (?code=XXXX&seed=NNNN), so the DO never relays the seed.
+   Line clears -> {t:'attack',seq,lines} -> DO relays {t:'garbage',rows,hole,seq}
+   to the opponent; garbage rows are inserted at the bottom (full except the gap
+   column). Solo mode is untouched: every VS function no-ops while VS.active. */
+const VS={
+ active:false, base:'',
+ roomId:null, ticket:null, ws:null,
+ isHost:false, code:'', seed:null,
+ me:null, opp:null, lastWinner:null,
+ attackSeq:1, topoutSent:false,
+ lastSnapT:0, lastSnapBoard:null,
+ mirror:{board:'',score:0,lines:0,lv:1},
+ lastHole:-1,
+ myRematch:false, oppRematch:false,
+ lastMode:'MENU', oppPaused:false, oppResumed:false,
+ chatTimes:[], lastTextT:0,
+ inviteLink:'',
+};
+/* API base: ?api=<url> URL param (staging), falling back to
+   window.DSDA_API_BASE, then same-origin (''). Trailing slashes stripped. */
+function vsBase(){
+ try{
+  const p=new URLSearchParams(location.search).get('api');
+  if(p)return p.replace(/\/+$/,'');
+ }catch(e){}
+ return String(window.DSDA_API_BASE||'').replace(/\/+$/,'');
+}
+function vsToken(){try{return localStorage.getItem('dsda-token')||'';}catch(e){return ''}}
+function vsRest(path,body){
+ const token=vsToken();
+ return fetch(VS.base+path,{method:'POST',
+  headers:Object.assign({'Content-Type':'application/json'},token?{'Authorization':'Bearer '+token}:{}),
+  body:JSON.stringify(body||{})
+ }).then(async r=>{
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error((j&&j.error)||(j&&j.message)||('HTTP '+r.status));
+  return j;
+ });
+}
+function vsSend(obj){if(VS.ws&&VS.ws.readyState===1){try{VS.ws.send(JSON.stringify(obj));}catch(e){}}}
+/* 200-char board string: VISIBLE 10x20 grid (rows gy=2..21, cols 0..9),
+   row-major, piece-type letter or '.' — no separators. */
+function vsEncodeBoard(grid){
+ let out='';
+ for(let gy=HIDDEN;gy<ROWS;gy++)
+  for(let gx=0;gx<COLS;gx++){const c=grid[gy][gx];out+=c?c.type:'.';}
+ return out;
+}
+/* snap cadence: throttled to ~150 ms AND skipped when the board string is
+   unchanged (forced on lock/clear/spawn/over via force=true). The DO caps at
+   30/s and drops excess, so this stays well under. */
+function vsSendSnap(force){
+ if(!VS.ws||VS.ws.readyState!==1)return;
+ const now=performance.now();
+ if(!force&&now-VS.lastSnapT<150)return;
+ const s=simState;
+ const board=vsEncodeBoard(s.grid);
+ if(!force&&board===VS.lastSnapBoard)return;
+ VS.lastSnapT=now;VS.lastSnapBoard=board;
+ vsSend({t:'snap',tick:s.tick,board:board,piece:s.piece?s.piece.type:null,score:s.score,lines:s.lines,lv:s.level,pend:s.queue.slice(0,5)});
+}
+/* rAF hook — called AFTER the sim step, BEFORE handleSimEvents clears events.
+   Solo: instant no-op. */
+function vsAfterStep(){
+ if(!VS.active)return;
+ const s=simState;
+ for(const ev of s.events){
+  if(ev.t==='clear'&&ev.n>0){
+   vsSend({t:'attack',seq:VS.attackSeq++,lines:ev.n});
+   vsSendSnap(true);
+  }else if(ev.t==='over'){
+   if(!VS.topoutSent){VS.topoutSent=true;vsSend({t:'topout'});}
+   vsSendSnap(true);
+  }
+ }
+ vsSendSnap(false);
+}
+/* rAF hook — every frame, detects local pause/resume transitions so the
+   opponent is told (P key, header button, visibility auto-pause all covered).
+   Opponent-initiated pauses (VS.oppPaused/oppResumed) don't re-signal. */
+function vsFrame(){
+ if(!VS.active)return;
+ const m=G.mode;
+ if(VS.lastMode!==m){
+  if(m==='PAUSED'&&!VS.oppPaused)vsSend({t:'pause'});
+  else if((m==='COUNTDOWN'||m==='PLAYING')&&VS.lastMode==='PAUSED'&&!VS.oppResumed)vsSend({t:'resume'});
+  VS.oppPaused=false;VS.oppResumed=false;
+  VS.lastMode=m;
+  const ci=$('chatInput');
+  if(ci)ci.disabled=(m==='PLAYING'||m==='CLEARING'||m==='COUNTDOWN');
+ }
+}
+function vsWsUrl(){
+ const base=VS.base||location.origin;
+ return (base+'/api/versus/ws?room='+encodeURIComponent(VS.roomId)+'&ticket='+encodeURIComponent(VS.ticket)).replace(/^http/,'ws');
+}
+function vsConnect(){
+ if(VS.ws){try{VS.ws.close();}catch(e){}}
+ let ws;
+ try{ws=new WebSocket(vsWsUrl());}catch(e){vsLobbyErr('WS FAILED: '+e.message);return;}
+ VS.ws=ws;
+ vsHudConnect(null);
+ ws.onopen=()=>{vsHudConnect(true);vsSend({t:'ready'});};
+ ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data);}catch(e){return;}vsOnMsg(m);};
+ ws.onclose=()=>{
+  vsHudConnect(false);
+  /* away-pause: opponent's link died mid-game */
+  if(VS.active&&(G.mode==='PLAYING'||G.mode==='CLEARING')){pauseGame();toast('OPPONENT LOST LINK — PAUSED');}
+ };
+}
+function vsOnMsg(m){
+ if(!m||typeof m!=='object')return;
+ switch(m.t){
+  case 'room':
+   VS.me=m.you||VS.me;VS.opp=m.opp||null;
+   if(m.code)VS.code=m.code;
+   vsHudUpdate();
+   if(VS.opp&&VS.opp.handle)$('vsWait').textContent='OPPONENT LOCKED IN';
+   /* The match starts when the DO sends {t:'start',seed} (after BOTH seats
+      send {t:'ready'} — sent on WS open). The DO generates the seed, so we
+      don't start here and don't send our own seed. Wait for 'start'. */
+   break;
+  case 'start':
+   /* DO generated the shared seed (both ready) — start the game with it. */
+   VS.seed=(m.seed>>>0);
+   startVersusGame(VS.seed);
+   break;
+  case 'opp_back':
+   vsHudUpdate();
+   toast('OPPONENT CONNECTED');
+   break;
+  case 'opp':
+   /* mirror frame — read the opponent's stats FROM THE FRAME, never re-derived */
+   VS.mirror={board:m.board||'',score:m.score|0,lines:m.lines|0,lv:m.lv|1};
+   renderMirror();
+   break;
+  case 'garbage':
+   vsApplyGarbage(m.rows|0,m.hole|0);
+   break;
+  case 'pause':
+   VS.oppPaused=true;
+   if(G.mode==='PLAYING'||G.mode==='CLEARING'){pauseGame();toast('OPPONENT PAUSED');}
+   break;
+  case 'resume':
+   VS.oppResumed=true;
+   if(G.mode==='PAUSED')resumeGame();
+   break;
+  case 'result':
+   vsShowResult(m.winner,m.reason);
+   break;
+  case 'rematch_req':
+   VS.oppRematch=true;
+   if($('resultOv').classList.contains('hidden'))vsShowResult(VS.lastWinner,'rematch');
+   else $('vsResWait').classList.remove('hidden');
+   vsCheckRematch();
+   break;
+  case 'chat':
+   vsChatBubble(m.from,m.kind,m.text,false);
+   break;
+ }
+}
+/* garbage rows: full except column `hole`, inserted at the BOTTOM, pushing
+   existing cells UP by `rows`. Same cell objects (renderer identity preserved);
+   shifted atoms are re-targeted and the new garbage cells get visuals.
+   Approximate topout: anything pushed above the hidden rows (gy < HIDDEN). */
+function vsApplyGarbage(rows,hole){
+ const s=simState;
+ if(!s||s.mode==='over'||rows<=0)return;
+ hole=((hole%COLS)+COLS)%COLS;
+ rows=Math.min(rows,ROWS-HIDDEN);
+ for(let gy=ROWS-1;gy>=ROWS-rows;gy--){
+  for(let gx=0;gx<COLS;gx++){
+   s.grid[gy-rows][gx]=s.grid[gy][gx];
+   if(s.grid[gy][gx])s.grid[gy][gx].gy=gy-rows;
+  }
+ }
+ for(let gy=0;gy<ROWS-rows;gy++)for(let gx=0;gx<COLS;gx++)s.grid[gy][gx]=null;
+ for(let r=0;r<rows;r++){
+  const gy=ROWS-1-r;
+  for(let gx=0;gx<COLS;gx++){
+   if(gx===hole)continue;
+   const c={gx:gx,gy:gy,type:'I'};
+   s.grid[gy][gx]=c;s.cells.push(c);
+  }
+ }
+ G.cells.forEach(c=>{if(!c.dying){c.gy=c.sim.gy;c.target.set(wx(c.gx),wy(c.gy),0);c.settled=false;}});
+ for(let r=0;r<rows;r++){
+  const gy=ROWS-1-r;
+  for(let gx=0;gx<COLS;gx++){
+   if(gx===hole)continue;
+   const c=s.grid[gy][gx];
+   if(c)createCellVisual(c,gx,gy);
+  }
+ }
+ VS.lastHole=hole;
+ vsShowGapMark(hole);
+ $('mirrorGap').textContent='GAP COL '+(hole+1);
+ if(s.cells.some(c=>!c.dying&&c.gy<HIDDEN)&&!VS.topoutSent){
+  VS.topoutSent=true;
+  vsSend({t:'topout'});
+ }
+ vsSendSnap(true);
+}
+let vsGapTimer=null;
+/* subtle full-height stripe over the LOCAL 3D board at the gap column.
+   Column x-position is the same projection math as the touch-drag code
+   (approximate — the 3D board is centered in the stage). */
+function vsShowGapMark(hole){
+ const mark=$('gapMark');
+ const w=stage.clientWidth,h=stage.clientHeight;
+ if(!w||!h||!camBaseZ)return;
+ const cellPx=Math.max(14,h/(2*Math.tan(THREE.MathUtils.degToRad(FOV/2))*camBaseZ)*.9);
+ const x=w/2+(hole-4.5)*cellPx;
+ mark.style.left=(x-cellPx/2)+'px';
+ mark.style.width=cellPx+'px';
+ mark.classList.add('show');
+ clearTimeout(vsGapTimer);
+ vsGapTimer=setTimeout(()=>mark.classList.remove('show'),1600);
+}
+/* mirror: 10x20 canvas, one color per piece type, '.' = empty */
+function renderMirror(){
+ const cv=$('mirrorCv');
+ if(!cv)return;
+ const ctx=cv.getContext('2d');
+ const cw=cv.width/COLS,ch=cv.height/20;
+ const b=VS.mirror.board;
+ ctx.clearRect(0,0,cv.width,cv.height);
+ for(let r=0;r<20;r++)for(let x=0;x<COLS;x++){
+  const t=b[r*COLS+x];
+  if(t&&t!=='.'){
+   ctx.fillStyle=PIECES[t]?PIECES[t].css:'#8fa8b8';
+   ctx.fillRect(x*cw+1,r*ch+1,cw-2,ch-2);
+  }
+ }
+ $('mOppScore').textContent=fmt(VS.mirror.score);
+ $('mOppLines').textContent=VS.mirror.lines;
+ $('mOppLv').textContent=VS.mirror.lv;
+}
+function vsHudUpdate(){
+ const h=VS.opp&&VS.opp.handle;
+ $('vsOppName').textContent=h?h.toUpperCase():'—';
+ if(h)$('mirrorName').textContent=h.toUpperCase();
+}
+function vsHudConnect(ok){
+ const d=$('vsDot');
+ d.classList.toggle('on',ok===true);
+ d.classList.toggle('off',ok===false);
+}
+function vsLobbyErr(msg){$('vsLobbyErr').textContent=msg||'';}
+async function vsHost(){
+ if(!VS.base){vsLobbyErr('NO API BASE — RELOAD WITH ?api=<worker-url>');return;}
+ if(!vsToken()){vsLobbyErr('SIGN IN WITH YOUR ARCADE ACCOUNT FIRST (NO TOKEN)');return;}
+ vsLobbyErr('');
+ $('btnVsHost').disabled=true;
+ try{
+  const j=await vsRest('/api/versus/room',{});
+  VS.roomId=j.roomId||j.room;VS.ticket=j.ticket;VS.code=j.code||'';
+  VS.me=j.you||null;VS.opp=j.opp||null;VS.isHost=true;
+  if(!VS.roomId)throw new Error('room response missing roomId');
+  /* The DO generates the shared seed (when both seats send {t:'ready'}), so
+     the invite link carries only the code — no seed. */
+  VS.inviteLink=location.origin+location.pathname+'?api='+encodeURIComponent(VS.base)+'&code='+VS.code;
+  $('vsCode').textContent=VS.code||'????';
+  $('vsRoomBox').classList.remove('hidden');
+  vsConnect();
+ }catch(e){
+  vsLobbyErr('HOST FAILED: '+e.message);
+ }finally{
+  $('btnVsHost').disabled=false;
+ }
+}
+/* join input accepts: a full invite link, a bare 4-char code, or "CODE SEED" */
+function vsParseJoin(text){
+ const t=(text||'').trim();
+ if(!t)return null;
+ const c=t.match(/[?&]code=([A-Za-z0-9]{4,8})/);
+ const s=t.match(/[?&]seed=(\d{1,10})/);
+ if(c)return {code:c[1].toUpperCase(),seed:s?(parseInt(s[1],10)>>>0):null};
+ const m=t.match(/^[A-Za-z0-9]{4,8}$/);
+ if(m)return {code:t.toUpperCase(),seed:null};
+ const m2=t.match(/^([A-Za-z0-9]{4,8})\s+(\d{1,10})$/);
+ if(m2)return {code:m2[1].toUpperCase(),seed:parseInt(m2[2],10)>>>0};
+ return null;
+}
+async function vsJoin(){
+ const parsed=vsParseJoin($('vsJoinInput').value);
+ if(!parsed){vsLobbyErr('PASTE A 4-CHAR CODE OR AN INVITE LINK');return;}
+ if(!VS.base){vsLobbyErr('NO API BASE — RELOAD WITH ?api=<worker-url>');return;}
+ if(!vsToken()){vsLobbyErr('SIGN IN WITH YOUR ARCADE ACCOUNT FIRST (NO TOKEN)');return;}
+ if(parsed.seed==null)parsed.seed=cryptoSeed(); /* code-only: local seed (invite link is the shared path) */
+ vsLobbyErr('');
+ $('btnVsJoin').disabled=true;
+ try{
+  const j=await vsRest('/api/versus/join',{code:parsed.code});
+  VS.roomId=j.roomId||j.room;VS.ticket=j.ticket;VS.code=parsed.code;
+  VS.me=j.you||null;VS.opp=j.opp||null;VS.isHost=false;
+  if(!VS.roomId)throw new Error('join response missing roomId');
+  VS.seed=parsed.seed>>>0;
+  vsConnect();
+ }catch(e){
+  vsLobbyErr('JOIN FAILED: '+e.message);
+ }finally{
+  $('btnVsJoin').disabled=false;
+ }
+}
+/* versus start: like startGame() but the seed is the SHARED match seed
+   (no challenge provider, no crypto re-roll). */
+function startVersusGame(seed){
+ VS.seed=(seed>>>0);VS.topoutSent=false;VS.attackSeq=1;
+ VS.myRematch=false;VS.oppRematch=false;VS.lastMode='MENU';
+ VS.mirror={board:'',score:0,lines:0,lv:G.startLevel};
+ VS.active=true;
+ resetVisuals();
+ $('menu').classList.add('hidden');$('over').classList.add('hidden');$('pause').classList.add('hidden');
+ $('scoresOv').classList.add('hidden');$('versusLobby').classList.add('hidden');$('resultOv').classList.add('hidden');
+ simState=BioSim.init(VS.seed,{startLevel:G.startLevel});
+ lastSeed=VS.seed;
+ BioSim.start(simState);
+ G.mode='COUNTDOWN';
+ $('countdown').classList.remove('hidden');
+ $('mirrorWrap').classList.remove('hidden');
+ $('chatStrip').classList.remove('hidden');
+ $('vsHud').classList.remove('hidden');
+ vsHudUpdate();
+ renderMirror();
+ document.documentElement.style.setProperty('--lvhue',((G.startLevel-1)*9%360)+'deg');
+ track('versus_start',{seed:VS.seed,host:VS.isHost});
+ refreshAll();refreshPauseBtn();
+}
+function vsHideVersusUI(){
+ $('mirrorWrap').classList.add('hidden');
+ $('chatStrip').classList.add('hidden');
+ $('vsHud').classList.add('hidden');
+ $('chatBubbles').innerHTML='';
+ $('gapMark').classList.remove('show');
+ $('mirrorGap').textContent='';
+ VS.lastMode=G.mode;
+}
+const VS_REASON_TEXT={topout:'OPPONENT TOPPED OUT',forfeit:'OPPONENT FORFEITED',claim:'OPPOSITION CLAIMED',left:'OPPONENT LEFT'};
+function vsShowResult(winner,reason){
+ VS.lastWinner=winner||null;
+ const meId=VS.me&&VS.me.id;
+ const iWon=!!(winner&&meId&&winner.id===meId);
+ $('vsResTitle').textContent=iWon?'VICTORY':'DEFEAT';
+ $('vsResTitle').classList.toggle('red',!iWon);
+ $('vsResSub').textContent=((VS_REASON_TEXT[reason]||('REASON: '+(reason||'?'))).toUpperCase());
+ $('vsResMeName').textContent=(VS.me&&VS.me.handle||'YOU').toUpperCase();
+ $('vsResMeScore').textContent=fmt(simState?simState.score:0);
+ $('vsResMeMeta').textContent=(simState?simState.lines:0)+' LINES · LV '+(simState?simState.level:1);
+ $('vsResOppName').textContent=VS.opp&&VS.opp.handle?VS.opp.handle.toUpperCase():'OPP';
+ $('vsResOppScore').textContent=fmt(VS.mirror.score);
+ $('vsResOppMeta').textContent=VS.mirror.lines+' LINES · LV '+VS.mirror.lv;
+ $('vsResMe').classList.toggle('win',iWon);
+ $('vsResOpp').classList.toggle('win',!iWon&&!!winner);
+ $('btnVsRematch').disabled=false;
+ $('vsResWait').classList.toggle('hidden',!(VS.myRematch||VS.oppRematch));
+ $('resultOv').classList.remove('hidden');
+}
+/* both seats must accept: myRematch (local press) + oppRematch (rematch_req
+   received) -> both reset on a FRESH seed and send {t:'start',newSeed} */
+function vsCheckRematch(){
+ if(VS.myRematch&&VS.oppRematch){
+  VS.myRematch=false;VS.oppRematch=false;
+  const newSeed=cryptoSeed();
+  vsSend({t:'start',seed:newSeed>>>0});
+  startVersusGame(newSeed);
+ }
+}
+function vsChatBubble(from,kind,text,me){
+ const box=$('chatBubbles');
+ const b=document.createElement('div');
+ b.className='chatBubble'+(me?' me':'');
+ if(!me){
+  /* handle is untrusted (opponent over WS) — build the tag from text nodes only */
+  const tag=document.createElement('i');
+  tag.textContent=((from&&from.handle)||'OPP').toUpperCase();
+  b.appendChild(tag);
+ }
+ b.appendChild(document.createTextNode(String(text||'').slice(0,200)));
+ box.appendChild(b);
+ while(box.children.length>6)box.removeChild(box.firstChild);
+ setTimeout(()=>b.classList.add('out'),4000);
+ setTimeout(()=>{if(b.parentNode)b.parentNode.removeChild(b);},4600);
+}
+function vsSendText(){
+ const inp=$('chatInput');
+ const text=inp.value.trim().slice(0,200);
+ if(!text)return;
+ const now=performance.now();
+ if(now-VS.lastTextT<1000)return;                 /* 1 msg/s */
+ VS.chatTimes=VS.chatTimes.filter(t=>now-t<60000);
+ if(VS.chatTimes.length>=20){inp.value='';return;} /* 20/min */
+ VS.chatTimes.push(now);VS.lastTextT=now;
+ vsSend({t:'chat',kind:'text',text:text});
+ vsChatBubble(VS.me,'text',text,true);
+ inp.value='';
+}
+/* ---- versus UI bindings ---- */
+$('btnVs').addEventListener('click',()=>{
+ audio.ensure();audio.ui();
+ $('versusLobby').classList.remove('hidden');
+ const msgs=[];
+ if(!VS.base)msgs.push('NO API BASE — RELOAD WITH ?api=<worker-url> (STAGING)');
+ if(!vsToken())msgs.push('NO ARCADE TOKEN — SIGN IN TO HOST/JOIN');
+ vsLobbyErr(msgs.join(' · '));
+});
+$('btnVsHost').addEventListener('click',vsHost);
+$('btnVsJoin').addEventListener('click',vsJoin);
+$('vsJoinInput').addEventListener('keydown',e=>{
+ if(e.key==='Enter'){e.preventDefault();vsJoin();}
+ e.stopPropagation();
+});
+$('btnVsCancel').addEventListener('click',()=>{
+ audio.ui();
+ $('versusLobby').classList.add('hidden');
+ $('menu').classList.remove('hidden');
+});
+$('btnVsCopy').addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(VS.inviteLink);toast('INVITE LINK COPIED');}
+ catch(e){
+  const ta=document.createElement('textarea');ta.value=VS.inviteLink;document.body.appendChild(ta);ta.select();
+  try{document.execCommand('copy');toast('INVITE LINK COPIED');}catch(e2){toast('COPY FAILED');}
+  ta.remove();
+ }
+});
+document.querySelectorAll('#chatStrip .chipBtn').forEach(b=>{
+ b.addEventListener('click',()=>{
+  const chip=b.dataset.chip;
+  vsSend({t:'chat',kind:'chip',text:chip});
+  vsChatBubble(VS.me,'chip',chip,true);
+  b.blur();
+ });
+});
+$('chatInput').addEventListener('keydown',e=>{
+ e.stopPropagation(); /* never feed the game while typing */
+ if(e.key==='Enter'){e.preventDefault();vsSendText();}
+});
+$('btnVsRematch').addEventListener('click',()=>{
+ if(VS.myRematch)return;
+ VS.myRematch=true;
+ vsSend({t:'rematch'});
+ $('btnVsRematch').disabled=true;
+ $('vsResWait').classList.remove('hidden');
+ vsCheckRematch();
+});
+$('btnVsMenu').addEventListener('click',()=>{
+ VS.active=false;
+ try{if(VS.ws)VS.ws.close();}catch(e){}
+ vsHideVersusUI();
+ $('resultOv').classList.add('hidden');
+ audio.ui();
+ quitToMenu();
+});
+/* ---- versus boot: ?code= (invite link) auto-joins; ?api= shows the lobby ---- */
+if(DEV)window.__vsTest={get state(){return simState;},VS,vsEncodeBoard,vsApplyGarbage,vsAfterStep,vsFrame,vsSendSnap,vsSend};
+(function vsBoot(){
+ try{
+  VS.base=vsBase();
+  const qp=new URLSearchParams(location.search);
+  const code=(qp.get('code')||'').trim().toUpperCase();
+  const seed=qp.get('seed');
+  if(code){
+   $('vsJoinInput').value=seed?(code+' '+seed):code;
+   $('versusLobby').classList.remove('hidden');
+   setTimeout(()=>{if(!$('versusLobby').classList.contains('hidden'))vsJoin();},600);
+  }else if(VS.base){
+   $('versusLobby').classList.remove('hidden');
+  }
+ }catch(e){console.warn('[bioblocks-versus] boot:',e); /* lobby must never break the cabinet */}
+})();
+</script>
+
+  <!-- DSDA Radio network widget (shared cross-game dial) -->
+  <div id="radioBox"></div>
+  <script src="../arcade-social.js?v=27"></script>
+  <script src="../arcade-challenge.js?v=9"></script>
+  <script src="../../radio/radio.js?v=13"></script>
+  <script>
+    // DSDA Radio is the music source for this cabinet; the game's own
+    // procedural music is muted (SFX + ambience kept).
+    DSDARadio.init({ mount: 'radioBox', manifest: '../../radio/stations.json' });
+    // The game runs a continuous RAF loop + a window pointerdown audio-unlock,
+    // so the radio's async play() can land past the user-gesture window. Catch
+    // pointerdown on the radio box (fires first): resume its AudioContext +
+    // nudge play() synchronously on the real tap/click.
+    (function(){
+      var box = document.getElementById('radioBox');
+      if (!box) return;
+      box.addEventListener('pointerdown', function(){
+        try {
+          if (typeof DSDARadio !== 'undefined' && DSDARadio._actx) {
+            var ctx = DSDARadio._actx(); if (ctx && ctx.state === 'suspended') ctx.resume();
+          }
+          if (typeof DSDARadio !== 'undefined' && DSDARadio.audio && DSDARadio.audio.paused && DSDARadio._bcast) {
+            DSDARadio.audio.play().catch(function(){});
+          }
+        } catch(e) {}
+      }, { passive: true });
+    })();
+  </script>
+</body>
+</html>
