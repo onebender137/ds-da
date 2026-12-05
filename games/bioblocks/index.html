@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=21" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gamepad.js?v=23" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#020a12">
 <meta name="description" content="BIOBLOCKS — a molecular stacking protocol from the DS-DA.CA arcade. Synthesize compounds, chain TETRA-REACTS, and keep the reaction chamber from breaching.">
@@ -506,6 +506,10 @@ html.bb-touch-off #touchbar{display:none!important}
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v5.2L4.8 17.5A2 2 0 0 0 6.6 20.5h10.8a2 2 0 0 0 1.8-3L14 8.2V3"/><line x1="7.5" y1="14.5" x2="16.5" y2="14.5"/></svg>
    START SYNTHESIS
   </button>
+  <button id="btnVersus" class="btn primary wide rise" style="--d:.28s">
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM7 22a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM1 6h6M13 6h10M8 10h8"/></svg>
+   1P VS 2P · NETWORK
+  </button>
   <div class="menuRow rise" style="--d:.31s">
    <button id="btnRecords" class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4z"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3"/></svg>LAB RECORDS</button>
    <button id="btnSoundMenu" class="btn ghost">SOUND: ON</button>
@@ -537,6 +541,20 @@ html.bb-touch-off #touchbar{display:none!important}
    <button id="btnQuitP" class="btn danger">ABORT → MENU</button>
   </div>
   <p class="pauseKeys">P / ESC RESUME · R RESTART · M SOUND</p>
+ </div>
+</div>
+
+<!-- ============ VERSUS PAUSE (shared pause: PAUSED by X · N left + RESUME timers + CLAIM WIN + chat chips) ============ -->
+<div id="vsPause" class="overlay hidden">
+ <div class="card">
+  <h2 class="ovTitle" id="vsPauseTitle">PAUSED</h2>
+  <p class="ovSub" id="vsPauseSub">CHAMBER IN STASIS</p>
+  <button id="vsResume" class="btn primary wide">RESUME</button>
+  <div class="menuRow">
+   <button id="vsClaimWin" class="btn ghost" disabled>CLAIM WIN</button>
+  </div>
+  <div id="vsPauseChips" class="vsChips"></div>
+  <p class="pauseKeys" id="vsPauseKeys">P / ESC RESUME</p>
  </div>
 </div>
 
@@ -594,6 +612,28 @@ html.bb-touch-off #touchbar{display:none!important}
  </div>
 </div>
 
+<!-- ============ VERSUS RESULT (scores, lines, sent/recv, max combo, REMATCH/GG/BACK) ============ -->
+<div id="vsResult" class="overlay hidden">
+ <div class="card scroll">
+  <h2 class="ovTitle" id="vsResultTitle">YOU WIN</h2>
+  <p class="ovSub" id="vsResultSub">CONTAINMENT HELD</p>
+  <div class="ovGrid">
+   <div class="ovStat hero"><i>YOUR SCORE</i><b id="vsResScore">0</b></div>
+   <div class="ovStat hero"><i>OPP SCORE</i><b id="vsResOppScore">0</b></div>
+   <div class="ovStat"><i>YOUR LINES</i><b id="vsResLines">0</b></div>
+   <div class="ovStat"><i>OPP LINES</i><b id="vsResOppLines">0</b></div>
+   <div class="ovStat"><i>SENT</i><b id="vsResSent">0</b></div>
+   <div class="ovStat"><i>RECV</i><b id="vsResRecv">0</b></div>
+   <div class="ovStat"><i>MAX COMBO</i><b id="vsResCombo">0</b></div>
+  </div>
+  <div class="menuRow">
+   <button id="vsRematch" class="btn primary">REMATCH</button>
+   <button id="vsGG" class="btn ghost">GG</button>
+   <button id="vsBack" class="btn danger">BACK</button>
+  </div>
+ </div>
+</div>
+
 <!-- ============ RECORDS ============ -->
 <div id="records" class="overlay hidden">
  <div class="card">
@@ -620,6 +660,51 @@ html.bb-touch-off #touchbar{display:none!important}
  </div>
 </div>
 
+<!-- ============ VERSUS LOBBY (code, COPY LINK, QR, opponent slot, READY) ============ -->
+<div id="vsLobby" class="overlay hidden">
+ <div class="card scroll">
+  <h2 class="ovTitle">VERSUS PROTOCOL</h2>
+  <p class="ovSub">1P · 2P · NETWORK (DSDA DO)</p>
+  <div class="statRow" style="display:flex;gap:10px;margin:10px 0">
+   <div class="stat" style="flex:1"><i>ROOM</i><b id="vsRoomId">—</b></div>
+   <div class="stat" style="flex:1"><i>COPY CODE</i><b id="vsCode">—</b></div>
+  </div>
+  <div id="vsOppSlot" class="stat" style="margin:6px 0"><i>OPPONENT</i><b id="vsOppName">AWAITING…</b></div>
+  <div class="menuRow">
+   <button id="vsCopyLink" class="btn ghost">COPY LINK</button>
+   <button id="vsQr" class="btn ghost">QR</button>
+  </div>
+  <div id="vsQrWrap" class="hidden" style="text-align:center;margin:8px 0"></div>
+  <button id="vsReady" class="btn primary wide" disabled>READY</button>
+  <div class="menuRow"><button id="vsCancel" class="btn danger">CANCEL</button></div>
+  <p class="pauseKeys" id="vsLobbyHint">P / ESC CANCEL · SIGN IN TO HOST</p>
+ </div>
+</div>
+
+<!-- ============ VERSUS HUD (opponent name, scores, garbage meter, pause) — hidden in solo ============ -->
+<div id="vsHud" class="hidden" style="position:absolute;top:12px;right:12px;z-index:6;text-align:right;pointer-events:none;font:600 11px/1.4 ui-monospace,monospace;color:#9fe8ff;text-shadow:0 0 6px rgba(0,229,255,.5)">
+ <div id="vsHudOpp" style="max-width:120px;overflow:hidden;text-overflow:ellipsis">OPP: —</div>
+ <div id="vsHudScore">YOU 0 · OPP 0</div>
+ <div id="vsHudGarbage" style="color:#c8d2d8">GARBAGE 0</div>
+ <div id="vsHudAway" class="hidden" style="color:#ffdf3d">OPPONENT AWAY…</div>
+ <canvas id="vsMirror" width="100" height="200" style="margin-top:6px;image-rendering:pixelated;border:1px solid rgba(0,229,255,.3);background:rgba(2,8,14,.6)"></canvas>
+ <div id="vsChatBar" style="margin-top:6px;pointer-events:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"></div>
+ <button id="vsChatBtn" style="pointer-events:auto;margin-top:4px;background:rgba(0,229,255,.15);border:1px solid rgba(0,229,255,.4);color:#9fe8ff;border-radius:6px;padding:3px 8px;cursor:pointer">💬</button>
+</div>
+
+<!-- ============ VERSUS CHAT DRAWER (chips-only while playing, full while paused/over) ============ -->
+<div id="vsChat" class="overlay hidden" style="align-items:flex-end">
+ <div class="card" style="max-width:420px">
+  <div class="menuRow" style="justify-content:space-between"><h2 class="ovTitle" style="margin:0">CHAT</h2><button id="vsChatClose" class="btn ghost sm">BACK</button></div>
+  <div id="vsChatLog" class="recList scroll" style="max-height:180px;margin:8px 0"></div>
+  <div id="vsChatChips" class="vsChips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+  <div class="menuRow" style="margin-top:8px">
+   <input id="vsChatText" type="text" maxlength="80" placeholder="MESSAGE (paused/over only)" style="flex:1;background:rgba(2,8,14,.6);border:1px solid rgba(0,229,255,.3);color:#dff;border-radius:8px;padding:8px">
+   <button id="vsChatSend" class="btn primary sm">SEND</button>
+  </div>
+ </div>
+</div>
+
 <div id="toast" class="hidden" role="status"></div>
 
 <div id="bootFail" class="overlay hidden" style="z-index:99">
@@ -630,7 +715,8 @@ html.bb-touch-off #touchbar{display:none!important}
  </div>
 </div>
 
-<script src="sim.js?v=1"></script><!-- Phase 0: deterministic 60 Hz game sim (source of truth); the cabinet below is a renderer over it -->
+<script src="sim.js?v=2"></script>
+<script src="versus.js?v=1"></script><!-- Phase 0: deterministic 60 Hz game sim (source of truth); the cabinet below is a renderer over it -->
 <script type="module">
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -944,7 +1030,7 @@ const DEV=new URLSearchParams(location.search).has('dev'); // dev-only __tl hook
 const GFX=window.DSDAGfx?DSDAGfx.profile('bioblocks'):null;   /* house graphics tier (games/gfx.js) — AUTO/HIGH/LOW */
 let camBaseZ=30,uScaleP=800,quality=1,baseDPR=GFX?GFX.pixelRatio:Math.min(devicePixelRatio||1,COARSE?1.6:2);
 const atomTexList=[];
-let sphereGeo,torusGeo,dotGeo,bondGeo,ghostGeo;
+let sphereGeo,torusGeo,dotGeo,bondGeo,ghostGeo,garbageGeo,garbageMat,garbagePool;
 const atomMat={},glowMat={},ringMat={},ghostMat={};
 let bondMat,dotMat,ghostLineMat;
 const atomPool={},bondPool=[],ringPool=[];
@@ -1008,6 +1094,11 @@ function buildGeometries(){
  const c1=new THREE.CylinderGeometry(.048,.048,1.02,10,1,true);c1.translate(.075,0,0);
  const c2=c1.clone();c2.translate(-.15,0,0);
  bondGeo=mergeGeometries([c1,c2]);
+ // versus: cheap grey "dead tissue" G cells (own box + unlit basic material —
+ // no sprite/ring/emissive, so they cost ~one draw call and render under LOW).
+ garbageGeo=new THREE.BoxGeometry(.92,.92,.92);
+ garbageMat=new THREE.MeshBasicMaterial({color:0x5a6a72});
+ garbagePool=[];
 }
 function acquireAtom(type,parent){
  let a=atomPool[type].pop();
@@ -1459,6 +1550,13 @@ function createCellVisual(simCell, gx, gy) {
  // gx/gy = LOCK-TIME position (from the event's immutable ev.cells). simCell is
  // the live sim object used ONLY for identity (the clear can shift its gy in the
  // same step, so we must not read its position for placement).
+ if(simCell.type==='G'){
+  // versus: cheap grey dead-tissue cell — own box mesh, no sprite/ring/emissive.
+  const m=garbagePool.pop()||new THREE.Mesh(garbageGeo,garbageMat);
+  m.position.set(wx(gx),wy(gy),0);m.visible=true;atomLayer.add(m);
+  const cell={gx,gy,atom:{mesh:m,sprite:null},target:new THREE.Vector3(wx(gx),wy(gy),0),settled:true,squash:0,dying:false,deathT:0,bonds:[],type:'G',sim:simCell,cheap:true};
+  cellVisual.set(simCell,cell);G.cells.push(cell);return cell;
+ }
  const a=acquireAtom(simCell.type,atomLayer);
  a.mesh.position.set(wx(gx),wy(gy),0);a.sprite.position.copy(a.mesh.position);
  a.mesh.scale.setScalar(1);a.sprite.scale.set(1.7,1.7,1);
@@ -1466,6 +1564,12 @@ function createCellVisual(simCell, gx, gy) {
  cellVisual.set(simCell,cell);
  G.cells.push(cell);
  return cell;
+}
+function releaseCellVisual(c){
+ // versus: cheap G cells return their box mesh to garbagePool (no sprite);
+ // normal cells go through releaseAtom.
+ if(c.cheap){const m=c.atom.mesh;m.visible=false;if(m.parent)m.parent.remove(m);garbagePool.push(m);}
+ else releaseAtom(c.atom);
 }
 function releaseBondObj(bond){
  if(bond.dead)return;bond.dead=true;
@@ -1541,7 +1645,7 @@ function handleSimEvents(){
      if(rowSet.has(c.gy)&&!c.dying){
       c.dying=true;c.deathT=0;
       [...c.bonds].forEach(releaseBondObj);
-      burst(c.atom.mesh.position.x,c.atom.mesh.position.y,.3,PIECES[c.type].css,10+4*ev.n,4+ev.n,.9,.15);
+      burst(c.atom.mesh.position.x,c.atom.mesh.position.y,.3,c.type==='G'?'#5a6a72':PIECES[c.type].css,10+4*ev.n,4+ev.n,.9,.15);
      }
     });
     // survivors: the sim already shifted their c.gy — retarget the atoms
@@ -1578,6 +1682,27 @@ function handleSimEvents(){
    case 'count': audio.count(); break;
    case 'go': audio.go(); break;
    case 'over': gameOver(); break;
+   case 'garbage': {
+     // sim already pushed the G cells into simState.grid + simState.cells.
+     // Rebuild the visual from the grid for identity, one cheap mesh per cell.
+     for(let r=0;r<ev.rows;r++){
+       const gy=BioSim.ROWS-1-r;
+       for(let gx=0;gx<BioSim.COLS;gx++){
+         if(gx===ev.hole) continue;
+         const sc=simState.grid[gy]&&simState.grid[gy][gx];
+         if(sc&&sc.type==='G'&&!cellVisual.has(sc)) createCellVisual(sc,gx,gy);
+       }
+     }
+     if(window.__bbVs) window.__bbVs.onGarbageApplied(ev);
+     break;
+   }
+   case 'attack': {
+     // Forward to the DO ONLY when net rows > 0 (sim pushes attack even when
+     // fully cancelled). versus.js sends {t:'attack',seq,lines}.
+     if(ev.lines>0 && window.__bbVs) window.__bbVs.sendAttack(ev);
+     if(ev.lines>0) popup('⚡ '+ev.lines,'#ff3df2',50,30);
+     break;
+   }
   }
   }catch(e){
    // LOUD: a render-handler throw is a visible glitch — log it, gtag it, and keep
@@ -1676,7 +1801,7 @@ function resetVisuals(){
  releasePiece();
  clearMolecule();
  [...G.bonds].forEach(releaseBondObj);
- [...G.cells].forEach(c=>{releaseAtom(c.atom);});
+ [...G.cells].forEach(c=>{releaseCellVisual(c);});
  G.cells=[];G.bonds=[];cellVisual.clear();
  pData.life.fill(0);pGeo.attributes.aLife.needsUpdate=true;
  rings.forEach(r=>{r.active=false;r.m.visible=false});
@@ -1710,7 +1835,9 @@ async function startGame(){
  const lv = window.__dsdaChallengeMode ? 1 : G.startLevel;
  resetVisuals();
  $('menu').classList.add('hidden');$('over').classList.add('hidden');$('pause').classList.add('hidden');$('scoresOv').classList.add('hidden');
- simState = BioSim.init(seed, { startLevel: lv });
+ // versus: use the DO-generated seed (window.__bbVsSeed) and enable the sim's
+ // versus sub-state (garbage queue + attack events) when window.__bbVsOn.
+ simState = BioSim.init(window.__bbVsOn ? (window.__bbVsSeed || seed) : seed, { startLevel: lv, versus: !!window.__bbVsOn });
  lastSeed = seed;
  BioSim.start(simState);
  G.mode = 'COUNTDOWN';
@@ -1754,6 +1881,7 @@ function gameOver(){
  refreshStats();refreshPauseBtn();
 }
 async function showGameOver(){
+ if(window.__bbVs && window.__bbVs.active){ window.__bbVs.onSimOver(); return; } // versus: the DO drives the result screen
  G.mode='OVER';
  $('ovLines').textContent=G.lines;
  $('ovLevel').textContent=G.level;
@@ -2073,9 +2201,10 @@ function typingInInput(){
 }
 window.addEventListener('keydown',e=>{
  if(typingInInput()){
-  if(e.code==='Enter'){e.preventDefault();doOverSave();}
-  return;
+   if(e.code==='Enter'){ e.preventDefault(); doOverSave(); }
+   return;
  }
+ if(window.__bbVs && window.__bbVs.onKey && window.__bbVs.onKey(e)) return; // versus: route P/Esc/R/Enter through the DO
  const c=e.code;
  const gameKeys=['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space','KeyZ','KeyX','KeyC','KeyP','KeyM','KeyR','Escape','ShiftLeft','ShiftRight','Enter'];
  if(gameKeys.includes(c))e.preventDefault();
@@ -2173,7 +2302,13 @@ $('btnSound').addEventListener('click',toggleMute);
 $('btnSoundMenu').addEventListener('click',toggleMute);
 $('btnSoundP').addEventListener('click',toggleMute);
 $('btnPause').addEventListener('click',()=>{if(G.mode==='PAUSED')resumeGame();else pauseGame();});
+// versus: expose the module-scope simState + startGame to versus.js (a plain
+// script that can't reach the module's `let`/`function` bindings).
+window.__bbSim = { get state(){ return simState; } };
+window.__bbStartGame = startGame;
+window.__bbGmode = () => G.mode;
 $('btnStart').addEventListener('click',()=>{audio.ensure();audio.startMusic();audio.ui();startGame();});
+$('btnVersus').addEventListener('click',()=>{audio.ensure();audio.ui();if(window.__bbVs)window.__bbVs.openLobby();});
 $('btnResume').addEventListener('click',resumeGame);
 $('btnRestartP').addEventListener('click',()=>{audio.ui();startGame();});
 $('btnQuitP').addEventListener('click',()=>{audio.ui();quitToMenu();});
@@ -2296,6 +2431,7 @@ function loop(){
   handleSimEvents();
  }
  syncFromSim();
+ if(window.__bbVs && window.__bbVs.onFrame) window.__bbVs.onFrame(); // versus: ping + mirror snap
  /* ---- game-over animation (renderer-side; the sim stays 'over') ---- */
  if(G.mode==='OVER_ANIM'){
   G.overT+=dtRaw;
@@ -2335,10 +2471,9 @@ function loop(){
   if(c.dying){
    c.deathT+=dt;
    const s=c.deathT<.08?1+c.deathT*4:Math.max(0,1.3-(c.deathT-.08)*9);
-   m.scale.setScalar(Math.max(.001,s));c.atom.sprite.scale.set(1.7*s,1.7*s,1);
-   c.atom.sprite.position.copy(m.position);
+   m.scale.setScalar(Math.max(.001,s));if(c.atom.sprite){c.atom.sprite.scale.set(1.7*s,1.7*s,1);c.atom.sprite.position.copy(m.position);}
    if(c.deathT>.24){
-    releaseAtom(c.atom);
+    releaseCellVisual(c);
     G.cells[i]=G.cells[G.cells.length-1];G.cells.pop();
    }
    continue;
@@ -2351,8 +2486,7 @@ function loop(){
    c.squash*=Math.exp(-dt*8);
    m.scale.set(1+.18*c.squash,1-.3*c.squash,1+.18*c.squash);
   }else m.scale.setScalar(1);
-  c.atom.sprite.position.copy(m.position);
-  c.atom.sprite.scale.set(1.7*m.scale.x,1.7*m.scale.y,1);
+  if(c.atom.sprite){c.atom.sprite.position.copy(m.position);c.atom.sprite.scale.set(1.7*m.scale.x,1.7*m.scale.y,1);}
  }
  for(const b of G.bonds){
   const A=b.a.atom.mesh.position,B=b.b.atom.mesh.position;
