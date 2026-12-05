@@ -206,6 +206,7 @@
   let s0 = null;
 
   function dropDist() {
+    if (!s0.piece) return 0; // no piece (between spawns / top-out): nothing to drop
     let d = 0;
     while (fits(s0.piece.cells, s0.piece.px, s0.piece.py + d + 1)) d++;
     return d;

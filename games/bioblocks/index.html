@@ -355,6 +355,16 @@ html.bb-touch-off #touchbar{display:none!important}
  .ctrlGrid{grid-template-columns:1fr}
  .ovGrid{grid-template-columns:repeat(3,1fr);gap:6px}
  .ovStat b{font-size:16px}
+ /* versus HUD: compact, right edge, must never cover the well.
+    The well is centered with ~50px margin each side on 412px — a 40px
+    mirror at right:2px sits in the margin. Header padding-right makes
+    room so the pause/sound buttons don't collide with the HUD. */
+ #vsHud{top:4px!important;right:2px!important;font-size:8px!important;line-height:1.2!important}
+ #vsMirror{width:40px!important;height:80px!important;margin-top:2px!important}
+ #vsHudOpp{max-width:60px!important}
+ #hdr{padding-right:48px!important}
+ #vsChatBar{display:none!important}
+ #vsChatBtn{display:none!important}
 }
 @media (max-width:380px){
  .tBtn{height:50px}
@@ -719,7 +729,7 @@ html.bb-touch-off #touchbar{display:none!important}
  </div>
 </div>
 
-<script src="sim.js?v=2"></script>
+<script src="sim.js?v=3"></script>
 <script src="versus.js?v=3"></script><!-- Phase 0: deterministic 60 Hz game sim (source of truth); the cabinet below is a renderer over it -->
 <script type="module">
 import * as THREE from 'three';
@@ -1099,11 +1109,16 @@ function buildGeometries(){
  const c2=c1.clone();c2.translate(-.15,0,0);
  bondGeo=mergeGeometries([c1,c2]);
  // versus: grey "dead tissue" G cells — same atom sphere geometry as normal
- // pieces, desaturated dark-grey material + faint dim halo (skip sprite under
- // gfx Low). Same footprint as every other block — "dead tissue", not a brick.
+ // pieces, mid-grey material + visible emissive + faint dim halo (skip sprite
+ // under gfx Low). The gap column is the most important info — it must read.
  garbageGeo=sphereGeo; // reuse the .36 sphere (same size as normal atoms)
- garbageMat=new THREE.MeshStandardMaterial({color:0x3a4a52,emissive:0x1a2a32,emissiveIntensity:.25,roughness:.55,metalness:.12});
+ garbageMat=new THREE.MeshStandardMaterial({color:0x6b7c86,emissive:0x3d4f5a,emissiveIntensity:.5,roughness:.42,metalness:.15});
  garbagePool=[];
+ // gap tick: thin vertical marker above the hole column of the topmost G row
+ // (fades after 1.5 s — "fresh garbage" indicator)
+ const tickGeo=new THREE.BoxGeometry(.18,.9,.08);
+ garbageTick=new THREE.Mesh(tickGeo,new THREE.MeshBasicMaterial({color:0x9fe8ff,transparent:true,opacity:.7,depthWrite:false,fog:false,depthTest:false}));
+ garbageTick.visible=false;garbageTick.renderOrder=9;scene.add(garbageTick);
 }
 function acquireAtom(type,parent){
  let a=atomPool[type].pop();
@@ -1477,6 +1492,9 @@ function emptyGrid(){return Array.from({length:ROWS},()=>Array(COLS).fill(null))
 let simState = BioSim.init(cryptoSeed(), { startLevel: G.startLevel }); // menu-state sim; startGame() re-inits per run
 let simAcc = 0;               // fixed-timestep accumulator (rAF delta -> 60 Hz steps)
 let _garbageDirty = false;    // set by handleSimEvents on 'garbage'; consumed by the sync pass
+let _garbageHole = -1;        // last garbage hole column (gap tick)
+let garbageTick = null;       // gap tick mesh (created in buildGeometries)
+let garbageTickT = 0;         // gap tick timer (s)
 let challengeSeed = null;     // set by the challenge harness; null = crypto seed per run
 let lastSeed = null;          // seed of the current run (the gate recorder needs it)
 function cryptoSeed() { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] >>> 0; }
@@ -1564,7 +1582,7 @@ function createCellVisual(simCell, gx, gy) {
   m.position.set(wx(gx),wy(gy),0);m.visible=true;atomLayer.add(m);
   let sprite=null;
   if(!(GFX&&GFX.profile==='LOW')){
-   sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:glowMat.I?glowMat.I.map:glowMat[TYPES[0]].map,color:0x3a4a52,blending:THREE.AdditiveBlending,transparent:true,opacity:.12,depthWrite:false,fog:false}));
+   sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:glowMat.I?glowMat.I.map:glowMat[TYPES[0]].map,color:0x6b7c86,blending:THREE.AdditiveBlending,transparent:true,opacity:.18,depthWrite:false,fog:false}));
    sprite.scale.set(1.2,1.2,1);sprite.position.copy(m.position);atomLayer.add(sprite);
   }
   const cell={gx,gy,atom:{mesh:m,sprite:sprite||null},target:new THREE.Vector3(wx(gx),wy(gy),0),settled:true,squash:0,dying:false,deathT:0,bonds:[],type:'G',sim:simCell,cheap:true};
@@ -1697,10 +1715,11 @@ function handleSimEvents(){
    case 'go': audio.go(); break;
    case 'over': gameOver(); break;
    case 'garbage': {
-     // sim already pushed the G cells + shifted all live cells up by ev.rows.
-     // The per-event scan is wrong (multi-batch, re-target). Flag it — the
-     // sync pass after handleSimEvents() does ONE grid-wide reconciliation.
-     _garbageDirty = true;
+    // sim already pushed the G cells + shifted all live cells up by ev.rows.
+    // The per-event scan is wrong (multi-batch, re-target). Flag it — the
+    // sync pass after handleSimEvents() does ONE grid-wide reconciliation.
+    _garbageDirty = true;
+    _garbageHole = ev.hole; // for the gap tick
      if(window.__bbVs) window.__bbVs.onGarbageApplied(ev);
      break;
    }
@@ -1748,6 +1767,19 @@ function garbageSyncPass(){
  }
  // 3. Refresh the ghost (uses BioSim.dropDist = sim truth).
  computeGhost();
+ // 3b. Gap tick: thin vertical marker above the hole column of the topmost G row.
+ if(_garbageHole>=0&&garbageTick){
+  let topGRow=-1;
+  for(let gy=0;gy<ROWS;gy++){
+   const sc=simState.grid[gy][_garbageHole];
+   if(sc&&sc.type==='G'){topGRow=gy;break;}
+  }
+  if(topGRow>=0){
+   garbageTick.visible=true;
+   garbageTickT=0;
+   garbageTick.position.set(wx(_garbageHole),wy(topGRow)+.65,.3);
+  }
+ }
  // 4. Dev assert (?dev=1): every grid cell's visual target must match wy(sim gy).
  if(DEV){
   for(var gy2=0;gy2<ROWS;gy2++)for(var gx2=0;gx2<COLS;gx2++){
@@ -2535,6 +2567,13 @@ function loop(){
    m.scale.set(1+.18*c.squash,1-.3*c.squash,1+.18*c.squash);
   }else m.scale.setScalar(1);
   if(c.atom.sprite){c.atom.sprite.position.copy(m.position);c.atom.sprite.scale.set(1.7*m.scale.x,1.7*m.scale.y,1);}
+ }
+ // gap tick fade (1.5 s)
+ if(garbageTick&&garbageTick.visible){
+  garbageTickT+=dtRaw;
+  const fade=1-garbageTickT/1.5;
+  if(fade<=0)garbageTick.visible=false;
+  else garbageTick.material.opacity=fade*.6;
  }
  for(const b of G.bonds){
   const A=b.a.atom.mesh.position,B=b.b.atom.mesh.position;
