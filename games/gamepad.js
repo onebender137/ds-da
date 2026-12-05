@@ -839,6 +839,16 @@
     toast('🏠 Press again for your profile');
   }
   function onButton(name, down) {
+    // versus: while a match is live, send only the raw game-action keys
+    // (rotate CW/CCW, soft drop, hard drop) so they reach the sim through the
+    // cabinet's normal keyboard path. P/Esc/R/Enter are routed through the DO by
+    // the versus UI's onKey hook, so skip START/B/menu-confirm/cursor here.
+    if (window.__bbVs && window.__bbVs.active) {
+      var vkey = cab[name];
+      if (vkey && (name === 'A' || name === 'X' || name === 'Y' || name === 'LB' || name === 'B')) send(down ? 'keydown' : 'keyup', vkey);
+      prev[name] = down;
+      return;
+    }
     if (name === 'GUIDE' || name === 'R3') { if (down) onGuide(name, menuActive()); return; }
     // the leaderboard drop-down eats the pad while it's open
     if (board.open) { if (down) boardButton(name); prev['_lb_' + name] = true; return; }
