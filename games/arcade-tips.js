@@ -23,7 +23,7 @@
  *   - 1..100,000 sats (the Worker enforces the same cap; it is the authority).
  *
  * Exposes window.DSDA.tips: open(opts), renderPending(el), renderSats(el, playerId),
- *   renderPublic(el, {challenge_id}), flushUnsent().
+ *   renderTrophyCase(el, playerId), renderPublic(el, {challenge_id}), flushUnsent().
  */
 (function () {
   'use strict';
@@ -182,6 +182,7 @@
       '.dtp-sat .n{font-size:10.5px;color:#7f8ea3;margin-top:1px}' +
       '.dtp-wins{margin-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px}' +
       '.dtp-wins a{color:#9fd8ff;text-decoration:none}.dtp-wins a:hover{text-decoration:underline}' +
+      '.dtp-wins-nft{width:22px;height:22px;object-fit:cover;border-radius:5px;border:1px solid rgba(201,162,39,.5);vertical-align:middle;margin-right:3px}' +
       '.dtp-unit{font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;color:#ffd54a;background:rgba(255,213,74,.08);border:1px solid rgba(255,213,74,.45);border-radius:999px;padding:5px 10px;cursor:pointer}' +
       '.dtp-rate{margin-top:6px;font-size:10.5px;color:#7f8ea3;text-align:right}' +
       'html[data-theme="light"] .dtp-unit{color:#8a6500;border-color:rgba(176,125,0,.45);background:rgba(176,125,0,.06)}' +
@@ -692,8 +693,9 @@
           html += '<div class="dtp-wins">' + items.slice(0, 6).map(function (w) {
             var d = w.paid_at ? new Date(+w.paid_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
             var m = money(w.sats, u, price, code);
+            var nft = w.nft_image ? '<a href="' + esc(w.nft_image) + '" target="_blank" rel="noopener" title="Trophy NFT — click to view"><img class="dtp-wins-nft" src="' + esc(w.nft_image) + '" alt="trophy NFT" loading="lazy"></a>' : '';
             return '<div>🏆 ' + esc(w.game || 'Bounty') + ' · ' + esc(m[0]) + ' ' + esc(m[1] === 'SATS' ? 'sats' : m[1]) + (d ? ' · ' + esc(d) : '') +
-              ' · <a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">payout tx ↗</a></div>';
+              ' · ' + nft + '<a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">payout tx ↗</a></div>';
           }).join('') + '</div>';
         }
         if (!any) html += '<div class="dtp-rate" style="text-align:center">No sats yet. Win a bounty or send the first tip 💸</div>';
@@ -711,6 +713,48 @@
       if (unit === 'fiat') bsvPrice(code).then(function (v) { price = v; draw(); }); else draw();
       return j;
     });
+  }
+
+  /* ---------------- Trophy case (bounty wins) ----------------
+     One card per paid/collected bounty on the profile's TROPHIES tab:
+     bounty name, prize, payout date, clickable payout txid, and the trophy
+     NFT (1Sat ordinal) as a little icon beside the txid — when minted.
+     Data: the same public /api/player/:id/sats as renderSats (owner +
+     public views), so no auth is needed. */
+  function trophyName(w) {
+    if (w.note) return w.note;
+    var g = String(w.game || 'bounty').replace(/[-_]/g, ' ');
+    return g.charAt(0).toUpperCase() + g.slice(1) + ' Bounty';
+  }
+  function renderTrophyCase(el, playerId) {
+    if (!el || !playerId) return Promise.resolve(null);
+    return api('/api/player/' + encodeURIComponent(playerId) + '/sats', 'GET', null, false).then(function (r) {
+      var items = (((r.ok && r.j) || {}).won || {}).items || [];
+      items = items.filter(function (w) { return w && /^[0-9a-f]{64}$/i.test(w.payout_txid || ''); });
+      var box = el.querySelector('.tc-list');
+      if (!box) { box = document.createElement('div'); box.className = 'tc-list'; el.appendChild(box); }
+      box.innerHTML = items.map(function (w) {
+        var d = w.paid_at ? new Date(+w.paid_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+        var nft = '';
+        if (w.nft_image) {
+          nft = '<a href="' + esc(w.nft_image) + '" target="_blank" rel="noopener" title="Trophy NFT — click to view">' +
+                '<img class="tc-nft" src="' + esc(w.nft_image) + '" alt="trophy NFT" loading="lazy"></a>';
+        } else if (w.nft_txid) {
+          nft = '<a href="https://whatsonchain.com/tx/' + esc(w.nft_txid) + '" target="_blank" rel="noopener" title="Trophy NFT on-chain">🖼</a>';
+        } else if (/trophy nft/i.test(w.note || '')) {
+          nft = '<span class="tc-pending" title="The trophy NFT mints after the payout lands">🏅 trophy NFT — minting</span>';
+        }
+        return '<div class="tc-card">' +
+          '<div class="tc-body">' +
+          '<div class="tc-name">🏆 ' + esc(trophyName(w)) + '</div>' +
+          '<div class="tc-amt">' + fmt(w.sats) + ' sats' + (d ? ' · ' + esc(d) : '') + '</div>' +
+          '<div class="tc-txid"><a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">' + esc(w.payout_txid) + '</a>' + nft + '</div>' +
+          '</div></div>';
+      }).join('');
+      var slot = el.querySelector('.tc-slot');
+      if (slot) slot.style.display = items.length ? 'none' : '';
+      return items;
+    }, function () { return []; });
   }
 
   // Public collected tips (e.g. GG tips on a settled challenge).
@@ -732,6 +776,7 @@
   }
 
   window.DSDA.tips = { __tips: true, open: open, renderPending: renderPending, renderSats: renderSats,
+                       renderTrophyCase: renderTrophyCase,
                        renderPublic: renderPublic, flushUnsent: flushUnsent, CAP: CAP,
                        sfxPrime: sfxPrime, sfxPlay: sfxPlay, waitWallet: waitWallet, phoneHandoff: phoneHandoff };
 
