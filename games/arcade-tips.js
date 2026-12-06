@@ -748,7 +748,7 @@
         return '<div class="tc-card">' + art +
           '<div class="tc-body">' +
           '<div class="tc-name">🏆 ' + esc(trophyName(w)) + '</div>' +
-          '<div class="tc-amt">' + fmt(w.sats) + ' sats' + (d ? ' · ' + esc(d) : '') + '</div>' +
+          '<div class="tc-amt"><b>' + fmt(w.sats) + ' sats</b>' + (d ? ' · ' + esc(d) : '') + '</div>' +
           '<div class="tc-txid"><a href="https://whatsonchain.com/tx/' + esc(w.payout_txid) + '" target="_blank" rel="noopener">' + esc(w.payout_txid) + '</a>' + nft + '</div>' +
           '</div></div>';
       }).join('');

@@ -64,7 +64,8 @@
 // v66: 🔔 RECENT notifications card on your own HOME.
 // v67: 🏆 TROPHY CASE cards — bounty wins (name, prize, payout txid, NFT icon).
 // v68: 🏆 trophy card: NFT art moves left, spans the text block height.
-const CACHE = 'dsda-arcade-v68';
+// v69: 🏆 trophy card showpiece: full NFT poster (no crop) + larger type.
+const CACHE = 'dsda-arcade-v69';
 const CORE = [
   './',
   './manifest.webmanifest',
