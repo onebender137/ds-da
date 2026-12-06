@@ -550,6 +550,18 @@
   .trophy-case { margin-top:14px; background:rgba(201,162,39,.04); border:1px solid var(--line); border-radius:12px; padding:14px; }
   .trophy-case .k { font-size:8.5px; letter-spacing:2px; color:var(--muted); margin-bottom:8px; }
   .tc-slot { font-size:13px; color:var(--muted); font-style:italic; line-height:1.5; }
+  /* Bounty-won trophy cards (one per paid/collected bounty) */
+  .tc-list { display:flex; flex-direction:column; gap:10px; }
+  .tc-card { padding:12px; border:1px solid var(--line); border-radius:10px; background:rgba(201,162,39,.06); }
+  .tc-body { min-width:0; }
+  .tc-name { font-family:"Playfair Display",serif; font-weight:700; font-size:15px; letter-spacing:.3px; color:var(--gold-bright); }
+  .tc-amt { font-size:12.5px; color:var(--muted); margin:3px 0 7px; }
+  .tc-txid { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .tc-txid > a { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; color:var(--muted); text-decoration:none; word-break:break-all; }
+  .tc-txid > a:hover { color:var(--gold-bright); text-decoration:underline; text-underline-offset:2px; }
+  .tc-nft { width:36px; height:36px; object-fit:cover; border-radius:7px; border:1px solid var(--line); flex:none; }
+  .tc-txid a:has(> .tc-nft) { line-height:0; padding:0; }
+  .tc-pending { font-size:11px; color:var(--muted); font-style:italic; opacity:.8; }
   /* settings sheet (START / ☰) — solid overlay, no backdrop blur */
   .sheet { position:fixed; inset:0; z-index:2147482000; visibility:hidden; }
   .sheet.on { visibility:visible; }
@@ -592,6 +604,8 @@
   html[data-theme="light"] .ct-t { color:#9a7b1a; }
   html[data-theme="light"] .ct-s { color:#8a7a5a; }
   html[data-theme="light"] .trophy-case { background:rgba(154,123,26,.05); border-color:rgba(154,123,26,.25); }
+  html[data-theme="light"] .tc-card { background:rgba(154,123,26,.06); border-color:rgba(154,123,26,.3); }
+  html[data-theme="light"] .tc-name { color:#9a7b1a; }
   html[data-theme="light"] .sheet::before { background:rgba(20,16,4,.45); }
   html[data-theme="light"] .sheet-panel { background:linear-gradient(165deg,#fdfcf8 0%,#f7f3e8 60%,#faf7ee 100%); border-left-color:rgba(154,123,26,.3); }
   html[data-theme="light"] .sheet-hd { color:#7a5c14; border-bottom-color:rgba(0,0,0,.08); }
@@ -1541,6 +1555,7 @@
           <div class="trophy-case" id="c-trophy-case">
             <div class="k">🏆 TROPHY CASE</div>
             <div class="tc-slot">1Sat on-chain trophies land here when anchoring ships.</div>
+            <div class="tc-list" id="c-trophy-list"></div>
           </div>
         </div>
         <!-- WALLET: owner's sats, tips, bounties, on-chain, admin payouts -->
@@ -1657,7 +1672,7 @@
   if (!window.DSDA_API_BASE && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) window.DSDA_API_BASE = 'http://127.0.0.1:8787';
 </script>
 <script src="/games/arcade-account.js?v=18"></script>
-<script src="/games/arcade-tips.js?v=13"></script>
+<script src="/games/arcade-tips.js?v=14"></script>
 <script src="/games/arcade-notify.js?v=6" defer></script>
 <script src="/games/gamepad.js?v=24" defer></script><!-- controller: pad-drivable profile, B = back to the arcade -->
 <script src="/radio/radio.js?v=13"></script><!-- DSDA Radio: now-playing chip in the system bar -->
@@ -2498,6 +2513,8 @@
     var T = window.DSDA && window.DSDA.tips;
     if (!T) return;
     T.renderSats($('c-sats'), playerId).catch(function () {});
+    // Trophy case: bounty-won cards (name, prize, payout txid, trophy NFT icon).
+    if (T.renderTrophyCase) T.renderTrophyCase($('c-trophy-case'), playerId).catch(function () {});
     var pend = $('c-tips-pending');
     if (isOwner) T.renderPending(pend).catch(function () {});
     else { pend.style.display = 'none'; pend.innerHTML = ''; }
