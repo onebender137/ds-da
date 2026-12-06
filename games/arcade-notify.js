@@ -220,7 +220,7 @@
     var won = c.rank === 1, other = same(c.creator, me) ? (c.opponent || '') : (c.creator || '');
     return { kind: 'res', icon: won ? '🏆' : '⚔️', k: 'RESULTS ARE IN', go: 'SEE',
       m: won ? (other ? 'You beat <b>' + esc(other) + '</b>' : '<b>You won!</b>')
-             : (c.rank ? 'You placed <b>#' + c.rank + '</b>' + (other ? ' vs ' + esc(other) : '') : (other ? '<b>' + esc(other) + '</b> took it' : 'Challenge settled')),
+             : (c.rank ? 'You placed <b>#' + c.rank + '</b>' + (other ? ' vs ' + esc(other) : '') : 'Challenge settled'),
       s: esc(gtxt + (c.title ? ' · ' + c.title : '')) };
   }
 
