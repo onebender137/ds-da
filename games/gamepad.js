@@ -901,7 +901,42 @@
     send(down ? 'keydown' : 'keyup', key);
   }
 
+  // ---- pad ownership: only the ds-da.ca page you're actually using reads the pad ----
+  // A pad is global: every open ds-da.ca tab/WebView sees the same button presses. Background
+  // WebViews (Fundy tabs, Android) keep running rAF and may never get visibilitychange, so an
+  // old DropBlock page kept reacting to presses made in Bioblocks (its game-over SHARE prompt
+  // popped over the game). The page the player last touched/focused/opened owns the pad;
+  // every other page goes deaf until it gets a real interaction of its own.
+  var PAD_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  var padOwner = PAD_ID, padBC = null;
+  function claimPad() {
+    if (padOwner === PAD_ID && claimPad.at && Date.now() - claimPad.at < 500) return;
+    claimPad.at = Date.now(); padOwner = PAD_ID;
+    try { localStorage.setItem('dsda-pad-owner', PAD_ID + '|' + Date.now()); } catch (e) {}
+    try { if (padBC) padBC.postMessage(PAD_ID); } catch (e) {}
+  }
+  function lostPad(id) {
+    if (!id || id === PAD_ID) return;
+    padOwner = id; releaseAll();
+    if (cur.down) cursorButton(false);
+  }
+  try { padBC = new BroadcastChannel('dsda-pad'); padBC.onmessage = function (e) { lostPad(e.data); }; } catch (e) {}
+  window.addEventListener('storage', function (e) { if (e.key === 'dsda-pad-owner' && e.newValue) lostPad(e.newValue.split('|')[0]); });
+  function ownsPad() { return !document.hidden && padOwner === PAD_ID; }
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function (t) {
+    window.addEventListener(t, function (e) { if (e.isTrusted) claimPad(); }, { passive: true, capture: true });
+  });
+  window.addEventListener('focus', claimPad);
+  window.addEventListener('pageshow', claimPad);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) claimPad(); });
+  claimPad();
+
   function frame() {
+    if (!ownsPad()) {
+      if (active !== null) { releaseAll(); active = null; prev = {}; stickDir = {}; }
+      requestAnimationFrame(frame);
+      return;
+    }
     var gp = readPads();
     try { diagTick(gp); } catch (e) {}
     if (!gp) {
