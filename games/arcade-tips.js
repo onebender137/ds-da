@@ -735,16 +735,17 @@
       if (!box) { box = document.createElement('div'); box.className = 'tc-list'; el.appendChild(box); }
       box.innerHTML = items.map(function (w) {
         var d = w.paid_at ? new Date(+w.paid_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
-        var nft = '';
+        var art = '', nft = '';
         if (w.nft_image) {
-          nft = '<a href="' + esc(w.nft_image) + '" target="_blank" rel="noopener" title="Trophy NFT — click to view">' +
+          // Left-side card art: the trophy NFT, spanning the text block's height.
+          art = '<a class="tc-art" href="' + esc(w.nft_image) + '" target="_blank" rel="noopener" title="Trophy NFT — click to view">' +
                 '<img class="tc-nft" src="' + esc(w.nft_image) + '" alt="trophy NFT" loading="lazy"></a>';
         } else if (w.nft_txid) {
           nft = '<a href="https://whatsonchain.com/tx/' + esc(w.nft_txid) + '" target="_blank" rel="noopener" title="Trophy NFT on-chain">🖼</a>';
         } else if (/trophy nft/i.test(w.note || '')) {
           nft = '<span class="tc-pending" title="The trophy NFT mints after the payout lands">🏅 trophy NFT — minting</span>';
         }
-        return '<div class="tc-card">' +
+        return '<div class="tc-card">' + art +
           '<div class="tc-body">' +
           '<div class="tc-name">🏆 ' + esc(trophyName(w)) + '</div>' +
           '<div class="tc-amt">' + fmt(w.sats) + ' sats' + (d ? ' · ' + esc(d) : '') + '</div>' +

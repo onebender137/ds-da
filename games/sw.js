@@ -63,7 +63,8 @@
 // v65: arcade hall fits landscape phones; pad-picked grid card never clipped.
 // v66: 🔔 RECENT notifications card on your own HOME.
 // v67: 🏆 TROPHY CASE cards — bounty wins (name, prize, payout txid, NFT icon).
-const CACHE = 'dsda-arcade-v67';
+// v68: 🏆 trophy card: NFT art moves left, spans the text block height.
+const CACHE = 'dsda-arcade-v68';
 const CORE = [
   './',
   './manifest.webmanifest',
