@@ -18,6 +18,7 @@ import urllib.error
 ROOT = os.path.dirname(os.path.abspath(__file__))
 API_TARGET = os.environ.get('DSDA_API_TARGET', 'http://127.0.0.1:8787')
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8897
+HOST = sys.argv[2] if len(sys.argv) > 2 else '0.0.0.0'
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -170,5 +171,5 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 if __name__ == '__main__':
-    print("DSDA dev server on :%d  (root=%s, /api -> %s)" % (PORT, ROOT, API_TARGET), flush=True)
-    Server(('0.0.0.0', PORT), Handler).serve_forever()
+    print("DSDA dev server on %s:%d  (root=%s, /api -> %s)" % (HOST, PORT, ROOT, API_TARGET), flush=True)
+    Server((HOST, PORT), Handler).serve_forever()
