@@ -149,6 +149,13 @@
       menus: ['#titleScreen', '#setupScreen', '#pauseScreen', '#overScreen', '#scoresOv', '#howScreen'],
       // D-pad = move / aim; X = hold to charge; RB = jump, LB = backflip; Y = weapons; B = pause
       cursor: true, dpad: 'keys', X: 'space', RB: 'enter', LB: 'shift', Y: 'tab', B: 'esc', BACK: 'm', pause: '#btnPause'
+    },
+    checkmate: {
+      menus: ['#menu', '#gameover', '#pause', '#boardOverlay'],
+      // stick/D-pad = board cursor, A/Enter = select + move, B/Esc = cancel,
+      // Y = cycle camera (C), X = flip board (F, 2P), START = pause menu, mouse wheel = zoom
+      stick: 'all', A: 'enter', B: 'esc', Y: 'c', X: 'f', START: 'p', BACK: 'm',
+      confirm: ['#startBtn', '#goAgain', '#pauseResume']
     }
   };
 
