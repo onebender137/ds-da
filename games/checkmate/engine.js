@@ -27,7 +27,7 @@
       board[sq(6, c)] = 'wP';
       board[sq(7, c)] = 'w' + back[c];
     }
-    return {
+    const s = {
       board, turn: 'w',
       castle: { wK: 1, wQ: 1, bK: 1, bQ: 1 },
       ep: -1, half: 0, full: 1,
@@ -35,6 +35,9 @@
       moves: 0,      // total ply count
       reps: {},      // position key -> count
     };
+    s._k = posKey(s);
+    s.reps[s._k] = 1;   // count the start position so 3-fold repetition from the initial setup draws
+    return s;
   }
 
   function posKey(s) {
@@ -206,6 +209,7 @@
   function unmakeMove(s, undo) {
     const m = undo.m;
     const b = s.board;
+    const childK = s._k;   // the position we're leaving (set by the makeMove that created it)
     const color = s.turn === 'w' ? 'b' : 'w'; // the side that just moved
     if (m.ep) {
       b[m.f] = color + 'P';
@@ -231,10 +235,9 @@
     s.turn = color;
     s.moves--;
     s.full = color === 'b' ? s.full - 1 : s.full;
-    const k = posKey(s);
-    s._k = k;
-    s.reps[k] = (s.reps[k] || 0) - 1;
-    if (s.reps[k] <= 0) delete s.reps[k];
+    s._k = posKey(s);   // the restored (parent) position
+    s.reps[childK] = (s.reps[childK] || 0) - 1;   // decrement the child's count (position we're leaving)
+    if (s.reps[childK] <= 0) delete s.reps[childK];
   }
 
   function legalMoves(s, color) {
@@ -293,8 +296,7 @@
     } else if (m.cap) san += FILES[m.f & 7];
     if (m.cap) san += 'x';
     san += sqName(m.t);
-    if (m.p) san += '(' + m.p + ')';
-    const chk = inCheck(s, s.turn) ? '' : '';
+    if (m.p) san += '=' + m.p;   // standard SAN promotion: e8=Q
     // check/mate suffix on resulting position
     const undo = makeMove(s, m);
     const st = status(s);
