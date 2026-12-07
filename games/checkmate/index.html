@@ -178,6 +178,7 @@
     text-shadow:0 0 26px rgba(201,162,39,.6); text-align:center; }
   .go-sub{ font-size:12px; letter-spacing:3px; color:var(--dim); font-weight:700; margin-top:6px; text-align:center; }
   #goScoreWrap{ position:relative; margin-top:14px; }
+  #goScoreWrap.hidden{ display:none; }
   #goScore{ font-size:56px; font-weight:900; color:var(--gold); font-variant-numeric:tabular-nums; text-shadow:0 0 24px rgba(201,162,39,.5); }
   .neon-ring{ position:absolute; left:50%; top:50%; width:150px; height:150px; border:3px solid rgba(201,162,39,.5); border-radius:50%;
     transform:translate(-50%,-50%); opacity:0; pointer-events:none; }
@@ -354,7 +355,7 @@
   </div>
   <div id="goBest" class="go-best hidden">NEW BEST!</div>
   <div id="goBreakdown"></div>
-  <div class="go-board">
+  <div class="go-board" id="goBoardBox">
     <div class="go-board-title">GLOBAL TOP 10</div>
     <div id="goBoard"><div class="go-board-empty">loading…</div></div>
   </div>
@@ -467,7 +468,7 @@ let mouseNX = 0, mouseNY = 0, camBase = new THREE.Vector3(0, 7.4, 6.6);
 // camera presets — C / controller-Y cycles. Board: white's back rank is at z=-3.5,
 // so HOME sits behind the PLAYER's (white) pieces; RIVAL looks from black's side.
 const CAM_PRESETS = [
-  { name: 'HOME',  pos: new THREE.Vector3(0, 8.4, -7.4) },
+  { name: 'HOME',  pos: new THREE.Vector3(0, 12, -7.4) },
   { name: 'TOP',   pos: new THREE.Vector3(0, 12.6, 0.02) },
   { name: 'SIDE',  pos: new THREE.Vector3(8.8, 3.4, 0) },
   { name: 'RIVAL', pos: new THREE.Vector3(0, 7.4, 6.6) },
@@ -630,19 +631,22 @@ function addCoordLabels(t){
       texts.forEach((s, i) => g.fillText(s, w / 2, (i + 0.5) * (h / n)));
     }
     const tex = new THREE.CanvasTexture(cv);
-    if (horizontal) { tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1; tex.offset.x = 1; }  // mirror the glyphs (the flat-plane rotation flips them)
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w / 60, h / 60),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85 }));
     return m;
   };
-  // files: a on White's left (+x), h on the right (-x); on the near edge (White's side)
+  // files: a on White's left (+x), h on the right (-x); on the NEAR frame edge
+  // (White's side). The HOME camera (y=12) is steep enough that the near frame rim is
+  // in-view, so the labels sit on the rim closest to the player. -PI/2 lays the strip
+  // flat; +PI about Z flips it so the glyphs read upright a→h.
   const files = mk(['a','b','c','d','e','f','g','h'], 512, 64, true);
-  files.rotation.x = -Math.PI / 2;
+  files.rotation.set(-Math.PI / 2, 0, Math.PI);
   files.position.set(0, 0.015, -4.72);
   boardGroup.add(files);
-  // ranks: 1 near (front) to 8 far (back); on the a-file side (+x)
-  const ranks = mk(['1','2','3','4','5','6','7','8'], 64, 512, false);
-  ranks.rotation.x = -Math.PI / 2;
+  // ranks: 8 at the canvas top → 1 at the bottom; on the a-file side (+x).
+  // Same flat + Z-flip rotation so the digits read upright 1→8 bottom to top.
+  const ranks = mk(['8','7','6','5','4','3','2','1'], 64, 512, false);
+  ranks.rotation.set(-Math.PI / 2, 0, Math.PI);
   ranks.position.set(4.72, 0.015, 0);
   boardGroup.add(ranks);
 }
@@ -1248,7 +1252,7 @@ function camFit(){
   if (aspect >= 0.9) return 1;
   const vfov = 40 * Math.PI / 180;
   const halfH = Math.atan(Math.tan(vfov / 2) * aspect);
-  const D0 = Math.hypot(8.4, 7.4);          // HOME preset distance to board center
+  const D0 = Math.hypot(12, 7.4);            // HOME preset distance to board center
   const Dneed = 5.5 / Math.tan(halfH);      // distance for the full 9.7 frame (a/h edges) to fit the angled view
   return Math.min(4.0, Math.max(1, Dneed / D0));
 }
@@ -1477,8 +1481,9 @@ function endGame(reason){
     $('goScoreWrap').classList.add('hidden');
     $('goBest').classList.add('hidden');
     $('goBreakdown').innerHTML = '2 PLAYER · NOT RANKED';
-    document.querySelector('.go-board').style.display = 'none';
+    $('goBoardBox').style.display = 'none';   // the game-over top-10 panel (NOT the menu one)
     $('goSaveMsg').textContent = '2P — not ranked';
+    $('goSaveMsg').style.color = 'var(--dim)';   // inherits near-black on the dark overlay
     $('goShareMsg').textContent = '';
     const gs = document.querySelector('.go-save'); if (gs) gs.style.display = 'none';
     $('gameover').classList.remove('hidden');
@@ -1486,7 +1491,7 @@ function endGame(reason){
   }
   // AI mode: make sure the score/board/save UI is visible (2P hides it)
   $('goScoreWrap').classList.remove('hidden');
-  document.querySelector('.go-board').style.display = '';
+  $('goBoardBox').style.display = '';
   const gs2 = document.querySelector('.go-save'); if (gs2) gs2.style.display = '';
   if (reason === 'mate' && S.state.turn === 'w') { result = 'loss'; title = 'CHECKMATE'; sub = 'THE AI GOT YOU'; AU.lose(); }
   else if (reason === 'mate') { result = 'win'; title = 'CHECKMATE!'; sub = 'YOU WIN'; AU.win(); }
