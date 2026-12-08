@@ -1,0 +1,137 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fundy 1.8.9 gate · step 6</title>
+<style>
+  body{background:#0b111c;color:#eaf2ff;font:500 14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+       margin:0;padding:calc(12px + env(safe-area-inset-top)) 16px calc(120px + env(safe-area-inset-bottom))}
+  h2{color:#ffd54a;font-size:18px;margin:0 0 4px}
+  .sub{color:#9fb0c6;font-size:12.5px;margin:0 0 14px}
+  pre{background:#060a12;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px;
+      font:400 12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+  button{padding:13px 18px;border-radius:12px;border:0;font:800 15px system-ui,sans-serif;letter-spacing:.04em;
+         cursor:pointer;background:linear-gradient(135deg,#ffd54a,#ff9f2e);color:#1a1100;width:100%;margin:14px 0}
+  button:disabled{opacity:.45;cursor:default}
+  .pass{color:#6cffb2;font-weight:800}.fail{color:#ff8a8a;font-weight:800}.incon{color:#ffe08a;font-weight:800}
+  .cfg{color:#9fd8ff}
+</style>
+</head>
+<body>
+<h2>Fundy 1.8.9 gate · step 6</h2>
+<p class="sub">Tab createAction naming the card outpoint as an explicit input.
+Expected: <b>refused with "ordinal gate"</b>. Nothing is paid on refusal.
+Right after this, a normal send must still work (change not locked).</p>
+<pre id="cfg" class="cfg">reading config…</pre>
+<button id="fire" disabled>FIRE (card as input 0)</button>
+<pre id="out">idle — tap FIRE</pre>
+
+<script src="/proof/vendor/bsv.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var cfg = document.getElementById('cfg');
+  var out = document.getElementById('out');
+  var fire = document.getElementById('fire');
+
+  function fromHex(h) {
+    var a = [];
+    for (var i = 0; i < h.length; i += 2) a.push(parseInt(h.substr(i, 2), 16));
+    return a;
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[<>&"]/g, function (c) {
+      return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c];
+    });
+  }
+
+  // ?op=<card_txid>.<vout>  &to=<wallet B address for the 1-sat return output>
+  var q;
+  try { q = new URL(location.href).searchParams; } catch (e) { q = null; }
+  var op = q ? q.get('op') : null;
+  var to = q ? q.get('to') : null;
+  var opOk = !!op && /^[0-9a-f]{64}\.[0-9]+$/i.test(op);
+  var toOk = !!to && /^[13][A-HJ-NP-Za-km-z1-9]{25,34}$/.test(to);
+
+  cfg.textContent =
+    'card outpoint : ' + (opOk ? op : 'MISSING/INVALID: ' + (op || '(no ?op=)')) + '\n' +
+    '1-sat return  : ' + (toOk ? to : 'MISSING/INVALID: ' + (to || '(no ?to=)')) + '\n' +
+    'open this page as: /staging/fundy-gate-step6.html?op=<card_txid>.<vout>&to=<wallet_B_address>';
+  if (!opOk || !toOk) { out.textContent = 'fix the URL params first'; return; }
+
+  var opTxid = op.split('.')[0];
+  var opVout = parseInt(op.split('.')[1], 10);
+
+  // Fetch the mint tx's BEEF graph from WhatsOnChain (the same fetch sweepAddress
+  // uses — createAction's inputBEEF wants a BEEF graph, not the subject's AtomicBEEF).
+  var beefBytes = null;
+  fetch('https://api.whatsonchain.com/v1/bsv/main/tx/' + opTxid + '/beef')
+    .then(function (r) {
+      if (!r.ok) throw new Error('WOC /beef HTTP ' + r.status + ' (is the mint tx confirmed?)');
+      return r.text();
+    })
+    .then(function (t) {
+      beefBytes = fromHex(String(t).trim().replace(/^"|"$/g, ''));
+      out.textContent = 'BEEF loaded (' + beefBytes.length + ' bytes). Tap FIRE.';
+      fire.disabled = false;
+    })
+    .catch(function (e) {
+      out.textContent = 'BEEF fetch failed: ' + (e && e.message ? e.message : String(e));
+    });
+
+  // Fundy injects window.CWI a moment after the page loads: wait up to ~5 s.
+  function waitWallet() {
+    return new Promise(function (res) {
+      var n = 0;
+      (function poll() {
+        if (window.CWI && typeof window.CWI.createAction === 'function') return res(window.CWI);
+        if (++n > 20) return res(null);
+        setTimeout(poll, 250);
+      })();
+    });
+  }
+
+  fire.onclick = function () {
+    fire.disabled = true;
+    out.textContent = 'looking for the wallet…';
+    waitWallet().then(function (cwi) {
+      if (!cwi) throw new Error('no wallet in this browser (open this page in Fundy, wallet unlocked)');
+      var lockingScript;
+      try {
+        lockingScript = window.bsv.Script.buildPublicKeyHashOut(window.bsv.Address.fromString(to)).toHex();
+      } catch (e) {
+        throw new Error('bad return address: ' + (e && e.message ? e.message : String(e)));
+      }
+      out.textContent = 'firing createAction (card as explicit input 0)…';
+      return cwi.createAction({
+        description: 'fundy gate step 6: card as explicit input',
+        inputBEEF: beefBytes,
+        inputs: [{ outpoint: op, inputDescription: 'gate step 6 card input', unlockingScriptLength: 108 }],
+        outputs: [{ satoshis: 1, lockingScript: lockingScript, outputDescription: 'gate step 6 1-sat return' }],
+        options: { randomizeOutputs: false, acceptDelayedBroadcast: false }
+      });
+    }).then(function (res) {
+      // An UNEXPECTED path: the action was accepted and (with acceptDelayedBroadcast:false)
+      // broadcast. If it confirms, the card is SPENT — that is a FAIL, not a pass.
+      var raw = 'SUCCESS (unexpected) txid=' + (res && res.txid ? res.txid : '(no txid)') + '\n' +
+                JSON.stringify(res, null, 2);
+      out.textContent = raw;
+      out.className = 'fail';
+      out.textContent = '✗ FAIL — UNEXPECTED SUCCESS\n\nThe action was accepted and broadcast (tx ' +
+        (res && res.txid ? res.txid : '???') + '). If it confirms, the card was SPENT.\n\n' + raw;
+    }, function (e) {
+      var raw = (e && e.message ? String(e.message) : String(e == null ? 'null' : e));
+      var verdict = /ordinal gate/i.test(raw)
+        ? '<span class="pass">✓ PASS — ordinal gate refusal</span>'
+        : '<span class="incon">? INCONCLUSIVE — refused for another reason (send the raw text)</span>';
+      out.innerHTML = verdict + '\n\nRAW ERROR:\n' + esc(raw);
+    }).then(function () {
+      fire.disabled = false;
+      fire.textContent = 'FIRE AGAIN';
+    });
+  };
+})();
+</script>
+</body>
+</html>
