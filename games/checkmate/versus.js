@@ -405,6 +405,9 @@
     var won = winner && winner.id && V.myId && (winner.id === V.myId);
     var reason = m.reason || 'draw';
     var name = winner ? (winner.handle || winner.name) : '';
+    // Checkmate badge: win an ONLINE match by mate (not resign/time/left).
+    // Fires once — DSDA.badge no-ops if the passport already has it.
+    try { if (won && reason === 'checkmate' && window.DSDA && window.DSDA.badge) window.DSDA.badge('checkmate-mate'); } catch (e) {}
     var isDraw = (reason === 'draw' || reason === 'stalemate' ||
       reason === 'draw-agreement' || reason === 'draw-fifty' ||
       reason === 'draw-repetition' || reason === 'draw-material');
