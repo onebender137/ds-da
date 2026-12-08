@@ -66,7 +66,10 @@
 // v68: 🏆 trophy card: NFT art moves left, spans the text block height.
 // v69: 🏆 trophy card showpiece: full NFT poster (no crop) + larger type.
 // v70: CHECKMATE public launch — hall card + screenshot.png (cache-first), arcade-social v28.
-const CACHE = 'dsda-arcade-v70';
+// v71: CHECKMATE gauntlet live — ai.js (new, v2) + ai-worker.js (v2) + versus.js (v2)
+//      + arcade-social v29. Cache-first statics, so bump the ?v= on each AND the
+//      cache key so a returning player's stale old-page + new-worker mix is dropped.
+const CACHE = 'dsda-arcade-v71';
 const CORE = [
   './',
   './manifest.webmanifest',
