@@ -69,7 +69,9 @@
 // v71: CHECKMATE gauntlet live — ai.js (new, v2) + ai-worker.js (v2) + versus.js (v2)
 //      + arcade-social v29. Cache-first statics, so bump the ?v= on each AND the
 //      cache key so a returning player's stale old-page + new-worker mix is dropped.
-const CACHE = 'dsda-arcade-v71';
+// v72: legacy checkmate practice board hidden (CHAMP_SKIP) — champ toasts and the
+//      hall ticker skip it; the public board is checkmate_gauntlet.
+const CACHE = 'dsda-arcade-v72';
 const CORE = [
   './',
   './manifest.webmanifest',
