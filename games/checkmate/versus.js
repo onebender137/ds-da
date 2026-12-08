@@ -158,9 +158,11 @@
   // room = WELCOME on connect/reconnect. Full match state -> resync everything.
   function onRoom(m) {
     // V.room stays 'vs-CODE' (the DO name); m.code is the 4-char code.
-    // V.seat stays 'A'/'B' (set by openLobby/joinByCode) — colors are keyed by
-    // seat name. m.you.id is the account id (for result winner.id comparison).
+    // V.seat comes from the welcome's authoritative `seat` (the DO knows the
+    // real seat). A host that reloads re-joins via joinByCode, which used to
+    // pin V.seat='B' — the welcome corrects it back to 'A'.
     V.code = m.code || V.code;
+    if (m.seat === 'A' || m.seat === 'B') V.seat = m.seat;
     V.myId = m.you ? m.you.id : null;
     V.opp = m.opp || null;
     V.oppName = (m.opp && (m.opp.handle || m.opp.name)) || '—';
