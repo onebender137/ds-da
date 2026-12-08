@@ -1,5 +1,5 @@
 /* DSDA Arcade — social layer (games/arcade-social.js)
-   One drop-in for every cabinet: <script src="../arcade-social.js?v=2"></script>
+   One drop-in for every cabinet: <script src="../arcade-social.js?v=28"></script>
    Zero per-game wiring needed for the basics, because it listens to the
    gtag('event','game_start'|'game_over',…) calls every cabinet already makes:
 
@@ -31,13 +31,13 @@
     'slipstream': 'Slipstream', 'stunts': 'STUNTS', 'blockcrush': 'BlockCrush',
     'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom', 'tappycat': 'TappyCat',
     'angry-nerds': 'Angry Nerds', 'neon-circuit': 'Neon Circuit', 'cookie-frog': 'Cookie Frog',
-    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks'
+    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate'
   };
   var EMOJI = {
     'dropblock': '🧱', 'shatterblock': '💥', 'popper': '🍄', 'slipstream': '🏎️', 'stunts': '🚲',
     'blockcrush': '🍬', 'plumber-bob': '🪠', 'dragon-slalom': '🐉', 'tappycat': '🐱',
     'angry-nerds': '🤓', 'neon-circuit': '🏁', 'cookie-frog': '🐸', 'beaverz': '🦫', 'poke-it': '🎈',
-    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪'
+    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞'
   };
 
   /* ---------------- badges ---------------- */
@@ -540,7 +540,7 @@
   // public cabinets yet. The champ watch iterates every /api/board/all key, so a
   // soft-launched board would otherwise fire "👑 … is the new champ!" toasts
   // before launch. Add a key here while it's unlisted; REMOVE it at public launch.
-  var CHAMP_SKIP = { checkmate: 1 };
+  var CHAMP_SKIP = {}; // soft-launch skip list (empty — checkmate is public as of 2026-12-08)
   var MODE_LABEL = { master: 'Masters', initiate: 'Initiates', casual: 'Casual', standard: 'Standard',
     overpressure: 'Overpressure', breeze: 'Breeze', storm: 'Storm', journey: '' };
   function boardName(id) {

@@ -65,7 +65,8 @@
 // v67: 🏆 TROPHY CASE cards — bounty wins (name, prize, payout txid, NFT icon).
 // v68: 🏆 trophy card: NFT art moves left, spans the text block height.
 // v69: 🏆 trophy card showpiece: full NFT poster (no crop) + larger type.
-const CACHE = 'dsda-arcade-v69';
+// v70: CHECKMATE public launch — hall card + screenshot.png (cache-first), arcade-social v28.
+const CACHE = 'dsda-arcade-v70';
 const CORE = [
   './',
   './manifest.webmanifest',
