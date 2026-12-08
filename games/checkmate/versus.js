@@ -53,7 +53,9 @@
     lastPing: 0,
     wantRematchMe: false, wantRematchOpp: false,
     chatOpen: false, readySent: false, chatUnread: 0,
-    myColor: null   // 'w' | 'b' — the local player's color (start.colors[seat])
+    myColor: null,   // 'w' | 'b' — the local player's color (start.colors[seat])
+    clockOffset: 0,  // SHOULD 6: serverNow - Date.now() at last frame receipt
+    drawOfferFrom: null  // MUST 4: whose draw offer is pending (seat name)
   };
   window.__cmVs = V;
 
@@ -143,6 +145,10 @@
       case 'result': onResult(m); break;
       case 'rematch_offer': onRematchOffer(m); break;
       case 'chat': onChat(m); break;
+      case 'reject': onReject(m); break;          // MUST 3: a dropped move — resync + clear pending
+      case 'draw_offered': onDrawOffered(m); break;  // MUST 4: opponent offered a draw
+      case 'draw_declined': onDrawDeclined(m); break; // MUST 4: my offer was declined
+      case 'draw_rejected': onDrawRejected(m); break; // MUST 4: my reply declined their offer (no-op state)
       case 'snap_req': /* no-op: the board is FEN-deterministic, no snap to resend */ break;
       case 'pong': break;
       default: break;
@@ -167,6 +173,8 @@
       // (checkmate carries colors + fen + clocks — no snap round-trip needed).
       V.active = true; V.over = false;
       V.myColor = m.colors ? m.colors[V.seat] : null;
+      if (m.serverNow) V.clockOffset = m.serverNow - Date.now(); // SHOULD 6
+      hide('vsDrawOffer');
       if (window.__cmStartMatch) window.__cmStartMatch(m, V.seat);
       if (m.phase === 'paused') onPaused({ by: m.pausedBy, pausesLeft: m.pausesLeft, since: m.pausedSince });
       toast('RECONNECTED · BOARD KEPT', 2000);
@@ -218,7 +226,8 @@
     V.myColor = m.colors ? m.colors[V.seat] : null;
     V.wantRematchMe = false; V.wantRematchOpp = false;
     V.chatUnread = 0;
-    hide('vsLobby'); hide('vsPause'); hide('vsResult'); hide('vsChat');
+    if (m.serverNow) V.clockOffset = m.serverNow - Date.now(); // SHOULD 6
+    hide('vsLobby'); hide('vsPause'); hide('vsResult'); hide('vsChat'); hide('vsDrawOffer');
     el('vsHud').classList.remove('hidden');
     if (window.__cmStartMatch) window.__cmStartMatch(m, V.seat);
     setHud();
@@ -228,6 +237,7 @@
   // state = after every valid move. The DO is authoritative: render the new
   // board + clocks + turn. (The board is FEN-deterministic.)
   function onState(m) {
+    if (m.serverNow) V.clockOffset = m.serverNow - Date.now(); // SHOULD 6: skew-free clocks
     if (window.__cmRenderState) window.__cmRenderState(m);
   }
 
@@ -279,12 +289,40 @@
     }
   }
 
+  // MUST 3: the DO dropped one of my moves (paused / not my turn / illegal /
+  // over). Resync from the reject frame (current state) — this clears the
+  // pending flag + snaps the animated piece back, so input is never locked.
+  function onReject(m) {
+    if (window.__cmRenderState) window.__cmRenderState(m);
+  }
+
+  // MUST 4: the opponent offered a draw. Show accept/decline. One pending offer
+  // at a time (the DO enforces this); V.drawOfferFrom tracks whose offer it is.
+  function onDrawOffered(m) {
+    V.drawOfferFrom = m.from || null;
+    show('vsDrawOffer');
+    var sub = el('vsDrawSub');
+    if (sub) sub.textContent = (V.oppName && V.oppName !== '—' ? V.oppName : 'OPPONENT') + ' offers a draw';
+  }
+  function onDrawDeclined(m) {
+    V.drawOfferFrom = null;
+    hide('vsDrawOffer');
+    toast('DRAW DECLINED', 2200);
+  }
+  function onDrawRejected() {
+    V.drawOfferFrom = null;
+    hide('vsDrawOffer');
+    toast('YOUR OFFER WAS DECLINED', 2200);
+  }
+
   // ---- client -> DO ----
   function sendReady() { V.readySent = true; send({ t: 'ready' }); }
   function sendPause() { send({ t: 'pause' }); }
   function sendResume() { send({ t: 'resume' }); }
   function sendResign() { send({ t: 'resign' }); }
   function sendRematch() { V.wantRematchMe = true; send({ t: 'rematch' }); }
+  function sendDrawOffer() { V.drawOfferFrom = V.seat; send({ t: 'draw_offer' }); }
+  function sendDrawReply(accept) { send({ t: 'draw_reply', accept: !!accept }); hide('vsDrawOffer'); V.drawOfferFrom = null; }
   function sendChat(quick, text) {
     var o = { t: 'chat' };
     if (quick) o.quick = quick; else o.text = text;
@@ -350,10 +388,13 @@
     var won = winner && winner.id && V.myId && (winner.id === V.myId);
     var reason = m.reason || 'draw';
     var name = winner ? (winner.handle || winner.name) : '';
+    var isDraw = (reason === 'draw' || reason === 'stalemate' ||
+      reason === 'draw-agreement' || reason === 'draw-fifty' ||
+      reason === 'draw-repetition' || reason === 'draw-material');
     var title, sub;
-    if (reason === 'draw' || reason === 'stalemate') {
+    if (isDraw) {
       title = 'DRAW';
-      sub = (reason === 'stalemate' ? 'STALEMATE' : 'NO WINNER') + ' · GAME OVER';
+      sub = reasonLabel(reason) + ' · GAME OVER';
     } else if (won) {
       title = 'YOU WIN';
       sub = reasonLabel(reason) + ' · ' + (name || 'OPPONENT');
@@ -365,7 +406,13 @@
     el('vsResultSub').textContent = sub;
   }
   function reasonLabel(r) {
-    return { checkmate: 'CHECKMATE', time: 'ON TIME', resign: 'RESIGNATION', left: 'OPPONENT LEFT', claim: 'CLAIMED' }[r] || (r || 'GAME OVER').toUpperCase();
+    return {
+      checkmate: 'CHECKMATE', time: 'ON TIME', resign: 'RESIGNATION', left: 'OPPONENT LEFT', claim: 'CLAIMED',
+      // SHOULD 7: specific draw reasons
+      'draw-agreement': 'BY AGREEMENT', 'draw-fifty': 'FIFTY-MOVE RULE',
+      'draw-repetition': 'THREEFOLD REPEAT', 'draw-material': 'INSUFFICIENT MATERIAL',
+      draw: 'DRAW', stalemate: 'STALEMATE'
+    }[r] || (r || 'GAME OVER').toUpperCase();
   }
 
   // chat chips (quick keys). Shown in the pause overlay + the chat drawer.
@@ -419,6 +466,13 @@
     rest('/api/versus/room', { game: 'checkmate' }).then(function (j) {
       V.room = j.room; V.code = j.code; V.ticket = j.ticket;
       V.seat = 'A'; V.opp = null; V.oppName = '—'; V.readySent = false;
+      // MUST 1: put ?vs=CODE in the URL so a host RELOAD rejoins the same room
+      // (reload = resync, not loss). replaceState (no history entry).
+      try {
+        var u = new URL(location.href);
+        u.searchParams.set('vs', V.code);
+        history.replaceState(null, '', u.toString());
+      } catch (e) { }
       showLobby();
       connect();
     }).catch(function (e) { toast('HOST FAILED: ' + e.message, 3000); });
@@ -476,6 +530,8 @@
   V.sendResume = sendResume;
   V.sendResign = sendResign;
   V.sendRematch = sendRematch;
+  V.sendDrawOffer = sendDrawOffer;
+  V.sendDrawReply = sendDrawReply;
 
   // ---- per-frame tick (called by the module's render loop) ----
   V.onFrame = function () {
@@ -524,6 +580,13 @@
     var gg = el('vsGG'); if (gg) gg.onclick = function () { sendChat('gg', null); };
     var bk = el('vsBack'); if (bk) bk.onclick = function () { endMatch(); location.reload(); };
     var cb = el('vsChatBtn'); if (cb) cb.onclick = openChat;
+    // MUST 4: RESIGN (confirm tap) + OFFER DRAW, in the chat drawer (no pause cost).
+    var rg = el('vsResign'); if (rg) rg.onclick = function () {
+      if (window.confirm('Resign this game?')) { sendResign(); }
+    };
+    var db = el('vsDrawBtn'); if (db) db.onclick = function () { sendDrawOffer(); };
+    var da = el('vsDrawAccept'); if (da) da.onclick = function () { sendDrawReply(true); };
+    var dd = el('vsDrawDecline'); if (dd) dd.onclick = function () { sendDrawReply(false); };
     var cc = el('vsChatClose'); if (cc) cc.onclick = function () { V.chatOpen = false; hide('vsChat'); };
     var cs = el('vsChatSend'); if (cs) cs.onclick = function () {
       var ti = el('vsChatText'); if (!ti) return;

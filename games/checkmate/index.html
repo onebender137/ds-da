@@ -414,7 +414,24 @@
       <input id="vsChatText" type="text" maxlength="80" placeholder="MESSAGE (anytime in chess)" autocomplete="off">
       <button id="vsChatSend" class="vsBtn">SEND</button>
     </div>
+    <!-- MUST 4: RESIGN + OFFER DRAW live here (no pause cost). -->
+    <div class="vsBtnRow" style="margin-top:8px">
+      <button id="vsDrawBtn" class="vsBtn ghost">OFFER DRAW</button>
+      <button id="vsResign" class="vsBtn danger">RESIGN</button>
+    </div>
     <button id="vsChatClose" class="vsBtn ghost">BACK</button>
+  </div>
+</div>
+
+<!-- ============ VERSUS DRAW OFFER (opponent offered a draw: accept/decline) ============ -->
+<div id="vsDrawOffer" class="vsOv hidden">
+  <div class="vsCard">
+    <div class="vsTitle" style="font-size:24px">DRAW OFFER</div>
+    <div class="vsSub" id="vsDrawSub">OPPONENT offers a draw</div>
+    <div class="vsBtnRow">
+      <button id="vsDrawAccept" class="vsBtn">ACCEPT</button>
+      <button id="vsDrawDecline" class="vsBtn ghost">DECLINE</button>
+    </div>
   </div>
 </div>
 
@@ -1187,7 +1204,11 @@ function renderVsClocks(){
   if (S.mode !== 'versus' || !S.vsClocks) return;
   let w = S.vsClocks.w, b = S.vsClocks.b;
   if (S.vsClockStartedAt > 0 && !S.paused){
-    const elapsed = Date.now() - S.vsClockStartedAt;
+    // SHOULD 6: skew-free. clockStartedAt is a SERVER timestamp; the client
+    // keeps offset = serverNow - Date.now() (from the last frame) so the
+    // active color ticks from the server's clock, not the local one.
+    const offset = (window.__cmVs && window.__cmVs.clockOffset) || 0;
+    const elapsed = (Date.now() + offset) - S.vsClockStartedAt;
     if (S.vsTurn === 'w') w = Math.max(0, S.vsClocks.w - elapsed);
     else b = Math.max(0, S.vsClocks.b - elapsed);
   }
@@ -1918,7 +1939,35 @@ function tick(now){
 // Render the DO's start frame: board from FEN, assign the local color,
 // auto-orient (black's seat flips the board so its pieces are at the bottom),
 // start the server-driven clock.
+// SHOULD 5: derive the captured trays from FEN material (start set minus
+// pieces on board). Each cap entry is a 2-char 'bP'/'wR'-style string (the
+// same shape the engine's move.cap uses), so buildCaptured() renders them.
+function capsFromFEN(fen){
+  const board = (fen || '').split(' ')[0] || '';
+  const count = (c, t) => board.split('/').join('').split('').filter(ch => ch === (c === 'w' ? t.toUpperCase() : t.toLowerCase())).length;
+  const START = { P: 8, R: 2, N: 2, B: 2, Q: 1 }; // kings are never captured
+  const caps = { w: [], b: [] }; // caps.w = black pieces white took; caps.b = white pieces black took
+  for (const t of Object.keys(START)) {
+    let missB = START[t] - count('b', t); // black pieces missing -> white captured them
+    for (let i = 0; i < missB; i++) caps.w.push('b' + t);
+    let missW = START[t] - count('w', t); // white pieces missing -> black captured them
+    for (let i = 0; i < missW; i++) caps.b.push('w' + t);
+  }
+  return caps;
+}
 window.__cmStartMatch = function(frame, seat){
+  // MUST 1: entering a live versus match sets S.mode='versus' (don't touch
+  // PROG.mode — the saved profile) and runs the versus UI setup (hide the
+  // menu, show the HUD/vsHud/move history). Works for a joiner opening
+  // ?vs=CODE and as a safety net on every start/welcome frame.
+  S.mode = 'versus';
+  // Hide the menu + show the game HUD. These use INLINE style.display (the
+  // solo flow sets menu.style.display='none' / hudTop.style.display='flex'),
+  // so classList won't override them — set the inline style directly.
+  const menu = document.getElementById('menu'); if (menu) menu.style.display = 'none';
+  const hud = document.getElementById('hudTop'); if (hud) hud.style.display = 'flex';
+  const vsHud = document.getElementById('vsHud'); if (vsHud) vsHud.classList.remove('hidden');
+  const mh = document.getElementById('moveHist'); if (mh) mh.classList.remove('hidden');
   S.state = Chess.fromFEN(frame.fen);
   S.vsColor = (frame.colors && frame.colors[seat]) || 'w';
   S.vsTurn = frame.turn || 'w';
@@ -1929,9 +1978,9 @@ window.__cmStartMatch = function(frame, seat){
   S.flipped = (S.vsColor === 'b');  // auto-orient (locked) — black's seat
   S.sel = -1; S.legal = [];
   S.allLegal = Chess.legalMoves(S.state);
-  S.caps = { w: [], b: [] };
+  S.caps = capsFromFEN(frame.fen);   // SHOULD 5
   S.phase = 'playing'; S.paused = false; S.vsMovePending = false;
-  placeAll(); refreshHighlights();
+  placeAll(); refreshHighlights(); buildCaptured();
   updateClocks();
   setStatus(S.vsTurn === S.vsColor ? 'YOUR MOVE' : 'OPPONENT TO MOVE');
   renderMoveHist();
@@ -1948,7 +1997,8 @@ window.__cmRenderState = function(frame){
   S.vsMovePending = false;
   S.sel = -1; S.legal = [];
   S.allLegal = Chess.legalMoves(S.state);
-  placeAll(); refreshHighlights();
+  S.caps = capsFromFEN(frame.fen);   // SHOULD 5: trays from FEN material
+  placeAll(); refreshHighlights(); buildCaptured();
   updateClocks();
   setStatus(S.vsTurn === S.vsColor ? 'YOUR MOVE' : 'OPPONENT TO MOVE', frame.san);
   renderMoveHist();
