@@ -146,9 +146,11 @@
       case 'rematch_offer': onRematchOffer(m); break;
       case 'chat': onChat(m); break;
       case 'reject': onReject(m); break;          // MUST 3: a dropped move — resync + clear pending
-      case 'draw_offered': onDrawOffered(m); break;  // MUST 4: opponent offered a draw
-      case 'draw_declined': onDrawDeclined(m); break; // MUST 4: my offer was declined
-      case 'draw_rejected': onDrawRejected(m); break; // MUST 4: my reply declined their offer (no-op state)
+      case 'draw_offered': onDrawOffered(m); break;  // opponent offered a draw
+      case 'draw_declined': onDrawDeclined(m); break; // my offer was declined (offerer)
+      case 'draw_declined_self': onDrawDeclinedSelf(m); break; // I declined (plain toast)
+      case 'draw_lapsed': onDrawLapsed(m); break;   // my offer lapsed (receiver moved)
+      case 'draw_lapsed_self': onDrawLapsedSelf(m); break; // overlay hides on the mover
       case 'snap_req': /* no-op: the board is FEN-deterministic, no snap to resend */ break;
       case 'pong': break;
       default: break;
@@ -306,15 +308,28 @@
     var sub = el('vsDrawSub');
     if (sub) sub.textContent = (V.oppName && V.oppName !== '—' ? V.oppName : 'OPPONENT') + ' offers a draw';
   }
+  // SHOULD FIX 6: only the OFFERER is told "your offer was declined"; the
+  // DECLINER gets a plain "DECLINED". (The DO sends draw_declined to the
+  // offerer and draw_declined_self to the decliner.)
   function onDrawDeclined(m) {
     V.drawOfferFrom = null;
     hide('vsDrawOffer');
-    toast('DRAW DECLINED', 2200);
+    toast('YOUR OFFER WAS DECLINED', 2200);
   }
-  function onDrawRejected() {
+  function onDrawDeclinedSelf() {
     V.drawOfferFrom = null;
     hide('vsDrawOffer');
-    toast('YOUR OFFER WAS DECLINED', 2200);
+    toast('DECLINED', 1600);
+  }
+  // SHOULD FIX 5: the offer lapsed because the receiver moved.
+  function onDrawLapsed() {
+    V.drawOfferFrom = null;
+    hide('vsDrawOffer');
+    toast('DRAW OFFER LAPSED', 2200);
+  }
+  function onDrawLapsedSelf() {
+    V.drawOfferFrom = null;
+    hide('vsDrawOffer');
   }
 
   // ---- client -> DO ----
@@ -582,10 +597,30 @@
     var gg = el('vsGG'); if (gg) gg.onclick = function () { sendChat('gg', null); };
     var bk = el('vsBack'); if (bk) bk.onclick = function () { endMatch(); location.reload(); };
     var cb = el('vsChatBtn'); if (cb) cb.onclick = openChat;
-    // MUST 4: RESIGN (confirm tap) + OFFER DRAW, in the chat drawer (no pause cost).
-    var rg = el('vsResign'); if (rg) rg.onclick = function () {
-      if (window.confirm('Resign this game?')) { sendResign(); }
-    };
+    // MUST 4: RESIGN (two-tap confirm) + OFFER DRAW, in the chat drawer (no
+    // pause cost). Android WebViews (Fundy) can auto-return false from
+    // window.confirm, so use an in-page two-tap confirm instead.
+    var rg = el('vsResign');
+    if (rg) {
+      var resignArmed = false, resignTimer = null;
+      rg.onclick = function () {
+        if (!resignArmed) {
+          resignArmed = true;
+          if (!rg.dataset.orig) rg.dataset.orig = rg.textContent;
+          rg.textContent = 'TAP AGAIN TO RESIGN';
+          resignTimer = setTimeout(function () {
+            resignArmed = false;
+            rg.textContent = rg.dataset.orig || 'RESIGN';
+            resignTimer = null;
+          }, 3000);
+        } else {
+          if (resignTimer) { clearTimeout(resignTimer); resignTimer = null; }
+          resignArmed = false;
+          rg.textContent = rg.dataset.orig || 'RESIGN';
+          sendResign();
+        }
+      };
+    }
     var db = el('vsDrawBtn'); if (db) db.onclick = function () { sendDrawOffer(); };
     var da = el('vsDrawAccept'); if (da) da.onclick = function () { sendDrawReply(true); };
     var dd = el('vsDrawDecline'); if (dd) dd.onclick = function () { sendDrawReply(false); };

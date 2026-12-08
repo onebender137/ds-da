@@ -261,6 +261,20 @@
   #moveHist .mhNum{ color:var(--dim,rgba(255,255,255,.4)); width:20px; flex:none; text-align:right; }
   #moveHist .mhSan{ color:#fff; }
   #moveHist .mhSan.cur{ color:var(--gold); font-weight:700; }
+  /* MUST FIX 3: on narrow (portrait) screens the right-middle 128px panel
+     covered board squares. Shrink it to a thin strip under the top bar showing
+     only the last 2-3 SAN (renderMoveHist auto-scrolls to the bottom). */
+  @media (max-width: 480px){
+    #moveHist{
+      top: calc(54px + env(safe-area-inset-top));
+      left: 8px; right: 8px;
+      transform: none;
+      width: auto;
+      max-height: 48px;
+    }
+    #moveHist .mhTitle{ padding:4px 0 3px; font-size:9px; letter-spacing:2px; }
+    #moveHist .mhList{ max-height:26px; padding:3px 8px; font-size:11px; line-height:1.5; }
+  }
 
   /* ---- promotion picker ---- */
   #promo{ position:fixed; inset:0; z-index:34; background:rgba(4,8,16,.7); display:flex; align-items:center; justify-content:center; }
@@ -518,22 +532,6 @@
 </div>
 
 <script src="./engine.js"></script><!-- pure chess engine (perft-verified) -->
-<script>
-// test-only: restore DSDA.account from localStorage so a ?vs=CODE reload can
-// auto-rejoin. In production the arcade account module (arcade-account.js)
-// persists the login and is loaded on every page; the checkmate game doesn't
-// include it, so this shim stands in for local two-tab testing.
-try {
-  var _cmAcc = JSON.parse(localStorage.getItem('cm_test_acc') || 'null');
-  if (_cmAcc) {
-    window.DSDA = window.DSDA || {};
-    window.DSDA.account = {
-      getToken: function () { return _cmAcc.tok; },
-      getAccount: function () { return { id: _cmAcc.id, handle: _cmAcc.handle }; }
-    };
-  }
-} catch (e) {}
-</script>
 <script src="./versus.js?v=1"></script><!-- online 1v1 VERSUS client (socket/protocol/UI over the DO); plain script, hooks the module via window.__cmVs -->
 <script type="importmap">
 {
@@ -793,19 +791,23 @@ function addCoordLabels(t){
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85 }));
     return m;
   };
-  // files: a on White's left (+x), h on the right (-x); on the NEAR frame edge
-  // (White's side). The HOME camera (y=12) is steep enough that the near frame rim is
-  // in-view, so the labels sit on the rim closest to the player. -PI/2 lays the strip
-  // flat; +PI about Z flips it so the glyphs read upright a→h.
-  const files = mk(['a','b','c','d','e','f','g','h'], 512, 64, true);
-  files.rotation.set(-Math.PI / 2, 0, Math.PI);
-  files.position.set(0, 0.015, -4.72);
+  // SHOULD FIX 8: when the board is flipped (Black's seat), the camera mirrors
+  // to the opposite side (board stays in world space), so the White-side labels
+  // read upside-down. Rebuild them upright from Black's perspective: files h→a
+  // on Black's near edge (z=+4.72), ranks 1→8 on Black's left (x=-4.72).
+  var flipped = !!(S && S.flipped);
+  var fileTexts = flipped ? ['h','g','f','e','d','c','b','a'] : ['a','b','c','d','e','f','g','h'];
+  var rankTexts = flipped ? ['1','2','3','4','5','6','7','8'] : ['8','7','6','5','4','3','2','1'];
+  var fileZ = flipped ? 4.72 : -4.72;
+  var rankX = flipped ? -4.72 : 4.72;
+  var zrot = flipped ? 0 : Math.PI; // upright from the near edge for that side
+  const files = mk(fileTexts, 512, 64, true);
+  files.rotation.set(-Math.PI / 2, 0, zrot);
+  files.position.set(0, 0.015, fileZ);
   boardGroup.add(files);
-  // ranks: 8 at the canvas top → 1 at the bottom; on the a-file side (+x).
-  // Same flat + Z-flip rotation so the digits read upright 1→8 bottom to top.
-  const ranks = mk(['8','7','6','5','4','3','2','1'], 64, 512, false);
-  ranks.rotation.set(-Math.PI / 2, 0, Math.PI);
-  ranks.position.set(4.72, 0.015, 0);
+  const ranks = mk(rankTexts, 64, 512, false);
+  ranks.rotation.set(-Math.PI / 2, 0, zrot);
+  ranks.position.set(rankX, 0.015, 0);
   boardGroup.add(ranks);
 }
 
@@ -1094,6 +1096,24 @@ function refreshHighlights(){
 }
 
 /* ============================== GAME FLOW ============================== */
+// MUST FIX 2: shared versus UI setup — used by BOTH the host path (startGame)
+// and the joiner path (__cmStartMatch). Shows the pause button + hint, sets
+// the clock labels from the player's color ("YOU · BLACK" / "OPP · WHITE"),
+// and shows the vs HUD + move history. `myColor` null -> neutral labels
+// (startGame runs before the color is known; __cmStartMatch re-runs it with
+// the real color and corrects the labels).
+function setupVersusUI(myColor){
+  var cw = $('clockW').querySelector('.clbl');
+  var cb = $('clockB').querySelector('.clbl');
+  if (myColor === 'b') { cw.textContent = 'OPP · WHITE'; cb.textContent = 'YOU · BLACK'; }
+  else if (myColor === 'w') { cw.textContent = 'YOU · WHITE'; cb.textContent = 'OPP · BLACK'; }
+  else { cw.textContent = 'WHITE'; cb.textContent = 'BLACK'; }
+  $('hint').innerHTML = 'ONLINE VERSUS · 5:00 + 3s · <b>P</b> pause · <b>arrows+Enter</b> keyboard · <b>C</b> camera';
+  $('hint').style.display = 'block';
+  $('pauseBtn').style.display = 'block';
+  $('vsHud').classList.remove('hidden');
+  $('moveHist').classList.remove('hidden');
+}
 function startGame(){
   S.state = Chess.newGame();
   S.sel = -1; S.legal = []; S.allLegal = Chess.legalMoves(S.state);
@@ -1121,9 +1141,7 @@ function startGame(){
   if (isVs) {
     // online 1v1: the DO owns the board + clocks — render from its frames.
     S.vsColor = null; S.vsClocks = null; S.vsClockStartedAt = 0; S.vsTurn = 'w'; S.vsMovePending = false;
-    $('clockW').querySelector('.clbl').textContent = 'WHITE';
-    $('clockB').querySelector('.clbl').textContent = 'BLACK';
-    $('hint').innerHTML = 'ONLINE VERSUS · 5:00 + 3s · <b>P</b> pause · <b>arrows+Enter</b> keyboard · <b>C</b> camera';
+    setupVersusUI(S.vsColor); // neutral labels; __cmStartMatch re-runs with the real color
     renderMoveHist();
   } else {
     $('clockW').querySelector('.clbl').textContent = 'YOU · WHITE';
@@ -1982,16 +2000,20 @@ window.__cmStartMatch = function(frame, seat){
   // so classList won't override them — set the inline style directly.
   const menu = document.getElementById('menu'); if (menu) menu.style.display = 'none';
   const hud = document.getElementById('hudTop'); if (hud) hud.style.display = 'flex';
-  const vsHud = document.getElementById('vsHud'); if (vsHud) vsHud.classList.remove('hidden');
-  const mh = document.getElementById('moveHist'); if (mh) mh.classList.remove('hidden');
   S.state = Chess.fromFEN(frame.fen);
   S.vsColor = (frame.colors && frame.colors[seat]) || 'w';
+  // MUST FIX 2: shared versus UI setup (pause button, hint, color-based clock
+  // labels "YOU · BLACK"/"OPP · WHITE", vsHud, moveHist) — same as the host path.
+  setupVersusUI(S.vsColor);
   S.vsTurn = frame.turn || 'w';
   S.vsClocks = frame.clocks || { w: 300000, b: 300000 };
   S.vsClockStartedAt = frame.clockStartedAt || 0;
   S.lastMove = frame.lastMove ? { f: frame.lastMove.f, t: frame.lastMove.t } : null;
   S.moveHist = (frame.moves || []).slice();
   S.flipped = (S.vsColor === 'b');  // auto-orient (locked) — black's seat
+  // SHOULD FIX 8: rebuild the board so the coordinate labels read upright from
+  // the player's side (addCoordLabels reads S.flipped).
+  if (S.theme) buildBoard(S.theme);
   S.sel = -1; S.legal = [];
   S.allLegal = Chess.legalMoves(S.state);
   S.caps = capsFromFEN(frame.fen);   // SHOULD 5
