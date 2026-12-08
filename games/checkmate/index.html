@@ -648,6 +648,21 @@ function gauntletDepth(stage, aiDeep){
   if (stage >= 5 && aiDeep) return 4;
   return 3;
 }
+// Per-difficulty search budgets (iterative deepening in ai.js). The NODE
+// budget is the replay-deterministic axis (same fen + seed + nodes → same
+// move); the ms budget is a phone safety valve, capped at 10% of the AI's
+// remaining clock (floor 200 ms) so Master can never flag itself thinking.
+const AI_BUDGETS = {
+  1: { nodes: 2000, ms: 150 },    // ROOKIE
+  2: { nodes: 8000, ms: 400 },    // CLUB
+  3: { nodes: 18000, ms: 900 },   // MASTER
+  4: { nodes: 45000, ms: 1500 },  // MASTER deep (S5+)
+};
+function aiBudget(){
+  const b = AI_BUDGETS[aiDepth()] || AI_BUDGETS[3];
+  const cap = (S.timeB > 0) ? Math.max(200, Math.round(S.timeB * 100)) : 0; // 10% of AI clock
+  return { nodes: b.nodes, ms: cap ? Math.min(b.ms, cap) : b.ms };
+}
 const GAUNTLET_KEY = 'dsda-checkmate-gauntlet-run';
 
 /* ============================== PROGRESS ============================== */
@@ -1740,7 +1755,7 @@ function bestAIMoveSync(){
   const s = S.state;
   const depth = aiDepth();
   if (window.ChessAI) {
-    const r = window.ChessAI.bestMove(Chess.toFEN(s), depth, aiSeed());
+    const r = window.ChessAI.bestMove(Chess.toFEN(s), depth, aiSeed(), aiBudget());
     return r.move;
   }
   const ms = Chess.legalMoves(s);
@@ -1785,7 +1800,7 @@ function scheduleAI(){
     if (S.paused) { scheduleAI(); return; } // defer the AI's turn while paused
     if (d.move) doMove(d.move, false);
   };
-  w.postMessage({ fen: Chess.toFEN(S.state), depth: aiDepth(), seed: aiSeed() });
+  w.postMessage({ fen: Chess.toFEN(S.state), depth: aiDepth(), seed: aiSeed(), budget: aiBudget() });
 }
 
 /* ============================== GAUNTLET RUN ============================== */
