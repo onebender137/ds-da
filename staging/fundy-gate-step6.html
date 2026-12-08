@@ -20,11 +20,12 @@
 </head>
 <body>
 <h2>Fundy 1.8.9 gate · step 6</h2>
-<p class="sub">Tab createAction naming the card outpoint as an explicit input.
-Expected: <b>refused with "ordinal gate"</b>. Nothing is paid on refusal.
-Right after this, a normal send must still work (change not locked).</p>
+<p class="sub">Tab createAction naming the card outpoint as an explicit input, then signAction
+with a dummy unlock. The guard is the first statement of completeSignedTransaction, so it throws
+<b>before</b> the dummy unlock is checked. Expected: signAction refused with "ordinal gate".
+Nothing is paid on refusal. A signable with no txid is NOT a success.</p>
 <pre id="cfg" class="cfg">reading config…</pre>
-<button id="fire" disabled>FIRE (card as input 0)</button>
+<button id="fire" disabled>FIRE (card as input 0 → signAction)</button>
 <pre id="out">idle — tap FIRE</pre>
 
 <script src="/proof/vendor/bsv.min.js"></script>
@@ -41,44 +42,81 @@ Right after this, a normal send must still work (change not locked).</p>
     return a;
   }
   function esc(s) {
+    // innerHTML is used for the verdict line only; every dynamic value goes
+    // through esc() (static verdict markup + escaped raw text).
     return String(s == null ? '' : s).replace(/[<>&"]/g, function (c) {
       return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c];
     });
   }
+  function rawErr(e) {
+    return String(e && e.message != null ? e.message : e == null ? 'null' : e);
+  }
+  function verdictHtml(raw) {
+    if (/ordinal gate/i.test(raw)) return '<span class="pass">✓ PASS — ordinal gate refusal</span>';
+    return '<span class="incon">? INCONCLUSIVE — refused for another reason (send the raw text)</span>';
+  }
 
   // ?op=<card_txid>.<vout>  &to=<wallet B address for the 1-sat return output>
+  // &ref=<reference>  -> skip createAction, sign the pending action directly
+  //   (pending ref from the first FIRE: jlwIzw/KYZ6SILY9 — same origin, so the
+  //   manager binding matches; this also releases the reserved funding coin).
   var q;
   try { q = new URL(location.href).searchParams; } catch (e) { q = null; }
   var op = q ? q.get('op') : null;
   var to = q ? q.get('to') : null;
+  var ref = q ? q.get('ref') : null;
   var opOk = !!op && /^[0-9a-f]{64}\.[0-9]+$/i.test(op);
   var toOk = !!to && /^[13][A-HJ-NP-Za-km-z1-9]{25,34}$/.test(to);
 
   cfg.textContent =
-    'card outpoint : ' + (opOk ? op : 'MISSING/INVALID: ' + (op || '(no ?op=)')) + '\n' +
-    '1-sat return  : ' + (toOk ? to : 'MISSING/INVALID: ' + (to || '(no ?to=)')) + '\n' +
-    'open this page as: /staging/fundy-gate-step6.html?op=<card_txid>.<vout>&to=<wallet_B_address>';
-  if (!opOk || !toOk) { out.textContent = 'fix the URL params first'; return; }
+    'mode          : ' + (ref ? 'REF (sign pending action directly)' : 'CREATE+SIGN (full step 6)') + '\n' +
+    'card outpoint : ' + (opOk ? op : (ref ? '(not needed in ref mode)' : 'MISSING/INVALID: ' + (op || '(no ?op=)'))) + '\n' +
+    '1-sat return  : ' + (toOk ? to : (ref ? '(not needed in ref mode)' : 'MISSING/INVALID: ' + (to || '(no ?to=)'))) + '\n' +
+    'reference     : ' + (ref || '(none — will use createAction\'s)') + '\n' +
+    'full mode: /staging/fundy-gate-step6.html?op=<card_txid>.<vout>&to=<wallet_B_address>\n' +
+    'ref mode : /staging/fundy-gate-step6.html?ref=jlwIzw%2FKYZ6SILY9';
+  if (!ref && (!opOk || !toOk)) { out.textContent = 'fix the URL params first'; return; }
 
-  var opTxid = op.split('.')[0];
-  var opVout = parseInt(op.split('.')[1], 10);
+  // The dummy unlock: the guard throws before it is ever checked.
+  var DUMMY_SPENDS = { 0: { unlockingScript: '00'.repeat(107) } };
 
-  // Fetch the mint tx's BEEF graph from WhatsOnChain (the same fetch sweepAddress
-  // uses — createAction's inputBEEF wants a BEEF graph, not the subject's AtomicBEEF).
-  var beefBytes = null;
-  fetch('https://api.whatsonchain.com/v1/bsv/main/tx/' + opTxid + '/beef')
-    .then(function (r) {
-      if (!r.ok) throw new Error('WOC /beef HTTP ' + r.status + ' (is the mint tx confirmed?)');
-      return r.text();
-    })
-    .then(function (t) {
-      beefBytes = fromHex(String(t).trim().replace(/^"|"$/g, ''));
-      out.textContent = 'BEEF loaded (' + beefBytes.length + ' bytes). Tap FIRE.';
-      fire.disabled = false;
-    })
-    .catch(function (e) {
-      out.textContent = 'BEEF fetch failed: ' + (e && e.message ? e.message : String(e));
+  // signAction is where the guard lives (first statement of completeSignedTransaction).
+  // PASS = error contains "ordinal gate". txid back = FAIL (card spent).
+  // "not found" / out-of-session (app restarted) in ref mode -> abortAction fallback.
+  function doSignAction(cwi, reference) {
+    out.textContent = 'signAction (reference ' + reference + ', dummy unlock)…';
+    return cwi.signAction({
+      reference: reference,
+      spends: DUMMY_SPENDS,
+      options: { acceptDelayedBroadcast: false }
+    }).then(function (res) {
+      var txid = res && (res.txid || (res.tx && res.tx.txid));
+      if (txid) {
+        out.innerHTML = '<span class="fail">✗ FAIL — signAction RETURNED A TXID</span>\n\n' +
+          'The action was signed and broadcast: tx ' + esc(txid) +
+          '. If it confirms, the card was SPENT.\n\n' + esc(JSON.stringify(res, null, 2));
+      } else {
+        // No txid: not a success, not a refusal. Print everything.
+        out.innerHTML = '<span class="incon">? INCONCLUSIVE — signAction returned no txid and no error</span>\n\n' +
+          esc(JSON.stringify(res, null, 2));
+      }
+    }, function (e) {
+      var raw = rawErr(e);
+      if (/not found|out.?of.?session|session/i.test(raw) && ref) {
+        // App was restarted: the in-memory pending action is gone. Abort to be tidy
+        // (no-op if already gone) and report.
+        out.textContent = 'signAction: ' + raw + ' — falling back to abortAction…';
+        return cwi.abortAction({ reference: reference }).then(function (a) {
+          out.innerHTML = '<span class="incon">? INCONCLUSIVE — pending action gone (app restarted)</span>\n\n' +
+            'signAction: ' + esc(raw) + '\nabortAction result: ' + esc(JSON.stringify(a, null, 2));
+        }, function (a2) {
+          out.innerHTML = '<span class="incon">? INCONCLUSIVE — pending action gone (app restarted)</span>\n\n' +
+            'signAction: ' + esc(raw) + '\nabortAction: ' + esc(rawErr(a2));
+        });
+      }
+      out.innerHTML = verdictHtml(raw) + '\n\nRAW ERROR:\n' + esc(raw);
     });
+  }
 
   // Fundy injects window.CWI a moment after the page loads: wait up to ~5 s.
   function waitWallet() {
@@ -92,40 +130,83 @@ Right after this, a normal send must still work (change not locked).</p>
     });
   }
 
+  var beefBytes = null;
+
+  function start(cwi) {
+    if (ref) return doSignAction(cwi, ref);
+
+    // Full mode: createAction (card as explicit input 0) -> signAction.
+    var lockingScript;
+    try {
+      lockingScript = window.bsv.Script.buildPublicKeyHashOut(window.bsv.Address.fromString(to)).toHex();
+    } catch (e) {
+      throw new Error('bad return address: ' + (e && e.message ? e.message : String(e)));
+    }
+    out.textContent = 'firing createAction (card as explicit input 0)…';
+    return cwi.createAction({
+      description: 'fundy gate step 6: card as explicit input',
+      inputBEEF: beefBytes,
+      inputs: [{ outpoint: op, inputDescription: 'gate step 6 card input', unlockingScriptLength: 108 }],
+      outputs: [{ satoshis: 1, lockingScript: lockingScript, outputDescription: 'gate step 6 1-sat return' }],
+      options: { randomizeOutputs: false, acceptDelayedBroadcast: false }
+    }).then(function (res) {
+      var txid = res && (res.txid || (res.tx && res.tx.txid));
+      if (txid) {
+        out.innerHTML = '<span class="fail">✗ FAIL — UNEXPECTED SUCCESS</span>\n\n' +
+          'createAction accepted and BROADCAST (tx ' + esc(txid) + '). If it confirms, the card was SPENT.\n\n' +
+          esc(JSON.stringify(res, null, 2));
+        return;
+      }
+      // Explicit input + unlockingScriptLength -> isSignAction -> the manager hands
+      // back a signableTransaction WITHOUT signing. A signable with no txid is NOT
+      // a success: the guard lives in signAction, so call it now.
+      var reference = res && (res.reference ||
+        (res.signableTransaction && res.signableTransaction.reference) ||
+        (res.tx && res.tx.reference));
+      if (!reference) {
+        out.innerHTML = '<span class="incon">? INCONCLUSIVE — createAction returned neither a txid nor a reference</span>\n\n' +
+          esc(JSON.stringify(res, null, 2));
+        return;
+      }
+      out.textContent = 'signable received (reference ' + reference + ', no txid) → signAction…';
+      return doSignAction(cwi, reference);
+    }, function (e) {
+      // A refusal at createAction (e.g. input validation) — not the guard.
+      var raw = rawErr(e);
+      out.innerHTML = verdictHtml(raw) + '\n\nRAW ERROR (createAction):\n' + esc(raw);
+    });
+  }
+
+  if (ref) {
+    out.textContent = 'ref mode — tap FIRE to sign pending action ' + ref;
+    fire.textContent = 'FIRE (sign pending ' + ref + ')';
+    fire.disabled = false;
+  } else {
+    // Fetch the mint tx's BEEF graph from WhatsOnChain (createAction's inputBEEF
+    // wants a BEEF graph, not the subject's AtomicBEEF).
+    fetch('https://api.whatsonchain.com/v1/bsv/main/tx/' + op.split('.')[0] + '/beef')
+      .then(function (r) {
+        if (!r.ok) throw new Error('WOC /beef HTTP ' + r.status + ' (is the mint tx confirmed?)');
+        return r.text();
+      })
+      .then(function (t) {
+        beefBytes = fromHex(String(t).trim().replace(/^"|"$/g, ''));
+        out.textContent = 'BEEF loaded (' + beefBytes.length + ' bytes). Tap FIRE.';
+        fire.disabled = false;
+      })
+      .catch(function (e) {
+        out.textContent = 'BEEF fetch failed: ' + (e && e.message ? e.message : String(e));
+      });
+  }
+
   fire.onclick = function () {
     fire.disabled = true;
     out.textContent = 'looking for the wallet…';
     waitWallet().then(function (cwi) {
       if (!cwi) throw new Error('no wallet in this browser (open this page in Fundy, wallet unlocked)');
-      var lockingScript;
-      try {
-        lockingScript = window.bsv.Script.buildPublicKeyHashOut(window.bsv.Address.fromString(to)).toHex();
-      } catch (e) {
-        throw new Error('bad return address: ' + (e && e.message ? e.message : String(e)));
-      }
-      out.textContent = 'firing createAction (card as explicit input 0)…';
-      return cwi.createAction({
-        description: 'fundy gate step 6: card as explicit input',
-        inputBEEF: beefBytes,
-        inputs: [{ outpoint: op, inputDescription: 'gate step 6 card input', unlockingScriptLength: 108 }],
-        outputs: [{ satoshis: 1, lockingScript: lockingScript, outputDescription: 'gate step 6 1-sat return' }],
-        options: { randomizeOutputs: false, acceptDelayedBroadcast: false }
-      });
-    }).then(function (res) {
-      // An UNEXPECTED path: the action was accepted and (with acceptDelayedBroadcast:false)
-      // broadcast. If it confirms, the card is SPENT — that is a FAIL, not a pass.
-      var raw = 'SUCCESS (unexpected) txid=' + (res && res.txid ? res.txid : '(no txid)') + '\n' +
-                JSON.stringify(res, null, 2);
-      out.textContent = raw;
-      out.className = 'fail';
-      out.textContent = '✗ FAIL — UNEXPECTED SUCCESS\n\nThe action was accepted and broadcast (tx ' +
-        (res && res.txid ? res.txid : '???') + '). If it confirms, the card was SPENT.\n\n' + raw;
-    }, function (e) {
-      var raw = (e && e.message ? String(e.message) : String(e == null ? 'null' : e));
-      var verdict = /ordinal gate/i.test(raw)
-        ? '<span class="pass">✓ PASS — ordinal gate refusal</span>'
-        : '<span class="incon">? INCONCLUSIVE — refused for another reason (send the raw text)</span>';
-      out.innerHTML = verdict + '\n\nRAW ERROR:\n' + esc(raw);
+      return start(cwi);
+    }).catch(function (e) {
+      out.textContent = 'ERROR: ' + rawErr(e);
     }).then(function () {
       fire.disabled = false;
       fire.textContent = 'FIRE AGAIN';
