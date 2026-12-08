@@ -33,6 +33,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # bytes and drop content-encoding, so a gzip body would reach the browser
         # without the Content-Encoding header and fail to decode.
         headers['Accept-Encoding'] = 'identity'
+        # Explicitly forward the auth + content headers on EVERY proxied /api
+        # request (GET and POST alike). urllib.request.Request re-capitalises
+        # header keys (Content-Type -> Content-type) and the board Worker's
+        # /api auth reads Authorization/dsda-token, so re-set them from the
+        # incoming request verbatim to guarantee they survive the round-trip.
+        for _hk in ('Authorization', 'Content-Type', 'dsda-token'):
+            _hv = self.headers.get(_hk)
+            if _hv is not None:
+                headers[_hk] = _hv
         # The local `wrangler dev` serves a WORKERS PREVIEW: it answers only for
         # the preview host, otherwise the edge returns "Invalid Workers Preview
         # configuration" (1031). Force that host ONLY when targeting the local
