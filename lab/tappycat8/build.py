@@ -12,7 +12,7 @@ s = open(src).read()
 marker = '<script>/* TREECHAT_ORDINAL_JS */</script>'
 assert s.count(marker) == 1, 'source must contain the library marker exactly once'
 lib = open(lib_from).read()
-if '<script>' in lib:   # pull the inlined library out of a previous build
+if '</script>' in lib:   # pull the inlined library out of a previous build (raw lib has no </script>; its comment does contain <script>)
     m = [b for b in re.findall(r'<script>([\s\S]*?)</script>', lib) if 'createTreechat' in b]
     assert len(m) == 1, 'could not find exactly one inlined treechat-ordinal.js'
     lib = m[0]
