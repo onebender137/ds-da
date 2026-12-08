@@ -1098,6 +1098,7 @@ function placeAll(){
     g.position.copy(piecePos(i));
     g.userData.idx = i;
     g.userData.color = b[i][0];
+    g.userData.type = b[i][1];
     pieceRoot.add(g);
   }
   buildCaptured(); // keep trays in the active piece set
@@ -1423,9 +1424,10 @@ function renderMoveHist(){
   el.scrollTop = el.scrollHeight;
 }
 function animateMove(m){
-  // find mover mesh
+  // find mover mesh (skip DYING meshes — a capture fade takes the mesh out of
+  // idx lookups the instant it starts, so a recapture can't match it)
   let mover = null;
-  for (const g of pieceRoot.children) if (g.userData.idx === m.f) { mover = g; break; }
+  for (const g of pieceRoot.children) if (!g.userData.dying && g.userData.idx === m.f) { mover = g; break; }
   // capture visual: remove the REAL captured piece from the board (fade it out).
   // The engine already took it out of state; the mesh was just left behind.
   if (m.cap) {
@@ -1433,13 +1435,15 @@ function animateMove(m){
     // en passant: the eaten pawn sits one rank "behind" the landing square
     const capIdx = m.ep ? m.t + (mc === 'w' ? 8 : -8) : m.t;
     let cap = null;
-    for (const g of pieceRoot.children) if (g !== mover && g.userData.idx === capIdx) { cap = g; break; }
+    for (const g of pieceRoot.children) if (g !== mover && !g.userData.dying && g.userData.idx === capIdx) { cap = g; break; }
     if (cap) {
+      cap.userData.idx = -1; cap.userData.dying = true; // out of every idx lookup NOW
       anims.push({ obj: cap, from: 1, to: 0, t0: performance.now(), dur: 220, fade: true, onDone: () => pieceRoot.remove(cap) });
     } else {
       // fallback: mesh missing — spawn a ghost at the captured square
       const ghost = getPieceMesh(S.piece, m.cap[0], m.cap[1]);
       ghost.position.copy(piecePos(capIdx));
+      ghost.userData.dying = true;
       pieceRoot.add(ghost);
       anims.push({ obj: ghost, from: 1, to: 0, t0: performance.now(), dur: 220, fade: true, onDone: () => pieceRoot.remove(ghost) });
     }
@@ -1454,11 +1458,33 @@ function animateMove(m){
         const ng = getPieceMesh(S.piece, mover.userData.color || 'w', m.p);
         ng.position.copy(to);
         const c = mover.userData.color || 'w';
-        ng.userData.idx = m.t; ng.userData.color = c;
+        ng.userData.idx = m.t; ng.userData.color = c; ng.userData.type = m.p;
         pieceRoot.remove(mover); pieceRoot.add(ng);
       }
     },
   });
+}
+// Mesh-resync safety net: when the anim queue empties, the meshes must match
+// S.state exactly (one mesh per occupied square, right color+type). Any
+// mismatch -> full rebuild. Should never fire.
+function meshResync(){
+  if (!S.state) return;
+  const b = S.state.board;
+  const expect = new Map();
+  for (let i = 0; i < 64; i++) if (b[i]) expect.set(i, b[i][0] + b[i][1]);
+  const seen = new Map();
+  for (const g of pieceRoot.children) {
+    if (g.userData.dying || g.userData.idx === undefined || g.userData.idx < 0) continue;
+    seen.set(g.userData.idx, (g.userData.color || '') + (g.userData.type || ''));
+  }
+  if (expect.size !== seen.size) {
+    console.log('[mesh-resync] count mismatch: state', expect.size, 'meshes', seen.size);
+    placeAll(); return;
+  }
+  for (const [i, v] of expect) if (seen.get(i) !== v) {
+    console.log('[mesh-resync] mismatch at sq', i, ': mesh', seen.get(i) ?? 'none', 'state', v);
+    placeAll(); return;
+  }
 }
 
 /* ============================== INPUT ============================== */
@@ -1473,7 +1499,7 @@ function pickSquare(ev){
   if (pieceHit) {
     let o = pieceHit.object;
     while (o && o.userData.idx === undefined) o = o.parent;
-    if (o && o.userData.idx !== undefined) return o.userData.idx;
+    if (o && o.userData.idx !== undefined && !o.userData.dying) return o.userData.idx;
   }
   const hit = raycaster.intersectObject(hitPlane)[0];
   if (!hit) return -1;
@@ -1787,18 +1813,27 @@ function scheduleAI(){
     }, 240 + Math.random() * 420);
     return;
   }
+  const tAsk = performance.now();
   w.onmessage = function (e) {
     const d = e.data || {};
     if (gen !== S.gameGen || S.phase !== 'playing') { S.aiThinking = false; return; }
-    S.aiThinking = false;
-    // Track ms/move for the gauntlet's "go deep from stage 5" decision.
-    if (S.mode === 'gauntlet' && S.run && d.ms) {
-      if (d.ms > S.run.maxMs) S.run.maxMs = d.ms;
-      if (S.run.stage >= 5) S.run.aiDeep = S.run.maxMs < 1500;
-      saveRun();
-    }
-    if (S.paused) { scheduleAI(); return; } // defer the AI's turn while paused
-    if (d.move) doMove(d.move, false);
+    // Minimum reply delay: hold the worker's move until >= 350 ms after the
+    // player's move (feel + lets the move/capture anims settle — the old
+    // main-thread path waited 240-660 ms, the bare worker path didn't).
+    const apply = () => {
+      if (gen !== S.gameGen || S.phase !== 'playing') { S.aiThinking = false; return; }
+      S.aiThinking = false;
+      // Track ms/move for the gauntlet's "go deep from stage 5" decision.
+      if (S.mode === 'gauntlet' && S.run && d.ms) {
+        if (d.ms > S.run.maxMs) S.run.maxMs = d.ms;
+        if (S.run.stage >= 5) S.run.aiDeep = S.run.maxMs < 1500;
+        saveRun();
+      }
+      if (S.paused) { scheduleAI(); return; } // defer the AI's turn while paused
+      if (d.move) doMove(d.move, false);
+    };
+    const wait = 350 - (performance.now() - tAsk);
+    if (wait > 0) setTimeout(apply, wait); else apply();
   };
   w.postMessage({ fen: Chess.toFEN(S.state), depth: aiDepth(), seed: aiSeed(), budget: aiBudget() });
 }
@@ -2251,6 +2286,8 @@ function tick(now){
     else a.obj.position.lerpVectors(a.from, a.to, e);
     if (t >= 1) { anims.splice(i, 1); a.onDone && a.onDone(); }
   }
+  // safety net: anim queue empty -> meshes must match S.state (see meshResync)
+  if (anims.length === 0) meshResync();
   // camera: smooth chase toward active preset × zoom, + subtle parallax + idle drift
   if (camera && !camFrozen) {
     let target = CAM_PRESETS[camIdx].pos.clone().multiplyScalar(camZoom * camFit());
@@ -2418,6 +2455,28 @@ window.__tl = {
   capCount(){ return capGroup ? capGroup.children.length : -1; },
   setMode(m){ S.mode = (m === 'versus' ? 'versus' : m === 'gauntlet' ? 'gauntlet' : 'ai'); PROG.mode = S.mode; saveProg(); refreshMenuPickers(); return S.mode; },
   getMode(){ return S.mode; },
+  // Fast-recapture repro (Bender's gauntlet bug): Qxe6+ then Qxe6 at +60 ms,
+  // i.e. the recapture lands mid-fade of the first capture (220 ms fade).
+  // Exactly ONE live mesh may sit on e6 afterwards.
+  recapTest(){
+    return new Promise((resolve) => {
+      const prevMode = S.mode;
+      S.mode = 'versus'; // server-driven: no AI reply to disturb the board
+      this.fen('4k3/8/3qp3/8/8/7Q/8/4K3 w - - 0 1');
+      const m1 = this.move('h3', 'e6');  // Qxe6+ — pawn fades out (220 ms)
+      setTimeout(() => {
+        const m2 = this.move('d5', 'e6'); // Qxe6 at +60 ms (mid-fade recapture)
+        const e6 = 20; // e6 = row 2, file 4
+        let live = 0, dying = 0;
+        for (const g of pieceRoot.children) {
+          if (g.userData.dying) dying++;
+          else if (g.userData.idx === e6) live++;
+        }
+        S.mode = prevMode;
+        resolve({ m1, m2, liveOnE6: live, dying });
+      }, 60);
+    });
+  },
   gauntletStart(){ startGauntletRun(); return S.run ? S.run.stage : null; },
   gauntletRun(){ return S.run; },
   gauntletContinue(){ if (S.run && S.run.stage) startGauntletStage(S.run.stage + 1); return S.run ? S.run.stage : null; },
