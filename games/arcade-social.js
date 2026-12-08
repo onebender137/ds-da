@@ -536,6 +536,11 @@
      baseline, open tabs don't double up, and backdated manual restores (old `d`)
      never fire. Mute: DSDA.champs.mute(true) — the hall ticker has a 🔔 toggle.   */
   var CHAMP_KEY = 'dsda-champs', CHAMP_MUTE = 'dsda-champ-mute', CHAMP_FRESH = 6 * 3600e3;
+  // Soft-launch skip list: board keys that exist in /api/board/all but are NOT
+  // public cabinets yet. The champ watch iterates every /api/board/all key, so a
+  // soft-launched board would otherwise fire "👑 … is the new champ!" toasts
+  // before launch. Add a key here while it's unlisted; REMOVE it at public launch.
+  var CHAMP_SKIP = { checkmate: 1 };
   var MODE_LABEL = { master: 'Masters', initiate: 'Initiates', casual: 'Casual', standard: 'Standard',
     overpressure: 'Overpressure', breeze: 'Breeze', storm: 'Storm', journey: '' };
   function boardName(id) {
@@ -572,6 +577,7 @@
         var first = !seen || typeof seen !== 'object'; seen = first ? {} : seen;
         var news = [], now = Date.now();
         Object.keys(all).forEach(function (id) {
+          if (CHAMP_SKIP[id]) return; // soft-launched / unlisted board
           var b = all[id], t = b && b.top && b.top[0];
           if (!t || !(t.s > 0)) return;
           var sig = t.s + '|' + t.d, prev = seen[id];
