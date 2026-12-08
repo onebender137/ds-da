@@ -93,7 +93,10 @@
     { id: 'links-under', icon: '⛳', name: 'Under Par', desc: 'Links: finish a course under par', cab: 'links' },
     { id: 'links-pro', icon: '🏌️', name: 'Pro Tour', desc: 'Links: finish a top-difficulty course', cab: 'links' },
     { id: 'hustlers-shark', icon: '🦈', name: 'Shark Bait', desc: 'Hustlers: beat the Shark', cab: 'hustlers' },
-    { id: 'hustlers-runout', icon: '🎱', name: 'Run the Table', desc: 'Hustlers: break and run', cab: 'hustlers' }
+    { id: 'hustlers-runout', icon: '🎱', name: 'Run the Table', desc: 'Hustlers: break and run', cab: 'hustlers' },
+    { id: 'checkmate-first-win', icon: '♟️', name: 'First Win', desc: 'Checkmate: beat the AI on any difficulty (practice or gauntlet)', cab: 'checkmate' },
+    { id: 'checkmate-grandmaster', icon: '♛', name: 'Grandmaster', desc: 'Checkmate: beat Master (practice Master or gauntlet stage 3+)', cab: 'checkmate' },
+    { id: 'checkmate-mate', icon: '💀', name: 'Checkmate', desc: 'Checkmate: win an online match by mate', cab: 'checkmate' }
   ];
   var BADGE_BY_ID = {};
   BADGES.forEach(function (b) { BADGE_BY_ID[b.id] = b; });

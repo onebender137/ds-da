@@ -157,7 +157,11 @@
   .board-overlay-card{ background:rgba(10,22,40,.95); border:1px solid rgba(255,255,255,.18); border-radius:16px;
     padding:22px 24px; width:min(420px,92vw); }
   .go-board-title{ font-size:12px; letter-spacing:3px; color:var(--gold); font-weight:800; margin-bottom:12px; text-align:center; }
-  .go-board{ max-height:300px; overflow-y:auto; }
+  /* flex-shrink:0 so the TOP 10 box is never squeezed to a sliver with its own
+     scrollbar — no max-height/overflow here: the box sizes to all 10 rows and
+     the #gameover screen scrolls when the content is taller than the viewport
+     (see .goInner{margin:auto}). */
+  .go-board{ flex-shrink:0; }
   .go-board-row{ display:flex; align-items:center; gap:10px; padding:7px 8px; border-bottom:1px solid rgba(255,255,255,.07); font-size:14px; }
   .go-board-row .rk{ width:26px; color:var(--dim); font-weight:800; }
   .go-board-row:first-child .rk{ color:var(--gold); }
@@ -165,14 +169,42 @@
   .go-board-row .ss{ color:var(--muted); font-variant-numeric:tabular-nums; }
   .go-board-row .member-badge{ color:var(--gold); margin-right:5px; font-size:11px; }
   .go-board-empty{ color:var(--dim); font-size:12px; text-align:center; padding:18px 0; letter-spacing:1px; }
+  .go-board-row .stage{ color:var(--gold); font-weight:800; font-size:11px; letter-spacing:1px; min-width:26px; text-align:right; }
   #boardClose{ margin-top:14px; width:100%; background:transparent; border:1px solid rgba(255,255,255,.3); color:#fff; border-radius:9px;
     padding:9px; font-family:inherit; font-size:12px; font-weight:800; letter-spacing:2px; cursor:pointer; }
   #boardClose:hover{ border-color:#fff; }
 
-  /* ---- game over ---- */
-  #gameover{ position:fixed; inset:0; z-index:32; background:rgba(4,8,16,.9); display:flex; flex-direction:column;
-    align-items:center; justify-content:center; overflow-y:auto; padding:20px 16px; backdrop-filter:blur(6px); }
+  /* ---- gauntlet stage-clear card (between games) ---- */
+  #stageclear{ position:fixed; inset:0; z-index:37; background:rgba(4,8,16,.88); display:flex; align-items:center;
+    justify-content:center; overflow-y:auto; padding:18px 16px; backdrop-filter:blur(7px); }
+  #stageclear.hidden{ display:none; }
+  .scCard{ width:min(400px,94vw); background:linear-gradient(180deg,rgba(14,24,44,.98),rgba(7,12,24,.98));
+    border:1px solid rgba(201,162,39,.5); border-radius:16px; padding:24px 24px 20px; text-align:center;
+    box-shadow:0 24px 70px rgba(0,0,0,.6),0 0 44px rgba(201,162,39,.16); }
+  .scTitle{ font-family:'Bungee',cursive; font-size:30px; color:#fff; letter-spacing:2px; text-shadow:0 0 20px rgba(201,162,39,.6); }
+  .scScore{ font-size:48px; font-weight:900; color:var(--gold); font-variant-numeric:tabular-nums; margin-top:6px;
+    text-shadow:0 0 22px rgba(201,162,39,.5); }
+  .scBreakdown{ margin-top:8px; font-size:11px; letter-spacing:1px; color:var(--muted); text-align:center; line-height:1.7; }
+  .scBreakdown b{ color:#fff; }
+  .scRun{ font-size:14px; letter-spacing:3px; color:#fff; font-weight:800; margin-top:4px; }
+  .scNext{ font-size:11px; letter-spacing:2px; color:var(--dim); font-weight:700; margin-top:10px;
+    padding:8px 10px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.12); border-radius:9px; }
+  .scNext b{ color:var(--gold); }
+  .scBtns{ display:flex; gap:8px; margin-top:16px; }
+  .scBtns button{ flex:1; font-family:'Bungee',cursive; font-size:14px; letter-spacing:2px; border-radius:11px; padding:13px; cursor:pointer; }
+  #scContinue{ background:var(--gold); color:#0a1628; border:none; box-shadow:0 4px 0 #7a5f14; }
+  #scContinue:active{ transform:translateY(2px); box-shadow:0 1px 0 #7a5f14; }
+  #scBank{ background:transparent; border:1px solid rgba(255,255,255,.35); color:#fff; }
+  #scBank:hover{ border-color:#fff; }
+
+  /* ---- game over ----
+     display:flex + .goInner{margin:auto}: centers when it fits, and when the
+     content is taller than the viewport the SCREEN scrolls (top stays
+     reachable) instead of the centered column clipping its top. */
+  #gameover{ position:fixed; inset:0; z-index:32; background:rgba(4,8,16,.9); display:flex;
+    overflow-y:auto; padding:20px 16px; backdrop-filter:blur(6px); }
   #gameover.hidden{ display:none; }
+  .goInner{ margin:auto; display:flex; flex-direction:column; align-items:center; width:100%; }
   .go-title{ font-family:'Bungee',cursive; font-size:clamp(34px,7vw,54px); color:#fff; letter-spacing:2px;
     text-shadow:0 0 26px rgba(201,162,39,.6); text-align:center; }
   .go-sub{ font-size:12px; letter-spacing:3px; color:var(--dim); font-weight:700; margin-top:6px; text-align:center; }
@@ -458,6 +490,9 @@
     <p>Beat the AI. You play <b>White</b> on a <b>5:00 + 3s</b> chess clock. Win fast and clean to bank a bigger score —
     difficulty sets the base, your <b>leftover time</b> and <b>fewer moves</b> add bonuses. Losses score zero.
     Wins unlock <b>rarer boards and piece sets</b>.</p>
+    <p style="margin-top:8px"><b>GAUNTLET</b> is the ranked ladder: a run of games, one <b>uncapped</b> score.
+    Win to advance ROOKIE → CLUB → MASTER on tighter clocks — a loss ends the run.
+    Your best run posts to the board.</p>
     <h3>BOARD</h3>
     <div class="picker" id="boardPicker"></div>
     <h3>PIECES</h3>
@@ -501,6 +536,7 @@
 
 <!-- game over -->
 <div id="gameover" class="hidden">
+  <div class="goInner">
   <div class="go-title" id="goTitle">CHECKMATE</div>
   <div class="go-sub" id="goSub">YOU WIN</div>
   <div id="goScoreWrap">
@@ -524,6 +560,22 @@
     <button id="goAgain">PLAY AGAIN</button>
     <button id="goMenu">MENU</button>
   </div>
+  </div>
+</div>
+
+<!-- gauntlet stage-clear card (between games: CONTINUE / BANK & END) -->
+<div id="stageclear" class="hidden">
+  <div class="scCard">
+    <div class="scTitle" id="scStage">STAGE 1 CLEAR</div>
+    <div class="scScore" id="scScore">+100</div>
+    <div class="scBreakdown" id="scBreakdown"></div>
+    <div class="scRun" id="scRun">RUN 100</div>
+    <div class="scNext" id="scNext">NEXT: CLUB 5:00+3</div>
+    <div class="scBtns">
+      <button id="scContinue">CONTINUE</button>
+      <button id="scBank">BANK &amp; END</button>
+    </div>
+  </div>
 </div>
 
 <!-- promotion picker -->
@@ -532,7 +584,8 @@
 </div>
 
 <script src="./engine.js"></script><!-- pure chess engine (perft-verified) -->
-<script src="./versus.js?v=1"></script><!-- online 1v1 VERSUS client (socket/protocol/UI over the DO); plain script, hooks the module via window.__cmVs -->
+<script src="./ai.js?v=2"></script><!-- AI search (PST + alpha-beta + quiescence + seeded RNG) — main-thread fallback when the Worker can't load -->
+<script src="./versus.js?v=2"></script><!-- online 1v1 VERSUS client (socket/protocol/UI over the DO); plain script, hooks the module via window.__cmVs -->
 <script type="importmap">
 {
   "imports": {
@@ -579,7 +632,51 @@ const DIFFS = {
   master: { name:'MASTER', sub:'brutal · base 500', base:500, depth:3 },
 };
 const GAME_ID = 'checkmate';
+const GAUNTLET_BOARD_ID = 'checkmate_gauntlet';
 const CLOCK_START = 300, CLOCK_INC = 3, PAR_MOVES = 40;
+
+/* ================= GAUNTLET — ranked ladder =================
+ * One uncapped run score. Win to advance; a loss/draw/leave ends the run.
+ * You're White every game. Stage base: S1 100, S2 250, S3 500, S4+ 500+150*(n-3).
+ * Clocks tighten from stage 4: 4:00+2, 3:00+2, 2:00+1, 1:30+1 floor.
+ */
+const GAUNTLET_STAGES = [
+  { n:1, label:'ROOKIE', diff:'rookie', clock:300, inc:3, base:100  },
+  { n:2, label:'CLUB',   diff:'club',   clock:300, inc:3, base:250  },
+  { n:3, label:'MASTER', diff:'master', clock:300, inc:3, base:500  },
+  { n:4, label:'MASTER', diff:'master', clock:240, inc:2, base:650  },
+  { n:5, label:'MASTER', diff:'master', clock:180, inc:2, base:800  },
+  { n:6, label:'MASTER', diff:'master', clock:120, inc:1, base:950  },
+  { n:7, label:'MASTER', diff:'master', clock:90,  inc:1, base:1100 },
+];
+function gauntletStage(n){
+  if (n >= 1 && n <= GAUNTLET_STAGES.length) return GAUNTLET_STAGES[n - 1];
+  return { n: n, label:'MASTER', diff:'master', clock:90, inc:1, base:500 + 150 * (n - 3) };
+}
+// AI depth for a gauntlet stage. From stage 5, go one ply deeper (depth 4)
+// ONLY if the measured search stayed under ~1.5 s/move (S.run.aiDeep).
+function gauntletDepth(stage, aiDeep){
+  if (stage <= 1) return 1;
+  if (stage === 2) return 2;
+  if (stage >= 5 && aiDeep) return 4;
+  return 3;
+}
+// Per-difficulty search budgets (iterative deepening in ai.js). The NODE
+// budget is the replay-deterministic axis (same fen + seed + nodes → same
+// move); the ms budget is a phone safety valve, capped at 10% of the AI's
+// remaining clock (floor 200 ms) so Master can never flag itself thinking.
+const AI_BUDGETS = {
+  1: { nodes: 2000, ms: 150 },    // ROOKIE
+  2: { nodes: 8000, ms: 400 },    // CLUB
+  3: { nodes: 18000, ms: 900 },   // MASTER
+  4: { nodes: 45000, ms: 1500 },  // MASTER deep (S5+)
+};
+function aiBudget(){
+  const b = AI_BUDGETS[aiDepth()] || AI_BUDGETS[3];
+  const cap = (S.timeB > 0) ? Math.max(200, Math.round(S.timeB * 100)) : 0; // 10% of AI clock
+  return { nodes: b.nodes, ms: cap ? Math.min(b.ms, cap) : b.ms };
+}
+const GAUNTLET_KEY = 'dsda-checkmate-gauntlet-run';
 
 /* ============================== PROGRESS ============================== */
 const PROG_KEY = 'dsda-checkmate-progress';
@@ -992,6 +1089,8 @@ const S = {
   vsClockStartedAt: 0,    // ms epoch the active clock last started ticking (0 = frozen/paused)
   vsTurn: 'w',            // 'w' | 'b' — the active color from the DO
   vsMovePending: false,   // a move intent is in flight (input locked until the state frame)
+  // ---- gauntlet (ranked run) — localStorage-persisted so a dead tab can post ----
+  run: null,              // { stage, runScore, banked:[{stage,score}], seed, moves:[], aiDeep, maxMs, posted, inGame }
 };
 // Which color the local human may move: always White vs AI; the player's assigned
 // color in versus (the DO owns legality — this only gates local input).
@@ -1012,6 +1111,7 @@ function placeAll(){
     g.position.copy(piecePos(i));
     g.userData.idx = i;
     g.userData.color = b[i][0];
+    g.userData.type = b[i][1];
     pieceRoot.add(g);
   }
   buildCaptured(); // keep trays in the active piece set
@@ -1153,6 +1253,9 @@ function startGame(){
   callout('CHECKMATE', isVs ? 'ONLINE VERSUS · 5:00 + 3s' : '5:00 + 3s · ' + DIFFS[S.diff].name);
 }
 function toMenu(){
+  // GAUNTLET: leaving mid-run (menu / reload / close) = the current game is a
+  // loss — the run ends and the banked score posts (no reload-to-escape).
+  if (S.mode === 'gauntlet' && S.run && !S.run.posted) endGauntletRun('loss');
   S.phase = 'menu';
   S.paused = false;
   $('hudTop').style.display = 'none';
@@ -1292,6 +1395,11 @@ function doMove(m, byPlayer){
   if (m.cap) { (mover === 'w' ? S.caps.w : S.caps.b).push(m.cap); buildCaptured(); }
   S.lastMove = { f: m.f, t: m.t };
   S.moveHist.push(san); renderMoveHist();
+  // gauntlet: record every ply with the run (seed + move list = replay-verifyable)
+  if (S.mode === 'gauntlet' && S.run) {
+    const g = S.run.moves[S.run.moves.length - 1];
+    if (g) { g.moves.push(san); saveRun(); }
+  }
   // clock increment goes to the side that MOVED (mover's color), not "byPlayer"
   if (mover === 'w') S.timeW += CLOCK_INC; else S.timeB += CLOCK_INC;
   if (byPlayer) S.moves++;
@@ -1329,9 +1437,10 @@ function renderMoveHist(){
   el.scrollTop = el.scrollHeight;
 }
 function animateMove(m){
-  // find mover mesh
+  // find mover mesh (skip DYING meshes — a capture fade takes the mesh out of
+  // idx lookups the instant it starts, so a recapture can't match it)
   let mover = null;
-  for (const g of pieceRoot.children) if (g.userData.idx === m.f) { mover = g; break; }
+  for (const g of pieceRoot.children) if (!g.userData.dying && g.userData.idx === m.f) { mover = g; break; }
   // capture visual: remove the REAL captured piece from the board (fade it out).
   // The engine already took it out of state; the mesh was just left behind.
   if (m.cap) {
@@ -1339,13 +1448,15 @@ function animateMove(m){
     // en passant: the eaten pawn sits one rank "behind" the landing square
     const capIdx = m.ep ? m.t + (mc === 'w' ? 8 : -8) : m.t;
     let cap = null;
-    for (const g of pieceRoot.children) if (g !== mover && g.userData.idx === capIdx) { cap = g; break; }
+    for (const g of pieceRoot.children) if (g !== mover && !g.userData.dying && g.userData.idx === capIdx) { cap = g; break; }
     if (cap) {
+      cap.userData.idx = -1; cap.userData.dying = true; // out of every idx lookup NOW
       anims.push({ obj: cap, from: 1, to: 0, t0: performance.now(), dur: 220, fade: true, onDone: () => pieceRoot.remove(cap) });
     } else {
       // fallback: mesh missing — spawn a ghost at the captured square
       const ghost = getPieceMesh(S.piece, m.cap[0], m.cap[1]);
       ghost.position.copy(piecePos(capIdx));
+      ghost.userData.dying = true;
       pieceRoot.add(ghost);
       anims.push({ obj: ghost, from: 1, to: 0, t0: performance.now(), dur: 220, fade: true, onDone: () => pieceRoot.remove(ghost) });
     }
@@ -1360,11 +1471,38 @@ function animateMove(m){
         const ng = getPieceMesh(S.piece, mover.userData.color || 'w', m.p);
         ng.position.copy(to);
         const c = mover.userData.color || 'w';
-        ng.userData.idx = m.t; ng.userData.color = c;
+        ng.userData.idx = m.t; ng.userData.color = c; ng.userData.type = m.p;
         pieceRoot.remove(mover); pieceRoot.add(ng);
       }
     },
   });
+}
+// Mesh-resync safety net: when the anim queue empties, the meshes must match
+// S.state exactly (one mesh per occupied square, right color+type). Any
+// mismatch -> full rebuild. Should never fire.
+function meshResync(){
+  if (!S.state) return;
+  // VERSUS: the DO's state frames are authoritative — local state lags the
+  // visual tween by design, so a local resync would fight the server.
+  if (S.mode === 'versus') return;
+  const b = S.state.board;
+  const expect = new Map();
+  for (let i = 0; i < 64; i++) if (b[i]) expect.set(i, b[i][0] + b[i][1]);
+  const seen = new Map();
+  for (const g of pieceRoot.children) {
+    if (g.userData.dying || g.userData.idx === undefined || g.userData.idx < 0) continue;
+    seen.set(g.userData.idx, (g.userData.color || '') + (g.userData.type || ''));
+  }
+  if (expect.size !== seen.size) {
+    console.log('[mesh-resync] count mismatch: state', expect.size, 'meshes', seen.size,
+      '| phase', S.phase, '| fen', S.state ? Chess.toFEN(S.state) : 'null');
+    placeAll(); return;
+  }
+  for (const [i, v] of expect) if (seen.get(i) !== v) {
+    console.log('[mesh-resync] mismatch at sq', i, ': mesh', seen.get(i) ?? 'none', 'state', v,
+      '| phase', S.phase, '| fen', S.state ? Chess.toFEN(S.state) : 'null');
+    placeAll(); return;
+  }
 }
 
 /* ============================== INPUT ============================== */
@@ -1379,7 +1517,7 @@ function pickSquare(ev){
   if (pieceHit) {
     let o = pieceHit.object;
     while (o && o.userData.idx === undefined) o = o.parent;
-    if (o && o.userData.idx !== undefined) return o.userData.idx;
+    if (o && o.userData.idx !== undefined && !o.userData.dying) return o.userData.idx;
   }
   const hit = raycaster.intersectObject(hitPlane)[0];
   if (!hit) return -1;
@@ -1639,9 +1777,31 @@ function search(s, depth, alpha, beta){
   return best;
 }
 const inCheckSide = s => Chess.inCheck(s, s.turn);
-function bestAIMove(){
+
+/* ---- AI: runs in a Web Worker so the 3D board never freezes on phones ---- */
+let aiWorker = null;
+function getAIWorker(){
+  if (aiWorker) return aiWorker;
+  try { aiWorker = new Worker('ai-worker.js?v=2'); } catch (e) { aiWorker = null; }
+  return aiWorker;
+}
+function aiDepth(){
+  if (S.mode === 'gauntlet' && S.run) return gauntletDepth(S.run.stage, S.run.aiDeep);
+  return DIFFS[S.diff].depth;
+}
+function aiSeed(){
+  // Per-run seed (+ per-ply salt) so a gauntlet run is replay-verifyable.
+  if (S.mode === 'gauntlet' && S.run) return (S.run.seed + S.moves * 7919) >>> 0;
+  return (Math.random() * 0xffffffff) >>> 0;
+}
+// Fallback if the Worker can't load (file:// or blocked): main-thread search.
+function bestAIMoveSync(){
   const s = S.state;
-  const depth = DIFFS[S.diff].depth;
+  const depth = aiDepth();
+  if (window.ChessAI) {
+    const r = window.ChessAI.bestMove(Chess.toFEN(s), depth, aiSeed(), aiBudget());
+    return r.move;
+  }
   const ms = Chess.legalMoves(s);
   if (!ms.length) return null;
   const scored = [];
@@ -1651,26 +1811,167 @@ function bestAIMove(){
     Chess.unmakeMove(s, u);
     scored.push({ m, v });
   }
-  // search() is scored from White's perspective (positive = good for White).
-  // The AI plays whatever color is to move, so flip the sort when it's Black.
   const sgn = s.turn === 'w' ? 1 : -1;
   scored.sort((a, b) => sgn * (b.v - a.v));
-  // rookie: occasional top-3 wobble
-  const pool = S.diff === 'rookie' && scored.length > 1 ? scored.slice(0, Math.min(3, scored.length)) : scored.slice(0, 1);
+  const pool = (depth <= 1 && scored.length > 1) ? scored.slice(0, Math.min(3, scored.length)) : scored.slice(0, 1);
   return pool[Math.floor(Math.random() * pool.length)].m;
 }
 function scheduleAI(){
+  if (S.mode === 'versus') return; // server-driven (DO is authoritative)
   S.aiThinking = true;
-  const gen = S.gameGen;   // guard against a stale timeout firing after a new game / resign
-  const delay = 240 + Math.random() * 420;
-  setTimeout(() => {
-    if (gen !== S.gameGen) { S.aiThinking = false; return; }  // game changed (resign / play-again) — drop this move
-    if (S.phase !== 'playing') { S.aiThinking = false; return; }
-    if (S.paused) { scheduleAI(); return; }   // defer the AI's turn while paused
-    const m = bestAIMove();
-    S.aiThinking = false;
-    if (m) doMove(m, false);
-  }, delay);
+  const gen = S.gameGen;
+  const w = getAIWorker();
+  if (!w) { // Worker unavailable — brief main-thread freeze
+    setTimeout(() => {
+      if (gen !== S.gameGen || S.phase !== 'playing') { S.aiThinking = false; return; }
+      if (S.paused) { scheduleAI(); return; }
+      const m = bestAIMoveSync();
+      S.aiThinking = false;
+      if (m) doMove(m, false);
+    }, 240 + Math.random() * 420);
+    return;
+  }
+  const tAsk = performance.now();
+  w.onmessage = function (e) {
+    const d = e.data || {};
+    if (gen !== S.gameGen || S.phase !== 'playing') { S.aiThinking = false; return; }
+    // Minimum reply delay: hold the worker's move until >= 350 ms after the
+    // player's move (feel + lets the move/capture anims settle — the old
+    // main-thread path waited 240-660 ms, the bare worker path didn't).
+    const apply = () => {
+      if (gen !== S.gameGen || S.phase !== 'playing') { S.aiThinking = false; return; }
+      S.aiThinking = false;
+      // Track ms/move for the gauntlet's "go deep from stage 5" decision.
+      if (S.mode === 'gauntlet' && S.run && d.ms) {
+        if (d.ms > S.run.maxMs) S.run.maxMs = d.ms;
+        if (S.run.stage >= 5) S.run.aiDeep = S.run.maxMs < 1500;
+        saveRun();
+      }
+      if (S.paused) { scheduleAI(); return; } // defer the AI's turn while paused
+      if (d.move) doMove(d.move, false);
+    };
+    const wait = 350 - (performance.now() - tAsk);
+    if (wait > 0) setTimeout(apply, wait); else apply();
+  };
+  w.postMessage({ fen: Chess.toFEN(S.state), depth: aiDepth(), seed: aiSeed(), budget: aiBudget() });
+}
+
+/* ============================== GAUNTLET RUN ============================== */
+function fmtClock(sec){
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+function saveRun(){ if (S.run) { try { localStorage.setItem(GAUNTLET_KEY, JSON.stringify(S.run)); } catch (e) {} } }
+function loadRun(){ try { const r = localStorage.getItem(GAUNTLET_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+function clearRun(){ S.run = null; try { localStorage.removeItem(GAUNTLET_KEY); } catch (e) {} }
+function startGauntletRun(){
+  S.run = { stage: 1, runScore: 0, banked: [], seed: (Math.random() * 0xffffffff) >>> 0, moves: [], aiDeep: false, maxMs: 0, posted: false, inGame: true };
+  saveRun();
+  startGauntletStage(1);
+}
+function startGauntletStage(n){
+  const st = gauntletStage(n);
+  S.run.stage = n; S.run.inGame = true;
+  S.run.moves.push({ stage: n, moves: [] });
+  S.diff = st.diff; S.mode = 'gauntlet';
+  S.state = Chess.newGame();
+  S.sel = -1; S.legal = []; S.allLegal = Chess.legalMoves(S.state);
+  S.lastMove = null; S.timeW = st.clock; S.timeB = st.clock;
+  S.moves = 0; S.score = 0; S.pendingPromo = null; S.aiThinking = false; S.paused = false;
+  S.caps = { w: [], b: [] }; S.flipped = false; S.moveHist = [];
+  S.gameGen++; S.phase = 'playing';
+  buildBoard(S.theme); placeAll(); refreshHighlights();
+  $('menu').style.display = 'none';
+  $('gameover').classList.add('hidden');
+  $('stageclear').classList.add('hidden');
+  $('pause').classList.add('hidden');
+  $('hudTop').style.display = 'flex';
+  $('pauseBtn').style.display = 'block';
+  $('hint').style.display = 'block';
+  $('vsHud').classList.add('hidden');
+  $('moveHist').classList.add('hidden');
+  $('clockW').querySelector('.clbl').textContent = 'YOU · WHITE';
+  $('clockB').querySelector('.clbl').textContent = st.label + ' · AI';
+  $('hint').innerHTML = 'GAUNTLET · STAGE ' + n + ' · ' + st.label + ' ' + fmtClock(st.clock) + '+' + st.inc + ' · <b>C</b> camera · <b>scroll</b> zoom';
+  updateClocks();
+  setStatus('YOUR MOVE');
+  callout('GAUNTLET', 'STAGE ' + n + ' · ' + st.label + ' · ' + fmtClock(st.clock) + '+' + st.inc);
+  saveRun();
+}
+function bankGauntletWin(score){
+  if (!S.run) return;
+  S.run.runScore += score;
+  S.run.banked.push({ stage: S.run.stage, score: score });
+  saveRun();
+}
+// Post the run total to the gauntlet board (meta carries the stage reached).
+function postGauntletRun(total, stage){
+  if (total <= 0) return;
+  const name = dsdaInits() || '???';
+  fetchTimeout(BOARD_API + '/score', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initials: name, score: total, secret: SCORE_SECRET, game: GAUNTLET_BOARD_ID, meta: JSON.stringify({ stage: stage }) }),
+  }, 5000).then(function (r) { return r.json().then(function (j) { if (j && j.ok) loadBoard(); }, function () {}); }, function () {});
+}
+// End the run (loss / draw / leave / bank) — post the banked score, show run-over.
+function endGauntletRun(reason){
+  if (!S.run) { return; }
+  if (!S.run.posted) {
+    S.run.posted = true;
+    S.run.inGame = false;
+    saveRun();
+    postGauntletRun(S.run.runScore, S.run.stage);
+  }
+  showRunOver(reason);
+}
+// Recover an interrupted run (tab died mid-run) — post the banked score once.
+function recoverGauntletRun(){
+  const saved = loadRun();
+  if (saved && !saved.posted && saved.runScore > 0) {
+    saved.posted = true;
+    try { localStorage.setItem(GAUNTLET_KEY, JSON.stringify(saved)); } catch (e) {}
+    postGauntletRun(saved.runScore, saved.stage);
+  }
+}
+// Between-game card: "STAGE N CLEAR · +X · RUN Y · NEXT: …" with CONTINUE / BANK & END.
+function showStageClear(gsc){
+  const run = S.run;
+  const nextSt = gauntletStage(run.stage + 1);
+  $('scStage').textContent = 'STAGE ' + run.stage + ' CLEAR';
+  $('scScore').textContent = '+' + gsc.total;
+  $('scBreakdown').innerHTML = gsc.parts.join('<br>');
+  $('scRun').textContent = 'RUN ' + run.runScore;
+  $('scNext').textContent = 'NEXT: ' + nextSt.label + ' ' + fmtClock(nextSt.clock) + '+' + nextSt.inc;
+  $('gameover').classList.add('hidden');
+  $('stageclear').classList.remove('hidden');
+  loadBoard();
+}
+// Run-over screen: run total, stages cleared, per-stage scores (reuses #gameover).
+function showRunOver(reason){
+  const run = S.run;
+  const stagesCleared = run.banked.length;
+  const total = run.runScore;
+  const parts = run.banked.length ? run.banked.map(b => 'S' + b.stage + '  +' + b.score) : ['NO STAGES CLEARED'];
+  parts.push('RUN TOTAL  ' + total);
+  const reasonTxt = reason === 'draw' ? 'DREW THE RUN' : reason === 'bank' ? 'BANKED' : 'THE LADDER GOT YOU';
+  $('goTitle').textContent = 'RUN OVER';
+  $('goSub').textContent = 'STAGES CLEARED ' + stagesCleared + ' · ' + reasonTxt;
+  $('goScore').textContent = '0';
+  $('goScoreWrap').classList.remove('hidden');
+  $('goScoreWrap').classList.remove('burst');
+  $('goBest').classList.add('hidden');
+  $('goBreakdown').innerHTML = parts.join('<br>');
+  $('goBoardBox').style.display = '';
+  const gs = document.querySelector('.go-save'); if (gs) gs.style.display = 'none';
+  $('goSaveMsg').textContent = total > 0 ? 'RUN POSTED TO THE GAUNTLET BOARD' : '';
+  $('goInitials').value = dsdaInits();
+  $('gameover').classList.remove('hidden');
+  $('stageclear').classList.add('hidden');
+  loadBoard();
+  countUp($('goScore'), total, 1400, () => {
+    if (total > 0) { const w = $('goScoreWrap'); w.classList.remove('burst'); void w.offsetWidth; w.classList.add('burst'); }
+  });
 }
 
 /* ============================== SCORING + GAME OVER ============================== */
@@ -1680,11 +1981,39 @@ function computeScore(result){
     const par = CLOCK_START + CLOCK_INC * S.moves;
     const timeFrac = Math.max(0, Math.min(1, S.timeW / par));
     const speedFrac = Math.max(0, Math.min(1, (PAR_MOVES - S.moves) / 30));
-    return { total: Math.round(base * (0.7 + 0.3 * timeFrac) + base * 0.2 * speedFrac),
-             parts: ['BASE ' + base + ' (' + DIFFS[S.diff].name + ')', 'TIME +', Math.round(base * 0.3 * timeFrac), 'SPEED +', Math.round(base * 0.2 * speedFrac)] };
+    // One line per item, and the lines sum EXACTLY to the total: round each
+    // part, then total = the sum (rounding the total separately drifts).
+    // The base line shows the part actually added (base×0.7 — the 0.3 rides
+    // in the TIME line, per the win formula).
+    const basePart = Math.round(base * 0.7);
+    const timePart = Math.round(base * 0.3 * timeFrac);
+    const speedPart = Math.round(base * 0.2 * speedFrac);
+    return { total: basePart + timePart + speedPart,
+             parts: ['BASE ' + basePart + ' (' + DIFFS[S.diff].name + ')',
+                     'TIME +' + timePart,
+                     'SPEED +' + speedPart] };
   }
   if (result === 'draw') return { total: Math.round(base * 0.1), parts: ['DRAW · 10% BASE'] };
   return { total: 0, parts: ['DEFEAT · 0'] };
+}
+// Gauntlet: same formula on the STAGE base, but with the time/speed clamps
+// REMOVED so scores separate (a fast, time-rich win outscores a slow one).
+// Draw/loss score 0 (the run ends; only wins are banked).
+function computeGauntletScore(result){
+  const st = gauntletStage(S.run ? S.run.stage : 1);
+  const base = st.base;
+  if (result !== 'win') return { total: 0, parts: [result === 'draw' ? 'DRAW · 0' : 'DEFEAT · 0'] };
+  const par = st.clock + st.inc * S.moves;
+  const timeFrac = S.timeW / par;                 // unclamped — can exceed 1 (time-rich)
+  const speedFrac = (PAR_MOVES - S.moves) / 30;   // unclamped — >1 fast, <0 slow
+  const basePart = Math.round(base * 0.7);
+  const timePart = Math.round(base * 0.3 * timeFrac);
+  const speedPart = Math.round(base * 0.2 * speedFrac);
+  const total = basePart + timePart + speedPart;  // exact sum of the shown parts
+  return { total: total,
+           parts: ['BASE ' + basePart + ' (' + st.label + ' S' + st.n + ')',
+                   'TIME +' + timePart,
+                   'SPEED +' + speedPart] };
 }
 function endGame(reason){
   if (S.phase !== 'playing') return;
@@ -1707,6 +2036,32 @@ function endGame(reason){
   else if (reason === 'resign') { result = 'loss'; title = 'RESIGNED'; sub = 'GAME ENDED'; AU.lose(); }
   else if (reason === 'stalemate' || String(reason).startsWith('draw-')) { result = 'draw'; title = 'DRAW'; sub = 'NO MORE MOVES'; }
   else { result = 'draw'; title = 'DRAW'; sub = ''; }
+  // Badges (Bender's picks): fire from the single game-over chokepoint, once
+  // each (DSDA.badge no-ops if the passport already has it). Online-mate
+  // (checkmate-mate) fires in versus.js showResult — endGame never runs in
+  // versus (the DO decides the result).
+  try {
+    if (window.DSDA && window.DSDA.badge) {
+      // First Win: beat the AI on any difficulty — practice or gauntlet.
+      if (result === 'win' && (S.mode === 'ai' || S.mode === 'gauntlet'))
+        window.DSDA.badge('checkmate-first-win');
+      // Grandmaster: beat Master — practice Master, or gauntlet stage 3+.
+      if (result === 'win' && ((S.mode === 'ai' && S.diff === 'master') ||
+                                (S.mode === 'gauntlet' && S.run && S.run.stage >= 3)))
+        window.DSDA.badge('checkmate-grandmaster');
+    }
+  } catch (e) {}
+  // GAUNTLET: a win advances (stage-clear card); a loss/draw ends the run.
+  if (S.mode === 'gauntlet' && S.run) {
+    const gsc = computeGauntletScore(result);
+    if (result === 'win') {
+      bankGauntletWin(gsc.total);
+      showStageClear(gsc);
+      return;
+    }
+    endGauntletRun(result === 'draw' ? 'draw' : 'loss');
+    return;
+  }
   const sc = computeScore(result);
   S.score = sc.total;
   // progress
@@ -1731,6 +2086,14 @@ function endGame(reason){
   $('goInitials').value = dsdaInits();
   $('goInitials').readOnly = false;
   setSaveEnabled();
+  // PRACTICE (vs AI): unranked — no score screen beyond W/L, no board, no save.
+  if (S.mode === 'ai') {
+    $('goScoreWrap').classList.add('hidden');
+    $('goBreakdown').innerHTML = '';
+    $('goBoardBox').style.display = 'none';
+    $('goSaveMsg').textContent = '';
+    const gs3 = document.querySelector('.go-save'); if (gs3) gs3.style.display = 'none';
+  }
   $('gameover').classList.remove('hidden');
   loadBoard();
   countUp($('goScore'), S.score, 1400, () => {
@@ -1767,16 +2130,23 @@ function renderTopList(el, top){
     const nn = document.createElement('span'); nn.className = 'nn'; nn.textContent = e.h || e.n;
     if (e.h) { const mb = document.createElement('span'); mb.className = 'member-badge'; mb.title = e.h; mb.textContent = '◆'; nn.appendChild(mb); }
     const ss = document.createElement('span'); ss.className = 'ss'; ss.textContent = Number(e.s).toLocaleString();
-    row.append(rk, nn, ss);
+    // gauntlet board: show the stage reached (from the row's meta)
+    let stage = null;
+    if (e.meta) { try { const mm = (typeof e.meta === 'string') ? JSON.parse(e.meta) : e.meta; if (mm && mm.stage) stage = mm.stage; } catch (err) {} }
+    if (stage) { const sg = document.createElement('span'); sg.className = 'stage'; sg.textContent = 'S' + stage; row.append(rk, nn, ss, sg); }
+    else row.append(rk, nn, ss);
     el.appendChild(row);
   });
 }
 function loadBoard(){
-  fetchTimeout(BOARD_API + '/leaderboard?game=' + GAME_ID, { cache: 'no-store' }, 5000)
+  // The UI shows only the GAUNTLET board — the legacy 'checkmate' rows stay in
+  // D1 (never deleted) but are hidden from the UI.
+  const gid = GAUNTLET_BOARD_ID;
+  fetchTimeout(BOARD_API + '/leaderboard?game=' + gid, { cache: 'no-store' }, 5000)
     .then(r => r.json())
     .then(d => renderTopList($('goBoard'), (d && d.top) || []))
     .catch(() => { $('goBoard').innerHTML = '<div class="go-board-empty">Board unavailable</div>'; });
-  fetchTimeout(BOARD_API + '/leaderboard?game=' + GAME_ID, { cache: 'no-store' }, 5000)
+  fetchTimeout(BOARD_API + '/leaderboard?game=' + gid, { cache: 'no-store' }, 5000)
     .then(r => r.json())
     .then(d => renderTopList($('menuBoard'), (d && d.top) || []))
     .catch(() => { $('menuBoard').innerHTML = '<div class="go-board-empty">Board unavailable</div>'; });
@@ -1816,7 +2186,7 @@ function saveScore(){
 $('goSave').addEventListener('click', saveScore);
 $('goInitials').addEventListener('keydown', e => { if (e.key === 'Enter') saveScore(); });
 $('goInitials').addEventListener('input', () => { $('goInitials').value = $('goInitials').value.toUpperCase().replace(/[^a-zA-Z0-9]/g, ''); setSaveEnabled(); });
-$('goAgain').addEventListener('click', () => { $('gameover').classList.add('hidden'); startGame(); });
+$('goAgain').addEventListener('click', () => { $('gameover').classList.add('hidden'); if (S.mode === 'gauntlet' && S.run) startGauntletRun(); else startGame(); });
 $('goMenu').addEventListener('click', () => { $('gameover').classList.add('hidden'); toMenu(); });
 $('goShare').addEventListener('click', async () => {
   const text = 'I got ' + S.score.toLocaleString() + ' in CHECKMATE on ds-da.ca — think you can beat me?';
@@ -1834,6 +2204,8 @@ $('startBtn').addEventListener('click', () => {
   if (S.mode === 'versus'){
     startGame();
     if (window.__cmVs && window.__cmVs.openLobby) window.__cmVs.openLobby();
+  } else if (S.mode === 'gauntlet') {
+    startGauntletRun();
   } else {
     startGame();
   }
@@ -1843,6 +2215,10 @@ $('pauseBtn').addEventListener('click', () => { AU.ensure(); if (S.mode === 'ver
 $('pauseResume').addEventListener('click', closePause);
 $('pauseBoard').addEventListener('click', () => { $('boardOverlay').classList.remove('hidden'); loadBoard(); });
 $('pauseEnd').addEventListener('click', endGameByPlayer);
+
+/* ---- gauntlet stage-clear card buttons ---- */
+$('scContinue').addEventListener('click', () => { if (S.run && S.run.stage) startGauntletStage(S.run.stage + 1); });
+$('scBank').addEventListener('click', () => endGauntletRun('bank'));
 
 /* ============================== MENU PICKERS ============================== */
 function refreshMenuPickers(){
@@ -1884,10 +2260,14 @@ function refreshMenuPickers(){
     });
     pp.appendChild(d);
   }
-  // opponent mode picker (VS AI / ONLINE VERSUS)
+  // opponent mode picker (GAUNTLET / PRACTICE / ONLINE VERSUS)
   const mr = $('modeRow');
   mr.innerHTML = '';
-  const MODES = [ { k: 'ai', name: 'VS AI', sub: 'you play White' }, { k: 'versus', name: 'ONLINE VERSUS', sub: '1v1 · 5:00+3s' } ];
+  const MODES = [
+    { k: 'gauntlet', name: 'GAUNTLET', sub: 'ranked · uncapped run' },
+    { k: 'ai', name: 'PRACTICE', sub: 'you play White · unranked' },
+    { k: 'versus', name: 'ONLINE VERSUS', sub: '1v1 · 5:00+3s' },
+  ];
   for (const t of MODES) {
     const d = document.createElement('div');
     d.className = 'diff' + (S.mode === t.k ? ' sel' : '');
@@ -1895,12 +2275,12 @@ function refreshMenuPickers(){
     d.addEventListener('click', () => { S.mode = t.k; PROG.mode = t.k; saveProg(); refreshMenuPickers(); AU.select(); });
     mr.appendChild(d);
   }
-  // dim the difficulty row when in ONLINE VERSUS (no AI)
-  const isVs = S.mode === 'versus';
+  // dim the difficulty row when there's no free AI pick (GAUNTLET ladder / ONLINE VERSUS)
+  const isVs = S.mode === 'versus', isGt = S.mode === 'gauntlet';
   const diffDim = $('diffDim');
-  if (diffDim) diffDim.style.display = isVs ? 'none' : '';
-  $('diffRow').style.opacity = isVs ? '0.4' : '1';
-  $('diffRow').style.pointerEvents = isVs ? 'none' : 'auto';
+  if (diffDim) diffDim.style.display = (isVs || isGt) ? 'none' : '';
+  $('diffRow').style.opacity = (isVs || isGt) ? '0.4' : '1';
+  $('diffRow').style.pointerEvents = (isVs || isGt) ? 'none' : 'auto';
   const dr = $('diffRow');
   dr.innerHTML = '';
   for (const k in DIFFS) {
@@ -1949,6 +2329,8 @@ function tick(now){
     else a.obj.position.lerpVectors(a.from, a.to, e);
     if (t >= 1) { anims.splice(i, 1); a.onDone && a.onDone(); }
   }
+  // safety net: anim queue empty -> meshes must match S.state (see meshResync)
+  if (anims.length === 0) meshResync();
   // camera: smooth chase toward active preset × zoom, + subtle parallax + idle drift
   if (camera && !camFrozen) {
     let target = CAM_PRESETS[camIdx].pos.clone().multiplyScalar(camZoom * camFit());
@@ -2068,6 +2450,9 @@ window.__tl = {
       theme: S.theme, piece: S.piece, diff: S.diff, mode: S.mode,
       aiThinking: S.aiThinking, paused: S.paused, cursor: S.cursor, caps: S.caps,
       flipped: S.flipped, moveHist: S.moveHist.slice(),
+      run: S.run ? { stage: S.run.stage, score: S.run.runScore, banked: S.run.banked.length,
+        posted: S.run.posted, inGame: S.run.inGame, seed: S.run.seed, maxMs: S.run.maxMs,
+        aiDeep: S.run.aiDeep, moves: S.run.moves.length } : null,
     };
   },
   getFen(){ return S.state ? Chess.toFEN(S.state) : ''; },
@@ -2079,6 +2464,9 @@ window.__tl = {
     return S.state.turn;
   },
   getScore(){ return S.score; },
+  // Test hooks: the two breakdown generators (per-game + gauntlet per-stage).
+  scoreParts(result){ return computeScore(result); },
+  gauntletScoreParts(result){ return computeGauntletScore(result); },
   getPhase(){ return S.phase; },
   start(theme, piece, diff){
     if (theme && BOARDS[theme]) S.theme = theme;
@@ -2095,7 +2483,7 @@ window.__tl = {
     doMove(ms[0], true);
     return san;
   },
-  aiMove(){ const m = bestAIMove(); if (!m) return 'none'; doMove(m, false); return Chess.sqName(m.f) + Chess.sqName(m.t); },
+  aiMove(){ const m = bestAIMoveSync(); if (!m) return 'none'; doMove(m, false); return Chess.sqName(m.f) + Chess.sqName(m.t); },
   setTheme(t){ S.theme = t; buildBoard(t); return 'ok'; },
   setPiece(p){ S.piece = p; placeAll(); return 'ok'; },
   toMenu(){ toMenu(); },
@@ -2111,8 +2499,35 @@ window.__tl = {
   cursorConfirm(){ cursorConfirm(); },
   pick(x, y){ return pickSquare({ clientX: x, clientY: y }); },
   capCount(){ return capGroup ? capGroup.children.length : -1; },
-  setMode(m){ S.mode = (m === 'versus' ? 'versus' : 'ai'); PROG.mode = S.mode; saveProg(); refreshMenuPickers(); return S.mode; },
+  setMode(m){ S.mode = (m === 'versus' ? 'versus' : m === 'gauntlet' ? 'gauntlet' : 'ai'); PROG.mode = S.mode; saveProg(); refreshMenuPickers(); return S.mode; },
   getMode(){ return S.mode; },
+  // Fast-recapture repro (Bender's gauntlet bug): Qxe6+ then Qxe6 at +60 ms,
+  // i.e. the recapture lands mid-fade of the first capture (220 ms fade).
+  // Exactly ONE live mesh may sit on e6 afterwards.
+  recapTest(){
+    return new Promise((resolve) => {
+      const prevMode = S.mode, prevPhase = S.phase;
+      S.mode = 'ai';     // ai mode: doMove updates local state (versus defers to the DO)
+      S.phase = 'menu';  // menu phase: scheduleAI no-ops — no AI reply disturbs the board
+      this.fen('4k3/8/3qp3/8/8/7Q/8/4K3 w - - 0 1');
+      const m1 = this.move('h3', 'e6');  // Qxe6+ — pawn fades out (220 ms)
+      setTimeout(() => {
+        const m2 = this.move('d6', 'e6'); // Qxe6 at +60 ms (mid-fade recapture)
+        const e6 = 20; // e6 = row 2, file 4
+        let live = 0, dying = 0;
+        for (const g of pieceRoot.children) {
+          if (g.userData.dying) dying++;
+          else if (g.userData.idx === e6) live++;
+        }
+        S.mode = prevMode; S.phase = prevPhase;
+        resolve({ m1, m2, liveOnE6: live, dying });
+      }, 60);
+    });
+  },
+  gauntletStart(){ startGauntletRun(); return S.run ? S.run.stage : null; },
+  gauntletRun(){ return S.run; },
+  gauntletContinue(){ if (S.run && S.run.stage) startGauntletStage(S.run.stage + 1); return S.run ? S.run.stage : null; },
+  gauntletBank(){ endGauntletRun('bank'); return S.run ? S.run.posted : null; },
   flip(){ flipBoard(); return S.flipped; },
   isFlipped(){ return S.flipped; },
   moveHist(){ return S.moveHist.slice(); },
@@ -2132,6 +2547,7 @@ function boot(){
   }
   initGfx();                // apply the house AUTO/HIGH/LOW tier (pixel ratio, shadows, bloom, crystal)
   S.state = Chess.newGame();
+  recoverGauntletRun();     // tab died mid-run: post the banked score once
   loadKnightGLB();          // async: swaps primitive knights for the sculpt once ready
   buildBoard(S.theme);
   placeAll();
@@ -2145,7 +2561,7 @@ boot();
 
 <!-- DSDA Radio network widget (shared 6-station dial) -->
 <div id="radioBox"></div>
-<script src="../arcade-social.js?v=28"></script>
+<script src="../arcade-social.js?v=29"></script>
 <script src="../../radio/radio.js?v=13"></script>
 <script>
   // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source.
