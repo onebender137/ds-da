@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=25" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gamepad.js?v=26" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>CHECKMATE — Chess · DSDA Arcade</title>
 <meta name="description" content="CHECKMATE — 3D chess arcade. Beat the AI on your board, in your piece set, against the clock. Pick your aesthetic, unlock rarer sets with wins, post your score. A DSDA Arcade game.">
@@ -68,7 +68,7 @@
   #hudStatus{ background:rgba(10,22,40,.78); border:1px solid rgba(255,255,255,.25); border-radius:10px;
     padding:7px 16px; color:#fff; font-size:12px; font-weight:800; letter-spacing:2px; backdrop-filter:blur(8px); }
   #hudStatus .san{ color:var(--gold); margin-left:8px; }
-  /* narrow (portrait) phones: shrink the top bar so the corner PAUSE/FLIP buttons don't overlap */
+  /* narrow (portrait) phones: shrink the top bar so the corner PAUSE button doesn't overlap */
   @media (max-width: 480px){
     #hudTop{ gap:6px; }
     .clock{ min-width:64px; padding:4px 8px; }
@@ -77,7 +77,6 @@
     #hudStatus{ padding:5px 9px; font-size:9.5px; letter-spacing:1px; }
     #hudStatus .san{ margin-left:5px; }
     #pauseBtn{ padding:4px 9px; font-size:11px; }
-    #flipBtn{ padding:4px 8px; font-size:11px; }
   }
 
   /* ---- hint ---- (sits to the right of the radio box, which owns the bottom-left corner) */
@@ -233,11 +232,21 @@
     border:1px solid rgba(255,255,255,.3); border-radius:12px; padding:5px 12px; font-size:12px;
     font-weight:800; letter-spacing:1.5px; display:none; }
   #pauseBtn:hover{ border-color:#fff; }
-  #flipBtn{ position:fixed; top:calc(10px + env(safe-area-inset-top)); right:12px; z-index:21; pointer-events:auto;
-    cursor:pointer; background:rgba(10,22,40,.7); color:#fff; border:1px solid rgba(255,255,255,.3);
-    border-radius:12px; padding:5px 12px; font-size:12px; font-weight:800; letter-spacing:1.5px; }
-  #flipBtn:hover{ border-color:var(--gold); color:var(--gold); }
-  #flipBtn.hidden{ display:none; }
+  /* ---- versus HUD (opponent name, away, chat) — top-right, hidden in solo ---- */
+  #vsHud{ position:fixed; top:calc(10px + env(safe-area-inset-top)); right:12px; z-index:21; text-align:right;
+    pointer-events:none; font:700 11px/1.5 ui-monospace,monospace; color:var(--muted); text-shadow:0 1px 3px rgba(0,0,0,.8); }
+  #vsHud.hidden{ display:none; }
+  #vsHudOpp{ max-width:150px; overflow:hidden; text-overflow:ellipsis; }
+  #vsHudAway{ color:#ffdf3d; }
+  #vsHudAway.hidden{ display:none; }
+  #vsChatBar{ margin-top:5px; pointer-events:auto; display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
+  #vsChatBtn{ pointer-events:auto; margin-top:5px; background:rgba(10,22,40,.72); border:1px solid rgba(201,162,39,.5);
+    color:var(--gold); border-radius:9px; padding:4px 11px; cursor:pointer; font:800 11px ui-monospace,monospace; position:relative; }
+  #vsChatBtn:hover{ border-color:var(--gold); }
+  #vsChatBadge{ position:absolute; top:-6px; right:-6px; background:var(--gold); color:#0a1628; font:800 10px/1.4 ui-monospace,monospace;
+    border-radius:8px; min-width:16px; height:16px; display:grid; place-items:center; padding:0 3px; pointer-events:none; }
+  #vsChatBadge.hidden{ display:none; }
+  @media (max-width: 480px){ #vsHud{ font-size:9.5px; } #vsHudOpp{ max-width:96px; } #vsChatBtn{ padding:3px 8px; font-size:10px; } }
   /* ---- move history panel ---- */
   #moveHist{ position:fixed; top:50%; right:10px; transform:translateY(-50%); z-index:19; width:128px;
     max-height:60vh; display:flex; flex-direction:column; background:rgba(8,16,30,.82);
@@ -260,6 +269,50 @@
   #promo .popt{ width:64px; height:64px; border-radius:10px; border:2px solid rgba(255,255,255,.2); background:rgba(255,255,255,.06);
     cursor:pointer; font-size:30px; display:flex; align-items:center; justify-content:center; }
   #promo .popt:hover{ border-color:var(--gold); background:rgba(201,162,39,.15); }
+
+  /* ---- versus overlays (lobby / pause / result / chat) — gold/navy theme ---- */
+  .vsOv{ position:fixed; inset:0; z-index:36; background:rgba(4,8,16,.9); display:flex; align-items:center;
+    justify-content:center; overflow-y:auto; padding:18px 16px; backdrop-filter:blur(7px); }
+  .vsOv.hidden{ display:none; }
+  .vsCard{ width:min(400px,94vw); max-height:92vh; overflow-y:auto; background:linear-gradient(180deg,rgba(14,24,44,.98),rgba(7,12,24,.98));
+    border:1px solid rgba(201,162,39,.4); border-radius:16px; padding:20px 22px 18px; text-align:center;
+    box-shadow:0 24px 70px rgba(0,0,0,.6),0 0 40px rgba(201,162,39,.12); }
+  .vsCard::-webkit-scrollbar{ width:5px; } .vsCard::-webkit-scrollbar-thumb{ background:rgba(201,162,39,.3); border-radius:3px; }
+  .vsTitle{ font-family:'Bungee',cursive; font-size:26px; color:#fff; letter-spacing:2px; text-shadow:0 0 18px rgba(201,162,39,.5); }
+  .vsSub{ font-size:10.5px; letter-spacing:2.5px; color:var(--dim); font-weight:700; margin-top:5px; }
+  .vsRow{ display:flex; gap:8px; margin-top:12px; }
+  .vsStat{ flex:1; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.12); border-radius:10px; padding:8px 10px; }
+  .vsStat i{ display:block; font-style:normal; font-size:8.5px; letter-spacing:1.5px; color:var(--dim); font-weight:800; }
+  .vsStat b{ display:block; font-size:15px; color:#fff; font-weight:900; letter-spacing:1px; margin-top:3px; word-break:break-all; }
+  .vsBtn{ width:100%; margin-top:10px; font-family:'Bungee',cursive; font-size:15px; letter-spacing:2px; border:none; border-radius:11px;
+    padding:12px; cursor:pointer; background:var(--gold); color:#0a1628; box-shadow:0 4px 0 #7a5f14; }
+  .vsBtn:active{ transform:translateY(2px); box-shadow:0 1px 0 #7a5f14; }
+  .vsBtn:disabled{ opacity:.4; cursor:default; }
+  .vsBtn.ghost{ background:transparent; border:1px solid rgba(255,255,255,.3); color:#fff; box-shadow:none; }
+  .vsBtn.ghost:hover{ border-color:#fff; }
+  .vsBtn.danger{ background:transparent; border:1px solid rgba(255,90,90,.4); color:#ffb3b3; box-shadow:none; }
+  .vsBtn.danger:hover{ border-color:#ff5a5a; background:rgba(255,90,90,.08); }
+  .vsBtnRow{ display:flex; gap:8px; margin-top:14px; }
+  .vsBtnRow .vsBtn{ margin-top:0; flex:1; }
+  .vsJoin{ display:flex; gap:6px; margin-top:10px; }
+  .vsJoin input{ flex:1; background:rgba(255,255,255,.06); border:1px solid rgba(201,162,39,.4); border-radius:9px; color:#fff;
+    font-family:ui-monospace,monospace; font-size:16px; font-weight:800; letter-spacing:3px; text-transform:uppercase; text-align:center; padding:7px 6px; }
+  .vsJoin input:focus{ outline:none; border-color:var(--gold); }
+  .vsJoin button{ flex:1; }
+  .vsQrWrap{ text-align:center; margin:10px 0; }
+  .vsKeys{ margin-top:12px; font-size:9.5px; letter-spacing:1.5px; color:var(--dim); font-weight:700; }
+  .vsChips{ display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+  .vsChips .btn{ background:rgba(255,255,255,.05); border:1px solid rgba(201,162,39,.35); color:var(--muted); border-radius:8px;
+    padding:6px 10px; font-size:10px; font-weight:800; letter-spacing:1px; cursor:pointer; }
+  .vsChips .btn:hover{ border-color:var(--gold); color:#fff; }
+  #vsChatLog{ max-height:170px; overflow-y:auto; margin:12px 0; text-align:left; }
+  #vsChatLog .recRow{ padding:4px 8px; border-bottom:1px solid rgba(201,162,39,.12); font:600 12px/1.4 ui-monospace,monospace; }
+  #vsChatText{ flex:1; background:rgba(255,255,255,.06); border:1px solid rgba(201,162,39,.35); border-radius:9px; color:#fff;
+    font-family:inherit; font-size:13px; padding:9px; }
+  #vsChatText:focus{ outline:none; border-color:var(--gold); }
+  #vsChatText:disabled{ opacity:.4; }
+  .vsChatRow{ display:flex; gap:8px; margin-top:10px; }
+  .vsChatRow button{ flex:0 0 auto; }
 
   #vignette{ position:fixed; inset:0; z-index:5; pointer-events:none;
     background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.5) 100%); }
@@ -285,7 +338,13 @@
   <div class="clock active" id="clockW"><div class="clbl">YOU · WHITE</div><div class="cval" id="timeW">5:00</div></div>
 </div>
 <button id="pauseBtn" style="display:none">⏸ PAUSE</button>
-<button id="flipBtn" class="hidden">⇄ FLIP</button>
+<!-- versus HUD (opponent name, away, chat) — top-right, hidden in solo -->
+<div id="vsHud" class="hidden">
+  <div id="vsHudOpp">OPP: —</div>
+  <div id="vsHudAway" class="hidden">OPPONENT AWAY…</div>
+  <div id="vsChatBar"></div>
+  <button id="vsChatBtn">💬 CHAT<span id="vsChatBadge" class="hidden"></span></button>
+</div>
 <div id="moveHist" class="hidden">
   <div class="mhTitle">MOVES</div>
   <div class="mhList" id="mhList"></div>
@@ -294,6 +353,70 @@
 <div class="hud" id="popups"></div>
 <div class="hud" id="callout"><div class="big" id="calloutBig"></div><div class="sub" id="calloutSub"></div></div>
 <div class="hud" id="toast"></div>
+
+<!-- ============ VERSUS LOBBY (room, code, opponent slot, copy link/QR, ready, join) ============ -->
+<div id="vsLobby" class="vsOv hidden">
+  <div class="vsCard">
+    <div class="vsTitle">ONLINE VERSUS</div>
+    <div class="vsSub">1V1 · CHESS · 5:00 + 3s</div>
+    <div class="vsRow">
+      <div class="vsStat"><i>ROOM</i><b id="vsRoomId">—</b></div>
+      <div class="vsStat"><i>COPY CODE</i><b id="vsCode">—</b></div>
+    </div>
+    <div class="vsStat" style="margin-top:8px"><i>OPPONENT</i><b id="vsOppName">AWAITING…</b></div>
+    <div class="vsBtnRow" style="margin-top:10px">
+      <button id="vsCopyLink" class="vsBtn ghost">COPY LINK</button>
+      <button id="vsQr" class="vsBtn ghost">QR</button>
+    </div>
+    <div id="vsQrWrap" class="vsQrWrap hidden"></div>
+    <button id="vsReady" class="vsBtn" disabled>READY</button>
+    <div class="vsJoin">
+      <input id="vsJoinCode" type="text" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+      <button id="vsJoinBtn" class="vsBtn ghost">JOIN WITH CODE</button>
+    </div>
+    <div class="vsRow" style="margin-top:4px"><button id="vsCancel" class="vsBtn danger">CANCEL</button></div>
+    <div class="vsKeys" id="vsLobbyHint">P / ESC CANCEL · SIGN IN TO HOST</div>
+  </div>
+</div>
+
+<!-- ============ VERSUS PAUSE (paused by X · pauses left · resume + chat chips) ============ -->
+<div id="vsPause" class="vsOv hidden">
+  <div class="vsCard">
+    <div class="vsTitle" id="vsPauseTitle">PAUSED</div>
+    <div class="vsSub" id="vsPauseSub">CLOCKS FROZEN</div>
+    <button id="vsResume" class="vsBtn">RESUME</button>
+    <div id="vsPauseChips" class="vsChips"></div>
+    <div class="vsKeys">P / ESC RESUME</div>
+  </div>
+</div>
+
+<!-- ============ VERSUS RESULT (win/lose/draw + reason · rematch/gg/back) ============ -->
+<div id="vsResult" class="vsOv hidden">
+  <div class="vsCard">
+    <div class="vsTitle" id="vsResultTitle">YOU WIN</div>
+    <div class="vsSub" id="vsResultSub">CHECKMATE</div>
+    <div class="vsBtnRow">
+      <button id="vsRematch" class="vsBtn">REMATCH</button>
+      <button id="vsGG" class="vsBtn ghost">GG</button>
+      <button id="vsBack" class="vsBtn danger">MENU</button>
+    </div>
+    <div class="vsKeys">R / ENTER REMATCH · MENU TO QUIT</div>
+  </div>
+</div>
+
+<!-- ============ VERSUS CHAT DRAWER (chips + free text, allowed anytime in chess) ============ -->
+<div id="vsChat" class="vsOv hidden">
+  <div class="vsCard">
+    <div class="vsTitle" style="font-size:22px">CHAT</div>
+    <div id="vsChatLog"></div>
+    <div id="vsChatChips" class="vsChips"></div>
+    <div class="vsChatRow">
+      <input id="vsChatText" type="text" maxlength="80" placeholder="MESSAGE (anytime in chess)" autocomplete="off">
+      <button id="vsChatSend" class="vsBtn">SEND</button>
+    </div>
+    <button id="vsChatClose" class="vsBtn ghost">BACK</button>
+  </div>
+</div>
 
 <!-- menu -->
 <div id="menu">
@@ -378,6 +501,7 @@
 </div>
 
 <script src="./engine.js"></script><!-- pure chess engine (perft-verified) -->
+<script src="./versus.js?v=1"></script><!-- online 1v1 VERSUS client (socket/protocol/UI over the DO); plain script, hooks the module via window.__cmVs -->
 <script type="importmap">
 {
   "imports": {
@@ -432,6 +556,7 @@ let PROG = { wins: 0, games: 0, best: 0, board: 'classic', piece: 'standard', di
 try {
   const p = JSON.parse(localStorage.getItem(PROG_KEY) || '{}');
   PROG = Object.assign(PROG, p);
+  if (PROG.mode === '2p') PROG.mode = 'versus';  // legacy hotseat 2P is now ONLINE VERSUS
 } catch (e) {}
 function saveProg(){ try { localStorage.setItem(PROG_KEY, JSON.stringify(PROG)); } catch (e) {} }
 const unlocked = (t) => t.unlock === 0 || PROG.wins >= t.unlock;
@@ -813,7 +938,7 @@ const S = {
   phase: 'menu',          // menu | playing | over
   state: null,            // Chess state
   theme: PROG.board, piece: PROG.piece, diff: PROG.diff,
-  mode: PROG.mode || 'ai',// 'ai' (you vs AI) | '2p' (hotseat, both human)
+  mode: PROG.mode || 'ai',// 'ai' (you vs AI) | 'versus' (online 1v1, DO-authoritative)
   sel: -1, legal: [],
   lastMove: null,
   timeW: CLOCK_START, timeB: CLOCK_START,
@@ -821,14 +946,21 @@ const S = {
   score: 0,
   pendingPromo: null,     // { from, to, moves:[...] }
   aiThinking: false,
-  paused: false,          // pause menu open (clock + AI frozen)
-  flipped: false,         // board flipped 180° (2P: second player's side)
+  paused: false,          // pause menu open (clock + AI frozen) / server pause (versus)
+  flipped: false,         // board flipped 180° (versus: black's seat auto-orient, locked)
   moveHist: [],           // SAN move history (one entry per ply)
   gameGen: 0,             // increments each new game — guards stale AI timeouts
   caps: { w: [], b: [] }, // captured pieces: w = white took (black pieces), b = black took
+  // ---- versus (online 1v1) — server-driven, DO is the source of truth ----
+  vsColor: null,          // 'w' | 'b' — the local player's color (start.colors[seat])
+  vsClocks: null,         // { w: ms, b: ms } — remaining time from the DO
+  vsClockStartedAt: 0,    // ms epoch the active clock last started ticking (0 = frozen/paused)
+  vsTurn: 'w',            // 'w' | 'b' — the active color from the DO
+  vsMovePending: false,   // a move intent is in flight (input locked until the state frame)
 };
-// Which color the local human may move: always White vs AI; either color in 2P.
-function humanColor(){ return S.mode === '2p' ? S.state.turn : 'w'; }
+// Which color the local human may move: always White vs AI; the player's assigned
+// color in versus (the DO owns legality — this only gates local input).
+function humanColor(){ return S.mode === 'versus' ? S.vsColor : 'w'; }
 const idxOf = (file, rank) => (8 - rank) * 8 + (file.charCodeAt(0) - 97);
 const sqName = i => Chess.sqName(i);
 
@@ -949,17 +1081,25 @@ function startGame(){
   $('hudTop').style.display = 'flex';
   $('pauseBtn').style.display = 'block';
   $('hint').style.display = 'block';
-  // mode-specific HUD: 2P gets a flip button + move history, relabeled clocks
-  const is2p = S.mode === '2p';
-  $('flipBtn').classList.toggle('hidden', !is2p);
-  $('moveHist').classList.toggle('hidden', !is2p);
-  $('clockW').querySelector('.clbl').textContent = is2p ? 'WHITE' : 'YOU · WHITE';
-  $('clockB').querySelector('.clbl').textContent = is2p ? 'BLACK' : 'AI · BLACK';
-  if (is2p) { $('hint').innerHTML = 'Two players, one screen · <b>F</b> flip board · <b>arrows+Enter</b> keyboard · <b>C</b> camera'; renderMoveHist(); }
-  else { $('hint').innerHTML = 'Tap/drag a piece → highlighted square · <b>C</b> camera · <b>scroll</b> zoom · <b>arrows+Enter</b> keyboard'; }
+  // mode-specific HUD: versus gets the vs HUD + move history; AI gets standard clocks
+  const isVs = S.mode === 'versus';
+  $('vsHud').classList.toggle('hidden', !isVs);
+  $('moveHist').classList.toggle('hidden', !isVs);
+  if (isVs) {
+    // online 1v1: the DO owns the board + clocks — render from its frames.
+    S.vsColor = null; S.vsClocks = null; S.vsClockStartedAt = 0; S.vsTurn = 'w'; S.vsMovePending = false;
+    $('clockW').querySelector('.clbl').textContent = 'WHITE';
+    $('clockB').querySelector('.clbl').textContent = 'BLACK';
+    $('hint').innerHTML = 'ONLINE VERSUS · 5:00 + 3s · <b>P</b> pause · <b>arrows+Enter</b> keyboard · <b>C</b> camera';
+    renderMoveHist();
+  } else {
+    $('clockW').querySelector('.clbl').textContent = 'YOU · WHITE';
+    $('clockB').querySelector('.clbl').textContent = 'AI · BLACK';
+    $('hint').innerHTML = 'Tap/drag a piece → highlighted square · <b>C</b> camera · <b>scroll</b> zoom · <b>arrows+Enter</b> keyboard';
+  }
   updateClocks();
   setStatus('YOUR MOVE');
-  callout('CHECKMATE', is2p ? '2 PLAYER · ' + BOARDS[S.theme].name : '5:00 + 3s · ' + DIFFS[S.diff].name);
+  callout('CHECKMATE', isVs ? 'ONLINE VERSUS · 5:00 + 3s' : '5:00 + 3s · ' + DIFFS[S.diff].name);
 }
 function toMenu(){
   S.phase = 'menu';
@@ -967,6 +1107,7 @@ function toMenu(){
   $('hudTop').style.display = 'none';
   $('pauseBtn').style.display = 'none';
   $('hint').style.display = 'none';
+  $('vsHud').classList.add('hidden');
   $('gameover').classList.add('hidden');
   $('pause').classList.add('hidden');
   $('menu').style.display = 'flex';
@@ -1032,16 +1173,38 @@ function updateClocks(){
   };
   $('timeW').textContent = f(S.timeW);
   $('timeB').textContent = f(S.timeB);
-  $('clockW').classList.toggle('active', S.state && S.state.turn === 'w' && S.phase === 'playing');
-  $('clockB').classList.toggle('active', S.state && S.state.turn === 'b' && S.phase === 'playing');
+  // versus: the DO's turn is authoritative; AI: the local state's turn.
+  const turn = S.mode === 'versus' ? S.vsTurn : (S.state ? S.state.turn : null);
+  $('clockW').classList.toggle('active', turn === 'w' && S.phase === 'playing');
+  $('clockB').classList.toggle('active', turn === 'b' && S.phase === 'playing');
   $('clockW').classList.toggle('low', S.timeW < 30);
   $('clockB').classList.toggle('low', S.timeB < 30);
+}
+// VERSUS clocks: server-driven. Render the active color ticking down from
+// clockStartedAt; the inactive color is static. The DO is the source of truth —
+// this is display-only (no local decrement, no local flag).
+function renderVsClocks(){
+  if (S.mode !== 'versus' || !S.vsClocks) return;
+  let w = S.vsClocks.w, b = S.vsClocks.b;
+  if (S.vsClockStartedAt > 0 && !S.paused){
+    const elapsed = Date.now() - S.vsClockStartedAt;
+    if (S.vsTurn === 'w') w = Math.max(0, S.vsClocks.w - elapsed);
+    else b = Math.max(0, S.vsClocks.b - elapsed);
+  }
+  S.timeW = w / 1000;  // updateClocks expects seconds
+  S.timeB = b / 1000;
+  updateClocks();
 }
 let clockTimer = null;
 function startClock(){
   stopClock();
   clockTimer = setInterval(() => {
     if (S.phase !== 'playing' || S.paused) return;
+    if (S.mode === 'versus'){
+      // server-driven: render from S.vsClocks + S.vsClockStartedAt (no local decrement).
+      renderVsClocks();
+      return;
+    }
     const t = S.state.turn;
     if (t === 'w') S.timeW = Math.max(0, S.timeW - 0.1);
     else S.timeB = Math.max(0, S.timeB - 0.1);
@@ -1053,6 +1216,20 @@ function startClock(){
 function stopClock(){ if (clockTimer) { clearInterval(clockTimer); clockTimer = null; } }
 
 function doMove(m, byPlayer){
+  // VERSUS: the DO is authoritative — don't apply the move locally, just send the
+  // intent. The board / clocks / turn render from the DO's state frame
+  // (window.__cmRenderState). A local visual tween previews the move; the DO
+  // confirms/corrects on the next frame.
+  if (S.mode === 'versus'){
+    if (S.vsMovePending) return false;
+    S.vsMovePending = true;
+    S.sel = -1; S.legal = [];
+    if (window.__cmVs && window.__cmVs.sendMove) window.__cmVs.sendMove(m.f, m.t, m.p ? m.p.toUpperCase() : null);
+    animateMove(m);
+    AU.move();
+    setStatus('…');
+    return true;
+  }
   const allLegal = S.allLegal || S.legal;
   const san = Chess.toSAN(S.state, m, allLegal);
   const mover = S.state.turn;
@@ -1060,8 +1237,7 @@ function doMove(m, byPlayer){
   if (m.cap) { (mover === 'w' ? S.caps.w : S.caps.b).push(m.cap); buildCaptured(); }
   S.lastMove = { f: m.f, t: m.t };
   S.moveHist.push(san); renderMoveHist();
-  // clock increment goes to the side that MOVED (mover's color), not "byPlayer" —
-  // in 2P both moves are human, so byPlayer would always credit White
+  // clock increment goes to the side that MOVED (mover's color), not "byPlayer"
   if (mover === 'w') S.timeW += CLOCK_INC; else S.timeB += CLOCK_INC;
   if (byPlayer) S.moves++;
   S.sel = -1; S.legal = [];
@@ -1076,10 +1252,7 @@ function doMove(m, byPlayer){
   const st = Chess.status(S.state);
   if (st !== 'play') { endGame(st); return; }
   S.allLegal = Chess.legalMoves(S.state);
-  if (S.mode === '2p') {
-    // hotseat: both sides human — no AI, just hand over to the other color
-    setStatus(S.state.turn === 'w' ? "WHITE TO MOVE" : "BLACK TO MOVE", san);
-  } else if (S.state.turn === 'w') {
+  if (S.state.turn === 'w') {
     setStatus('YOUR MOVE', san);
   } else {
     setStatus('AI THINKING…', san);
@@ -1165,7 +1338,7 @@ let downXY = null;
 function onPointerDown(ev){
   if (ev.target !== renderer.domElement) return;   // tap-through: ignore presses on HUD/radio/overlays
   if (S.phase !== 'playing' || S.paused) return;
-  if (S.state.turn !== humanColor() || S.aiThinking || S.pendingPromo) return;
+  if (S.state.turn !== humanColor() || S.aiThinking || S.pendingPromo || (S.mode === 'versus' && S.vsMovePending)) return;
   downXY = { x: ev.clientX, y: ev.clientY };
   // select on press (not release) so drag-to-move works and highlights show immediately
   const i = pickSquare(ev);
@@ -1181,7 +1354,7 @@ function onPointerUp(ev){
   if (!downXY) return;
   const dx = ev.clientX - downXY.x, dy = ev.clientY - downXY.y;
   downXY = null;
-  if (S.phase !== 'playing' || S.paused || S.state.turn !== humanColor() || S.aiThinking || S.pendingPromo) return;
+  if (S.phase !== 'playing' || S.paused || S.state.turn !== humanColor() || S.aiThinking || S.pendingPromo || (S.mode === 'versus' && S.vsMovePending)) return;
   const i = pickSquare(ev);
   if (i < 0) return;
   // drop/tap on a legal destination → move (covers tap-tap, tap-then-tap, and drag)
@@ -1335,7 +1508,9 @@ window.addEventListener('keydown', ev => {
   if (ev.target && /INPUT|TEXTAREA/.test(ev.target.tagName)) return;
   const k = ev.key;
   if (k === 'c' || k === 'C') { if (!S.paused) cycleCamera(); ev.preventDefault(); return; }
-  if ((k === 'f' || k === 'F') && S.phase === 'playing' && S.mode === '2p') { flipBoard(); ev.preventDefault(); return; }
+  // VERSUS: P/Esc (pause/resume/lobby-cancel), R/Enter (rematch) route through the DO.
+  // The client's onKey returns true if it handled the key; arrows/camera/promo fall through.
+  if (window.__cmVs && window.__cmVs.onKey && window.__cmVs.onKey(ev)) return;
   if (k === 'p' || k === 'P') { togglePause(); ev.preventDefault(); return; }
   // pause menu open: arrows walk the buttons, Enter/Space confirms, Esc resumes
   if (S.paused) {
@@ -1465,31 +1640,8 @@ function endGame(reason){
   refreshHighlights();
   $('pause').classList.add('hidden');
   $('pauseBtn').style.display = 'none';
-  const is2p = S.mode === '2p';
+  // AI mode: make sure the score/board/save UI is visible
   let result, title, sub;
-  if (is2p) {
-    // hotseat: call the result, no ranking/score/board post/unlocks
-    if (reason === 'mate') { const w = S.state.turn === 'w' ? 'b' : 'w'; result = 'win'; title = 'CHECKMATE'; sub = (w === 'w' ? 'WHITE' : 'BLACK') + ' WINS'; AU.win(); }
-    else if (reason === 'timeout-w') { result = 'win'; title = 'TIME'; sub = 'BLACK WINS'; AU.win(); }
-    else if (reason === 'timeout-b') { result = 'win'; title = 'TIME'; sub = 'WHITE WINS'; AU.win(); }
-    else if (reason === 'resign') { result = 'draw'; title = 'RESIGNED'; sub = 'GAME ENDED'; }
-    else { result = 'draw'; title = 'DRAW'; sub = 'NO MORE MOVES'; }
-    S.score = 0;
-    track('game_over', { result: '2p', score: 0, moves: S.moves });
-    $('goTitle').textContent = title;
-    $('goSub').textContent = sub;
-    $('goScoreWrap').classList.add('hidden');
-    $('goBest').classList.add('hidden');
-    $('goBreakdown').innerHTML = '2 PLAYER · NOT RANKED';
-    $('goBoardBox').style.display = 'none';   // the game-over top-10 panel (NOT the menu one)
-    $('goSaveMsg').textContent = '2P — not ranked';
-    $('goSaveMsg').style.color = 'var(--dim)';   // inherits near-black on the dark overlay
-    $('goShareMsg').textContent = '';
-    const gs = document.querySelector('.go-save'); if (gs) gs.style.display = 'none';
-    $('gameover').classList.remove('hidden');
-    return;
-  }
-  // AI mode: make sure the score/board/save UI is visible (2P hides it)
   $('goScoreWrap').classList.remove('hidden');
   $('goBoardBox').style.display = '';
   const gs2 = document.querySelector('.go-save'); if (gs2) gs2.style.display = '';
@@ -1622,10 +1774,17 @@ $('goShare').addEventListener('click', async () => {
 });
 $('menuBoardBtn').addEventListener('click', () => { $('boardOverlay').classList.remove('hidden'); loadBoard(); });
 $('boardClose').addEventListener('click', () => $('boardOverlay').classList.add('hidden'));
-$('startBtn').addEventListener('click', () => { AU.ensure(); track('game_start', { theme: S.theme, piece: S.piece, diff: S.diff }); startGame(); });
+$('startBtn').addEventListener('click', () => {
+  AU.ensure(); track('game_start', { theme: S.theme, piece: S.piece, diff: S.diff, mode: S.mode });
+  if (S.mode === 'versus'){
+    startGame();
+    if (window.__cmVs && window.__cmVs.openLobby) window.__cmVs.openLobby();
+  } else {
+    startGame();
+  }
+});
 /* ---- pause menu buttons ---- */
-$('pauseBtn').addEventListener('click', () => { AU.ensure(); togglePause(); });
-$('flipBtn').addEventListener('click', () => { AU.ensure(); flipBoard(); });
+$('pauseBtn').addEventListener('click', () => { AU.ensure(); if (S.mode === 'versus' && window.__cmVs) { if (window.__cmVs.onKey && window.__cmVs.onKey({ code: 'KeyP', preventDefault(){} })) return; } togglePause(); });
 $('pauseResume').addEventListener('click', closePause);
 $('pauseBoard').addEventListener('click', () => { $('boardOverlay').classList.remove('hidden'); loadBoard(); });
 $('pauseEnd').addEventListener('click', endGameByPlayer);
@@ -1670,10 +1829,10 @@ function refreshMenuPickers(){
     });
     pp.appendChild(d);
   }
-  // opponent mode picker (VS AI / 2 PLAYER)
+  // opponent mode picker (VS AI / ONLINE VERSUS)
   const mr = $('modeRow');
   mr.innerHTML = '';
-  const MODES = [ { k: 'ai', name: 'VS AI', sub: 'you play White' }, { k: '2p', name: '2 PLAYER', sub: 'pass & play' } ];
+  const MODES = [ { k: 'ai', name: 'VS AI', sub: 'you play White' }, { k: 'versus', name: 'ONLINE VERSUS', sub: '1v1 · 5:00+3s' } ];
   for (const t of MODES) {
     const d = document.createElement('div');
     d.className = 'diff' + (S.mode === t.k ? ' sel' : '');
@@ -1681,11 +1840,12 @@ function refreshMenuPickers(){
     d.addEventListener('click', () => { S.mode = t.k; PROG.mode = t.k; saveProg(); refreshMenuPickers(); AU.select(); });
     mr.appendChild(d);
   }
-  // dim the difficulty row when in 2P (no AI)
+  // dim the difficulty row when in ONLINE VERSUS (no AI)
+  const isVs = S.mode === 'versus';
   const diffDim = $('diffDim');
-  if (diffDim) diffDim.style.display = S.mode === '2p' ? 'none' : '';
-  $('diffRow').style.opacity = S.mode === '2p' ? '0.4' : '1';
-  $('diffRow').style.pointerEvents = S.mode === '2p' ? 'none' : 'auto';
+  if (diffDim) diffDim.style.display = isVs ? 'none' : '';
+  $('diffRow').style.opacity = isVs ? '0.4' : '1';
+  $('diffRow').style.pointerEvents = isVs ? 'none' : 'auto';
   const dr = $('diffRow');
   dr.innerHTML = '';
   for (const k in DIFFS) {
@@ -1722,6 +1882,9 @@ function tick(now){
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
   idleT += dt;
+  // versus: server ping (5s) + smooth clock tick between server frames (display-only)
+  if (window.__cmVs && window.__cmVs.onFrame) window.__cmVs.onFrame();
+  if (S.mode === 'versus' && S.phase === 'playing' && !S.paused) renderVsClocks();
   // piece animations
   for (let i = anims.length - 1; i >= 0; i--) {
     const a = anims[i];
@@ -1734,7 +1897,7 @@ function tick(now){
   // camera: smooth chase toward active preset × zoom, + subtle parallax + idle drift
   if (camera && !camFrozen) {
     let target = CAM_PRESETS[camIdx].pos.clone().multiplyScalar(camZoom * camFit());
-    if (S.flipped) target = new THREE.Vector3(-target.x, target.y, -target.z);  // 2P: mirror to the other side
+    if (S.flipped) target = new THREE.Vector3(-target.x, target.y, -target.z);  // versus: black's seat (auto-orient)
     // portrait: the square board is wider than a tall screen at the HOME angle, so
     // fitting the a/h files pulls the camera far back and the far half drops off the
     // top. Blend toward the TOP preset (more top-down) so the whole board fills the height.
@@ -1750,6 +1913,58 @@ function tick(now){
   }
   if (renderer) { composer.render(); if (window.DSDAGfx) DSDAGfx.frame(); }
 }
+
+/* ============================== VERSUS HOOKS (called by versus.js) ============================== */
+// Render the DO's start frame: board from FEN, assign the local color,
+// auto-orient (black's seat flips the board so its pieces are at the bottom),
+// start the server-driven clock.
+window.__cmStartMatch = function(frame, seat){
+  S.state = Chess.fromFEN(frame.fen);
+  S.vsColor = (frame.colors && frame.colors[seat]) || 'w';
+  S.vsTurn = frame.turn || 'w';
+  S.vsClocks = frame.clocks || { w: 300000, b: 300000 };
+  S.vsClockStartedAt = frame.clockStartedAt || 0;
+  S.lastMove = frame.lastMove ? { f: frame.lastMove.f, t: frame.lastMove.t } : null;
+  S.moveHist = (frame.moves || []).slice();
+  S.flipped = (S.vsColor === 'b');  // auto-orient (locked) — black's seat
+  S.sel = -1; S.legal = [];
+  S.allLegal = Chess.legalMoves(S.state);
+  S.caps = { w: [], b: [] };
+  S.phase = 'playing'; S.paused = false; S.vsMovePending = false;
+  placeAll(); refreshHighlights();
+  updateClocks();
+  setStatus(S.vsTurn === S.vsColor ? 'YOUR MOVE' : 'OPPONENT TO MOVE');
+  renderMoveHist();
+};
+// Render the DO's state frame (after every valid move): re-render the board
+// from FEN, update clocks/turn/lastMove, refresh highlights.
+window.__cmRenderState = function(frame){
+  S.state = Chess.fromFEN(frame.fen);
+  S.vsTurn = frame.turn || S.vsTurn;
+  S.vsClocks = frame.clocks || S.vsClocks;
+  S.vsClockStartedAt = frame.clockStartedAt || 0;
+  S.lastMove = frame.lastMove ? { f: frame.lastMove.f, t: frame.lastMove.t } : null;
+  if (frame.san) S.moveHist.push(frame.san);
+  S.vsMovePending = false;
+  S.sel = -1; S.legal = [];
+  S.allLegal = Chess.legalMoves(S.state);
+  placeAll(); refreshHighlights();
+  updateClocks();
+  setStatus(S.vsTurn === S.vsColor ? 'YOUR MOVE' : 'OPPONENT TO MOVE', frame.san);
+  renderMoveHist();
+};
+// Game over (the DO decided the result): freeze the board + input.
+window.__cmVsOver = function(){
+  S.phase = 'over';
+  S.sel = -1; S.legal = [];
+  S.vsMovePending = false;
+  refreshHighlights();
+};
+// Pause state (the DO froze the clocks): set the module's paused flag.
+window.__cmVsPause = function(paused){
+  S.paused = paused;
+  if (paused) { S.sel = -1; S.legal = []; refreshHighlights(); }
+};
 
 /* ============================== __tl HARNESS ============================== */
 window.__tl = {
@@ -1808,7 +2023,7 @@ window.__tl = {
   cursorConfirm(){ cursorConfirm(); },
   pick(x, y){ return pickSquare({ clientX: x, clientY: y }); },
   capCount(){ return capGroup ? capGroup.children.length : -1; },
-  setMode(m){ S.mode = (m === '2p' ? '2p' : 'ai'); PROG.mode = S.mode; saveProg(); refreshMenuPickers(); return S.mode; },
+  setMode(m){ S.mode = (m === 'versus' ? 'versus' : 'ai'); PROG.mode = S.mode; saveProg(); refreshMenuPickers(); return S.mode; },
   getMode(){ return S.mode; },
   flip(){ flipBoard(); return S.flipped; },
   isFlipped(){ return S.flipped; },

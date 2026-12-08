@@ -151,11 +151,11 @@
       cursor: true, dpad: 'keys', X: 'space', RB: 'enter', LB: 'shift', Y: 'tab', B: 'esc', BACK: 'm', pause: '#btnPause'
     },
     checkmate: {
-      menus: ['#menu', '#gameover', '#pause', '#boardOverlay'],
+      menus: ['#menu', '#gameover', '#pause', '#boardOverlay', '#vsLobby', '#vsPause', '#vsResult', '#vsChat'],
       // stick/D-pad = board cursor, A/Enter = select + move, B/Esc = cancel,
-      // Y = cycle camera (C), X = flip board (F, 2P), START = pause menu, mouse wheel = zoom
-      stick: 'all', A: 'enter', B: 'esc', Y: 'c', X: 'f', START: 'p', BACK: 'm',
-      confirm: ['#startBtn', '#goAgain', '#pauseResume']
+      // Y = cycle camera (C), START = pause (P, routes through the DO in versus), mouse wheel = zoom
+      stick: 'all', A: 'enter', B: 'esc', Y: 'c', START: 'p', BACK: 'm',
+      confirm: ['#startBtn', '#goAgain', '#pauseResume', '#vsReady', '#vsResume', '#vsRematch', '#vsChatSend', '#vsJoinBtn']
     }
   };
 
