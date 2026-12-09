@@ -3,6 +3,14 @@
 The first proof for the flagship Treechat original: a 4-lane rhythm game on Polkahole songs.
 Level 1 is "The Polka Man Prevails" (polkahole.ca ?song=34, album Whoa Polka!).
 
+## Polish pass (Dec 9 2026)
+- **The band:** three canvas-drawn Polkahole players on a bandstand at the far end of the highway: an accordionist whose bellows breathe on the beat, the Polka Man raising his stein, and a tuba player. They bounce to the tracked beats and bounce harder with the multiplier. They go wild during Polka Power and slump for a second after a fumble. Spotlight cones sit over each of them.
+- **Juicier hits:** the string lights pulse on every beat, harder on the 2/4 downbeat. Each hit sends an expanding ring off the pad, and perfects add beer-foam bubbles. The rails glow with the multiplier (brass x1, green x2, sky x3, pink x4). A whiff plays a sad tuba blat.
+- **Polka Power:** perfects add 2.5, goods 1.2 and OKs 0.4, up to 100. Fire it with Y, Space or the POLKA POWER! button (bottom centre in portrait, right side in landscape). It doubles the multiplier (up to x8) and drains over 10 s. During it the notes turn gold, the lights chase in colours, the highway glows and the band goes wild. Watch mode fires it automatically.
+- **Controller** (standard mapping): D-pad left/down and A/B are mirrored for the two thumbs; LB LT RT RB work as an alternative. Y fires Polka Power and Start pauses. On the menu, D-pad left/right picks the difficulty and A plays. On the end screen, A plays again and B goes back to the menu.
+- The horizon moved down from 16% to 21% of the height to give the band room.
+- Tested headless: clean player 19/19 perfect with the meter at 47.5% after 9 s; Polka Power fires on Space and drains; a fake gamepad with 45 ms presses hit 20/20 perfect, and menu navigation plus Start-to-pause work.
+
 ## Files
 - `index.html`: the prototype. A canvas perspective highway in a night beer hall, with lanes TUBA / SQUEEZE / MELODY / HIGH.
   Controls are touch, D F J K, 1-4 or the arrows. It has Easy/Normal/Hard, a watch mode (the chart plays itself), a latency slider (saved per browser),
