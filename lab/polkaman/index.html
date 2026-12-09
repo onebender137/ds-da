@@ -143,8 +143,9 @@ showLat(); $('lat').addEventListener('input', e => { lat = +e.target.value; stor
 $('tap').addEventListener('input', e => { tapOff = +e.target.value; store.set('tap', tapOff); showLat(); });
 
 // ---- the run ----
+let runTap = 0;
 function start(watch) {
-  if (!BUF) return;
+  if (!BUF) return; runTap = tapOff;
   auto = watch; AC.resume();
   notes = CH.charts[diff].map(([t, l]) => ({ t, l, j: null }));
   drawFrom = 0; offs = []; pp = 0; ppOn = false; fumbleT = 0; score = 0; combo = 0; maxCombo = 0; counts = { perfect: 0, good: 0, ok: 0, miss: 0, whiff: 0 }; fx = []; shout = null;
@@ -212,12 +213,12 @@ function finish() {
   const tip = $('eTip'); tip.hidden = true;
   if (!auto && offs.length >= 20) {
     const m = Math.round(offs.slice().sort((a, b) => a - b)[offs.length >> 1] * 1000);
-    tip.hidden = false;
-    if (Math.abs(m) < 12) { tip.innerHTML = 'Your timing is centred (' + fmt(m) + '). Tap timing is dialed in.'; }
+    tip.hidden = false; const used = '<br><small>This run used tap timing ' + fmt(runTap) + '.</small>';
+    if (Math.abs(m) < 12) { tip.innerHTML = 'Your timing is centred (' + fmt(m) + '). Tap timing is dialed in.' + used; }
     else {
       const next = Math.max(-150, Math.min(150, Math.round((tapOff + m) / 5) * 5));
       tip.innerHTML = 'You hit <b>' + Math.abs(m) + ' ms ' + (m > 0 ? 'late' : 'early') + '</b> on average. ' +
-        '<button class="ghost" id="applyLat">Set tap timing to ' + fmt(next) + '</button>';
+        used + '<button class="ghost" id="applyLat">Set tap timing to ' + fmt(next) + '</button>';
       $('applyLat').onclick = () => { tapOff = next; store.set('tap', tapOff); showLat(); tip.innerHTML = 'Tap timing set to ' + fmt(tapOff) + '. Play again to feel it.'; };
     }
   }
