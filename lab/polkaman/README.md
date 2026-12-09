@@ -6,7 +6,7 @@ Level 1 is "The Polka Man Prevails" (polkahole.ca ?song=34, album Whoa Polka!).
 ## Files
 - `index.html`: the prototype. A canvas perspective highway in a night beer hall, with lanes TUBA / SQUEEZE / MELODY / HIGH.
   Controls are touch, D F J K, 1-4 or the arrows. It has Easy/Normal/Hard, a watch mode (the chart plays itself), a latency slider (saved per browser),
-  timing windows of 45/90/135 ms, a combo multiplier up to x4, and an end grade. A tap with no note in reach is a "whiff": it breaks the combo and counts against accuracy, so mashing can't sweep the chart. `#dev` exposes `window.__polka` for tests.
+  timing windows of 45/90/135 ms, a combo multiplier up to x4, and an end grade (S/A/B/C/D on notes hit out of notes + whiffs; timing quality is its own line). The end card shows your median timing lean and offers a one-tap latency fix. A tap with no note in reach is a "whiff": it breaks the combo and counts against accuracy, so mashing can't sweep the chart. `#dev` exposes `window.__polka` for tests.
 - `chart.py`: auto-charts a song from the stereo mix. `python3 chart.py <song.mp3> <chart.json>` (librosa + numpy).
   1. Track the beats, then smooth them with a local linear fit over +-6 beats. That removes tracker jitter but keeps the song's real tempo drift.
   2. Build a 16th-note grid and take per-band onset strength: low 30-180 Hz (tuba/kick), mid 180-900 Hz (oom-pah stabs), hi 900-4000 Hz (melody).

@@ -44,6 +44,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;text-align:left;margin:12px 0;font-size:15px}
 .stats span{color:var(--dim)}.stats b{float:right}
 #load{font-size:14px;color:var(--dim);margin-top:10px}
+.tip{font-size:14px;color:var(--dim);margin:0 0 10px;background:#1c0e08;border-radius:12px;padding:10px 12px}.tip b{color:var(--ink)}.tip .ghost{margin-top:8px}
 </style>
 <canvas id="cv"></canvas>
 <div class="hud" id="hud" hidden>
@@ -74,6 +75,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <div class="grade" id="eGrade">A</div>
   <h1 id="eMsg" style="font-size:28px">Oom-pah!</h1>
   <div class="stats" id="eStats"></div>
+  <p class="tip" id="eTip" hidden></p>
   <button class="big" id="again">PLAY AGAIN</button>
   <button class="ghost" id="toMenu">CHANGE DIFFICULTY</button>
 </div></div>
@@ -95,7 +97,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem('polkaman:' + k
 let CH = null, BUF = null, AC = null, src = null;
 let diff = store.get('diff', 'normal'), lat = +store.get('lat', 0) || 0;
 let state = 'menu', auto = false, startAt = 0, notes = [], drawFrom = 0;
-let score = 0, combo = 0, maxCombo = 0, counts = {}, fx = [], flash = [0, 0, 0, 0], held = [0, 0, 0, 0], shout = null;
+let offs = [], score = 0, combo = 0, maxCombo = 0, counts = {}, fx = [], flash = [0, 0, 0, 0], held = [0, 0, 0, 0], shout = null;
 
 // ---- loading: chart + song with real byte progress ----
 async function fetchProgress(url, label) {
@@ -130,7 +132,7 @@ function start(watch) {
   if (!BUF) return;
   auto = watch; AC.resume();
   notes = CH.charts[diff].map(([t, l]) => ({ t, l, j: null }));
-  drawFrom = 0; score = 0; combo = 0; maxCombo = 0; counts = { perfect: 0, good: 0, ok: 0, miss: 0, whiff: 0 }; fx = []; shout = null;
+  drawFrom = 0; offs = []; score = 0; combo = 0; maxCombo = 0; counts = { perfect: 0, good: 0, ok: 0, miss: 0, whiff: 0 }; fx = []; shout = null;
   if (src) try { src.stop(); } catch (e) {}
   src = AC.createBufferSource(); src.buffer = BUF; src.connect(AC.destination);
   startAt = AC.currentTime + 2.0; src.start(startAt);
@@ -142,6 +144,7 @@ function start(watch) {
 function songTime() { return AC.currentTime - startAt - (AC.outputLatency || 0) - (AC.baseLatency || 0) - lat / 1000; }
 const mult = () => Math.min(4, 1 + Math.floor(combo / 10));
 function judge(n, dt) {
+  if (!auto) offs.push(-dt);
   const a = Math.abs(dt), j = a <= WIN.perfect ? 'perfect' : a <= WIN.good ? 'good' : 'ok';
   n.j = j; counts[j]++; combo++; maxCombo = Math.max(maxCombo, combo);
   score += { perfect: 100, good: 60, ok: 25 }[j] * mult();
@@ -165,13 +168,29 @@ function whiff(lane) {
 }
 function finish() {
   state = 'end'; $('hud').hidden = true;
-  const tot = notes.length + (auto ? 0 : counts.whiff), acc = tot ? (counts.perfect + counts.good * 0.6 + counts.ok * 0.3) / tot : 0;
-  const gr = acc >= .95 ? 'S' : acc >= .88 ? 'A' : acc >= .78 ? 'B' : acc >= .65 ? 'C' : 'D';
+  // grade = notes hit, with whiffs added to the count (so mashing can't grade well); timing quality shows as its own line
+  const hits = counts.perfect + counts.good + counts.ok, gAcc = notes.length ? hits / (notes.length + counts.whiff) : 0;
+  const timing = hits ? (counts.perfect + counts.good * 0.6 + counts.ok * 0.3) / hits : 0;
+  const gr = gAcc >= .97 ? 'S' : gAcc >= .9 ? 'A' : gAcc >= .8 ? 'B' : gAcc >= .65 ? 'C' : 'D';
   $('eGrade').textContent = auto ? '♪' : gr;
   $('eMsg').textContent = auto ? 'That was the chart' : { S: 'The Polka Man prevails!', A: 'Wunderbar!', B: 'Solid oom-pah', C: 'Getting there', D: 'The tuba weeps' }[gr];
   const row = (k, v) => `<div><span>${k}</span> <b>${v}</b></div>`;
-  $('eStats').innerHTML = row('Score', score.toLocaleString()) + row('Accuracy', (acc * 100).toFixed(1) + '%') + row('Perfect', counts.perfect) +
-    row('Good', counts.good) + row('OK', counts.ok) + row('Missed', counts.miss) + row('Whiffs', counts.whiff) + row('Best combo', maxCombo) + row('Chart', diff);
+  $('eStats').innerHTML = row('Score', score.toLocaleString()) + row('Notes hit', (hits / notes.length * 100).toFixed(1) + '%') +
+    row('Perfect', counts.perfect) + row('Good', counts.good) + row('OK', counts.ok) + row('Missed', counts.miss) +
+    row('Whiffs', counts.whiff) + row('Best combo', maxCombo) + row('Timing', Math.round(timing * 100) + '%') + row('Chart', diff);
+  // which way the player leans: median of their hit offsets, and the latency that would centre it
+  const tip = $('eTip'); tip.hidden = true;
+  if (!auto && offs.length >= 20) {
+    const m = Math.round(offs.slice().sort((a, b) => a - b)[offs.length >> 1] * 1000);
+    tip.hidden = false;
+    if (Math.abs(m) < 12) { tip.innerHTML = 'Your timing is centred (' + (m > 0 ? '+' : '') + m + ' ms). Latency is dialed in.'; }
+    else {
+      const next = Math.max(-200, Math.min(200, Math.round((lat + m) / 5) * 5));
+      tip.innerHTML = 'You hit <b>' + Math.abs(m) + ' ms ' + (m > 0 ? 'late' : 'early') + '</b> on average. ' +
+        '<button class="ghost" id="applyLat">Set latency to ' + (next > 0 ? '+' : '') + next + ' ms</button>';
+      $('applyLat').onclick = () => { lat = next; store.set('lat', lat); showLat(); tip.innerHTML = 'Latency set to ' + (lat > 0 ? '+' : '') + lat + ' ms. Play again to feel it.'; };
+    }
+  }
   $('end').hidden = false;
 }
 function toMenu() { if (src) try { src.stop(); } catch (e) {} state = 'menu'; $('hud').hidden = true; for (const id of ['end', 'pauseOv']) $(id).hidden = true; $('menu').hidden = false; AC && AC.resume(); }
@@ -306,7 +325,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-if (location.hash === '#dev') window.__polka = { start, songTime: () => songTime(), state: () => ({ state, score, combo, counts, n: notes.length }), hit };
+if (location.hash === '#dev') window.__polka = { start, songTime: () => songTime(), state: () => ({ state, score, combo, counts, n: notes.length, lat }), hit, end: () => finish() };
 }
 </script>
 </body></html>
