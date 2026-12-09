@@ -26,7 +26,7 @@ Realms (by level), which also set the score-card tier:
 | 7+ | THE MACHINE | COSMIC |
 
 Controls:
-- Touch: drag sideways to aim, release to fire. Aiming is relative, and the gain follows drag speed: a slow creep is precise (0.04°/px) and a quick swipe swings far (up to 0.3°/px). On release, the shot fires at the aim from 70 ms before the lift, so a thumb wobble can't throw it.
+- Touch: drag sideways to aim, and **tap to fire**. Lifting after a drag never fires, so you can swipe, lift and swipe again to ratchet the wand across. Aiming is relative, and the gain follows drag speed: a slow creep is precise (0.04°/px) and a quick swipe swings far (up to 0.3°/px). A tap (under 280 ms and 10 px) fires at the aim from before the tap. A second finger tapping while the first holds the aim fires too. The title hint reads DRAG TO AIM, TAP TO FIRE on touch screens.
 - Mouse: hover for the rough aim. Hold the button to fine-tune the same way as touch, and let go to fire. The wheel nudges 0.5° a notch.
 - Keys: ←/→ to aim, Space to fire, M to mute. A tap nudges about 0.2°, and holding ramps up to full swing speed in about 0.6 s.
 - Cabinet: hold the left or right half of the joystick to swing the wand, the FIRE button fires, and tapping the marquee changes the palette.

@@ -879,7 +879,7 @@ function render(t) {
     draw(Math.floor(t * 10) % 2 ? 'fairy' : 'fairy2', 200 + Math.sin(t * 1.7) * 12, 96 + Math.cos(t * 2.3) * 8);
     if (TC.viewer) { var nm = 'HI ' + String(TC.viewer.username || '').toUpperCase().slice(0, 16); ctext(nm, 58, P.g, 1, '#1a1020'); if (TC.avatar) AV = [W / 2 - textW(nm) / 2 - 12, 56]; }
     if (booted && bootT > 0.9) { var hint = 'TAP THE SIGN ^ TO CHANGE SCREENS', hw = textW(hint); g.fillStyle = 'rgba(8,6,22,.8)'; g.fillRect((W - hw) / 2 - 3, 68, hw + 6, 9); ctext(hint, 70, '#b9c8ff', 1); }
-    if (booted && bootT > 0.9) { g.fillStyle = 'rgba(8,6,22,.7)'; g.fillRect(52, 82, 136, 18); ctext('DRAG TO AIM, LET GO TO FIRE', 84, '#fff1e8', 1); ctext('MATCH 3 BLOSSOMS TO POP', 92, '#c2c3c7', 1); }
+    if (booted && bootT > 0.9) { g.fillStyle = 'rgba(8,6,22,.7)'; g.fillRect(52, 82, 136, 18); ctext(TOUCHY ? 'DRAG TO AIM, TAP TO FIRE' : 'AIM, CLICK TO FIRE', 84, '#fff1e8', 1); ctext('MATCH 3 BLOSSOMS TO POP', 92, '#c2c3c7', 1); }
     if (!booted) { if (Math.floor(t * 2) % 2) ctext('PRESS START', 110, '#fff1e8', 2, '#1a1020'); }
     else if (bootT < 0.9) ctext('READY!', 110, P.y, 2, '#1a1020');
     else if (Math.floor(t * 2) % 2) ctext('TAP TO PLAY', 110, '#fff1e8', 2, '#1a1020');
@@ -983,6 +983,7 @@ function dragAim(e) {
   drag.v = drag.v * 0.4 + (Math.abs(dx) / dtm) * 0.6;                 // smoothed speed, CSS px per ms
   var gain = AIM_FINE + (AIM_FAST - AIM_FINE) * clamp((drag.v - 0.15) / 0.75, 0, 1);
   aim = clamp(aim - dx * gain * DEG, AIM_MIN, AIM_MAX);
+  drag.moved = Math.max(drag.moved, Math.abs(e.clientX - drag.x0), Math.abs(e.clientY - drag.y0));
   drag.x = e.clientX; drag.t = n; noteAim();
 }
 function setAim(px, py) {
@@ -1003,8 +1004,10 @@ function press(px, py, e) {
   if (b === 'board') { var run = s; connect(function () { mintScore(run); }); return; }
   if (b === 'again') { newGame(); swallowUp = true; return; }
   if (MODE === 'play') {
+    if (aiming && drag && e && e.pointerId !== drag.id) { if (drag.touch) { drag.fired = true; fire(); } return; }   // 2nd finger taps = fire, aim holds
     aiming = true; aimHist = []; noteAim();
-    drag = e ? { x: e.clientX, t: performance.now(), v: 0 } : null;   // finger and mouse button alike: fine-tune from where the wand is
+    var n = performance.now();
+    drag = e ? { id: e.pointerId, touch: e.pointerType !== 'mouse', x: e.clientX, t: n, v: 0, x0: e.clientX, y0: e.clientY, t0: n, a0: aim, moved: 0 } : null;
     return;
   }
   if (MODE === 'over' && overT <= 0.9) return;
@@ -1015,16 +1018,27 @@ cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = to
 addEventListener('pointermove', function (e) {
   if (MODE !== 'play' || !(aiming || e.pointerType === 'mouse')) return;
   var r = cv.getBoundingClientRect(); if (!aiming && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
-  if (aiming && drag) { dragAim(e); return; }
+  if (aiming && drag) { if (e.pointerId === drag.id) dragAim(e); return; }
   if (aiming) return;
   var p = toCanvas(e); setAim(p[0], p[1]);
 });
-addEventListener('pointerup', function () {
-  var was = aiming; aiming = false; drag = null;
+// Touch: lifting after a drag never fires, so you can swipe, lift and swipe again to ratchet the wand across the screen.
+// A quick TAP fires (at the aim from before the tap), and so does a second finger while the first holds the aim.
+// Mouse: let go to fire, as before (a mouse has room for the full sweep).
+var TOUCHY = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+var TAP_MS = 280, TAP_PX = 10;
+addEventListener('pointerup', function (e) {
+  if (drag && e.pointerId !== drag.id) return;                 // the second finger that fired: the aim stays held
+  var was = aiming, d = drag; aiming = false; drag = null;
   if (swallowUp) { swallowUp = false; return; }
-  if (was && MODE === 'play') { var a0 = aimBefore(RELEASE_MS); if (a0 != null) aim = a0; fire(); }
+  if (!was || MODE !== 'play') return;
+  if (d && d.touch) {
+    if (!d.fired && performance.now() - d.t0 < TAP_MS && d.moved < TAP_PX) { aim = d.a0; fire(); }
+    return;
+  }
+  var a0 = aimBefore(RELEASE_MS); if (a0 != null) aim = a0; fire();
 });
-addEventListener('pointercancel', function () { aiming = false; drag = null; });
+addEventListener('pointercancel', function (e) { if (drag && e.pointerId !== drag.id) return; aiming = false; drag = null; });
 cv.addEventListener('wheel', function (e) {
   if (MODE !== 'play' || !e.deltaY) return;
   e.preventDefault(); aim = clamp(aim - Math.sign(e.deltaY) * AIM_WHEEL * DEG, AIM_MIN, AIM_MAX);
