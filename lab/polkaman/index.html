@@ -70,8 +70,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <button class="big" id="go" disabled>LOADING…</button>
   <button class="ghost" id="watch" disabled>WATCH THE CHART PLAY ITSELF</button>
   <p class="how">Tap the lanes as notes hit the line. Keys: D F J K. Taps with no note break your combo.<br>Controller: ← ↓ A B (or LB LT RT RB). Fill Polka Power with perfects, fire it with Y, Space or the button.</p>
-  <label class="lat">Latency <input type="range" id="lat" min="-200" max="200" step="5" value="0"><b id="latV">0 ms</b></label>
-  <p class="note">Notes early or late to your ears? Slide latency until they land on the beat. Bluetooth headphones usually need +150 or more.</p>
+  <label class="lat">Audio sync <input type="range" id="lat" min="-200" max="300" step="5" value="0"><b id="latV">0 ms</b></label>
+  <label class="lat">Tap timing <input type="range" id="tap" min="-150" max="150" step="5" value="0"><b id="tapV">0 ms</b></label>
+  <p class="note">Audio sync lines the notes up with the music: leave it at 0 unless the sound lags (Bluetooth headphones usually need +150 or more). Tap timing absorbs a steady early or late lean; the end screen sets it for you.</p>
   <div id="load"></div>
 </div></div>
 
@@ -106,7 +107,8 @@ const store = { get(k, d) { try { const v = localStorage.getItem('polkaman:' + k
                 set(k, v) { try { localStorage.setItem('polkaman:' + k, v); } catch (e) {} } };
 
 let CH = null, BUF = null, AC = null, src = null;
-let diff = store.get('diff', 'normal'), lat = +store.get('lat', 0) || 0;
+// 'av' replaces the old 'lat' key on purpose: the old end-card fix wrote the visual-lean correction there, which can't work
+let diff = store.get('diff', 'normal'), lat = +store.get('av', 0) || 0, tapOff = +store.get('tap', 0) || 0;
 let state = 'menu', auto = false, startAt = 0, notes = [], drawFrom = 0;
 let pp = 0, ppOn = false, fumbleT = 0, BULBS = [], GLOWS = null, offs = [], score = 0, combo = 0, maxCombo = 0, counts = {}, fx = [], flash = [0, 0, 0, 0], held = [0, 0, 0, 0], shout = null;
 
@@ -135,8 +137,10 @@ function renderDiffs() {
     `<button class="diff" data-d="${d}" aria-pressed="${d === diff}">${d[0].toUpperCase() + d.slice(1)}<small>${CH.charts[d].length} notes</small></button>`).join('');
 }
 $('diffs').addEventListener('click', e => { const b = e.target.closest('.diff'); if (!b) return; diff = b.dataset.d; store.set('diff', diff); renderDiffs(); });
-const showLat = () => { $('lat').value = lat; $('latV').textContent = (lat > 0 ? '+' : '') + lat + ' ms'; };
-showLat(); $('lat').addEventListener('input', e => { lat = +e.target.value; store.set('lat', lat); showLat(); });
+const fmt = v => (v > 0 ? '+' : '') + v + ' ms';
+const showLat = () => { $('lat').value = lat; $('latV').textContent = fmt(lat); $('tap').value = tapOff; $('tapV').textContent = fmt(tapOff); };
+showLat(); $('lat').addEventListener('input', e => { lat = +e.target.value; store.set('av', lat); showLat(); });
+$('tap').addEventListener('input', e => { tapOff = +e.target.value; store.set('tap', tapOff); showLat(); });
 
 // ---- the run ----
 function start(watch) {
@@ -171,7 +175,7 @@ function judge(n, dt) {
 function miss(n) { n.j = 'miss'; counts.miss++; if (combo >= 10) { shout = { s: 'POLKA FUMBLE', t: 0, bad: 1 }; fumbleT = 1; } combo = 0; }
 function hit(lane) {
   if (state !== 'play' || auto) return;
-  held[lane] = 1; const now = songTime();
+  held[lane] = 1; const now = songTime() - tapOff / 1000;   // tap timing shifts only the judging, never the picture
   let best = null, bd = 9;
   for (let i = drawFrom; i < notes.length; i++) { const n = notes[i]; if (n.t - now > WIN.ok) break;
     if (n.l === lane && !n.j) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } }
@@ -209,12 +213,12 @@ function finish() {
   if (!auto && offs.length >= 20) {
     const m = Math.round(offs.slice().sort((a, b) => a - b)[offs.length >> 1] * 1000);
     tip.hidden = false;
-    if (Math.abs(m) < 12) { tip.innerHTML = 'Your timing is centred (' + (m > 0 ? '+' : '') + m + ' ms). Latency is dialed in.'; }
+    if (Math.abs(m) < 12) { tip.innerHTML = 'Your timing is centred (' + fmt(m) + '). Tap timing is dialed in.'; }
     else {
-      const next = Math.max(-200, Math.min(200, Math.round((lat + m) / 5) * 5));
+      const next = Math.max(-150, Math.min(150, Math.round((tapOff + m) / 5) * 5));
       tip.innerHTML = 'You hit <b>' + Math.abs(m) + ' ms ' + (m > 0 ? 'late' : 'early') + '</b> on average. ' +
-        '<button class="ghost" id="applyLat">Set latency to ' + (next > 0 ? '+' : '') + next + ' ms</button>';
-      $('applyLat').onclick = () => { lat = next; store.set('lat', lat); showLat(); tip.innerHTML = 'Latency set to ' + (lat > 0 ? '+' : '') + lat + ' ms. Play again to feel it.'; };
+        '<button class="ghost" id="applyLat">Set tap timing to ' + fmt(next) + '</button>';
+      $('applyLat').onclick = () => { tapOff = next; store.set('tap', tapOff); showLat(); tip.innerHTML = 'Tap timing set to ' + fmt(tapOff) + '. Play again to feel it.'; };
     }
   }
   $('end').hidden = false;
@@ -471,7 +475,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-if (location.hash === '#dev') window.__polka = { start, songTime: () => songTime(), state: () => ({ state, score, combo, counts, n: notes.length, lat }), hit, end: () => finish(), fill: () => { pp = 100; }, power: () => power(), pp: () => ({ pp, ppOn }) };
+if (location.hash === '#dev') window.__polka = { start, songTime: () => songTime(), state: () => ({ state, score, combo, counts, n: notes.length, lat, tapOff }), hit, end: () => finish(), fill: () => { pp = 100; }, power: () => power(), pp: () => ({ pp, ppOn }) };
 }
 </script>
 </body></html>
