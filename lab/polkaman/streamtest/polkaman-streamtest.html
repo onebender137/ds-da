@@ -29,6 +29,7 @@ input[type=text]{width:100%;font:15px ui-monospace,monospace;background:#120804;
 <div class="card">
   <h2>1 · Inscribe the test clip</h2>
   <p id="who">Checking for Treechat…</p>
+  <button id="conn" disabled>Connect Treechat</button>
   <button id="ins" disabled>Inscribe 12 s clip (72 KB)</button>
   <button class="ghost" id="pickBtn" disabled>Or pick an MP3…</button><input type="file" id="pick" accept="audio/mpeg,.mp3" hidden>
 </div>
@@ -266,15 +267,26 @@ let store = { get(k) { try { return localStorage.getItem('pmtest:' + k); } catch
 // ---- Treechat (same resolution as the 8-bit carts) ----
 let TCAPI = null; try { TCAPI = (typeof treechat !== 'undefined' && treechat) || window.treechat || null; } catch (e) {}
 const TC = { ctx: null, viewer: null };
+// like the 8-bit carts: context() on load, viewer() only when the player taps Connect (Treechat answers it on a tap)
+const timeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' gave no answer in ' + ms / 1000 + ' s')), ms))]);
 if (TCAPI && typeof TCAPI.context === 'function') {
-  Promise.resolve().then(() => TCAPI.context()).then(c => { TC.ctx = c || null; if (TC.ctx) return TCAPI.viewer(); return 'none'; })
-    .then(v => { if (v === 'none') { $('who').textContent = 'Not running inside Treechat: inscribing is off, searching and streaming still work.'; return info('no Treechat context here'); }
-      TC.viewer = v || null;
-      if (v) { $('who').textContent = 'Signed in as ' + (v.username || '?') + '. The clip goes to your ordinals address.'; $('ins').disabled = $('pickBtn').disabled = false;
-        ok('Treechat viewer: ' + (v.username || '?') + ' ordinals=' + (v.ordinalsAddress || v.ordinalAddress || '(none)') + ' payment=' + (v.paymentAddress || '(none)')); }
-      else { $('who').textContent = 'In Treechat, but no viewer yet.'; bad('viewer() returned nothing'); } })
-    .catch(e => { $('who').textContent = 'Treechat not available here: open this cart inside Treechat to inscribe.'; info('Treechat context: ' + (e && e.message || e)); });
+  info('treechat-ordinal found, asking for context…');
+  timeout(Promise.resolve().then(() => TCAPI.context()), 8000, 'context()').then(c => {
+    TC.ctx = c || null;
+    if (!TC.ctx) { $('who').textContent = 'Not running inside Treechat: inscribing is off, searching and streaming still work.'; return info('context() returned nothing: not inside Treechat'); }
+    ok('Treechat context: ' + JSON.stringify(c).slice(0, 200));
+    $('who').textContent = 'Inside Treechat. Tap Connect Treechat, then inscribe.'; $('conn').disabled = false;
+  }).catch(e => { $('who').textContent = 'Treechat did not answer: see the log.'; bad(e && e.message || String(e)); });
 } else { $('who').textContent = 'Not running inside Treechat: inscribing is off, searching and streaming still work.'; info('treechat-ordinal not present'); }
+$('conn').onclick = () => {
+  info('asking viewer()…'); $('conn').disabled = true;
+  timeout(Promise.resolve().then(() => TCAPI.viewer()), 30000, 'viewer()').then(v => {
+    TC.viewer = v || null;
+    if (!v) { $('conn').disabled = false; return bad('viewer() returned nothing'); }
+    $('who').textContent = 'Connected as ' + (v.username || '?') + '. The clip goes to your ordinals address.'; $('ins').disabled = $('pickBtn').disabled = false; $('conn').textContent = 'Connected';
+    ok('viewer: ' + (v.username || '?') + ' ordinals=' + (v.ordinalsAddress || v.ordinalAddress || '(none)') + ' payment=' + (v.paymentAddress || '(none)'));
+  }).catch(e => { $('conn').disabled = false; bad(e && e.message || String(e)); });
+};
 
 // ---- script building (as Machine Elves 8, plus OP_PUSHDATA4 for songs over 64 KB) ----
 const HX = []; for (let i = 0; i < 256; i++) HX.push((i < 16 ? '0' : '') + i.toString(16));
@@ -322,7 +334,7 @@ async function inscribe(bytes, title) {
     info('locking script built: ' + kb(script.length / 2) + ' (audio ' + kb(bytes.length) + ', ' + (bytes.length > 65535 ? 'OP_PUSHDATA4' : 'OP_PUSHDATA2') + ')');
     info('asking Treechat to create the action. Confirm it in Treechat…');
     const w = await Promise.resolve(TCAPI.wallet());
-    const r = await w.createAction({ description: 'Polkaman stream test: ' + title, outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman test song' }] });
+    const r = await timeout(w.createAction({ description: 'Polkaman stream test: ' + title, outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman test song' }] }), 180000, 'createAction()');
     const txid = r && (r.txid || (r.tx && r.tx.txid) || r.id);
     ok('createAction returned: ' + JSON.stringify(r).slice(0, 300));
     if (txid) { store.set('last', txid + '_0'); $('op').value = txid + '_0'; ok('inscribed! outpoint ' + txid + '_0. Search again after the next block.'); }
