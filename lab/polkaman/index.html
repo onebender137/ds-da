@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Polka Man Prevails</title>
+<meta name="claude:search" content="A rhythm game prototype in the style of Guitar Hero: notes roll down a four-lane highway in a night-time beer hall, and the player taps each lane as the note hits the line, in time with an oom-pah polka song. It has Easy, Normal and Hard charts, a watch mode that plays the chart by itself, combo multipliers, a latency setting and an end-of-song grade.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: loud, warm, a little ridiculous: a polka band at full tilt.
+   IDEA: a night-time beer hall stage, the note highway running down the stage boards.
+   PICTURE: the perspective highway itself, under string lights.
+   COLOUR and TYPE: dark stained wood, amber bulb light; brass, red, green, sky lanes. Lilita One + Nunito.
+   LAYOUT: the game fills the screen; menus float over it as one card. */
+:root{color-scheme:dark;--wood:#1c0e08;--ink:#fff4e0;--amber:#ffbf3c;--dim:#c9a985;--card:#2a160d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--wood);color:var(--ink);font:600 16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head><body>
+<style>
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;top:max(10px,env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;font-family:'Lilita One',sans-serif;text-shadow:0 2px 0 #0008}
+.hud .sc{font-size:clamp(26px,6vw,40px);line-height:1}.hud .lb{font:800 12px Nunito,sans-serif;color:var(--dim);letter-spacing:.04em}
+.hud .r{text-align:right}
+#pause{pointer-events:auto;margin-top:6px;background:#0006;border:2px solid #fff3;color:var(--ink);border-radius:10px;font:800 13px Nunito;padding:6px 12px;cursor:pointer}
+.ov{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:radial-gradient(ellipse at 50% 30%,#3b1d0e99,#0d0603ee 70%)}
+.ov[hidden]{display:none}
+.card{width:min(440px,100%);max-height:calc(100% - 8px);overflow:auto;background:var(--card);border:3px solid #5a3218;border-radius:22px;padding:22px 20px 18px;box-shadow:0 0 0 6px #120804,0 24px 60px #000c;text-align:center}
+h1{font:400 clamp(32px,8vw,46px)/1.02 'Lilita One',sans-serif;margin:4px 0 6px;color:var(--amber);text-wrap:balance;text-shadow:0 3px 0 #7a3b0c}
+.sub{color:var(--dim);font-size:14px;margin:0 0 16px}
+.diffs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+button.big,.diff{font:400 19px 'Lilita One',sans-serif;border:0;border-radius:14px;cursor:pointer;color:#2a1206;min-height:48px}
+.diff{background:#4a2814;color:var(--ink);padding:8px 4px;border:2px solid #6b3b1d}.diff small{display:block;font:800 11px Nunito;color:var(--dim)}
+.diff[aria-pressed=true]{background:var(--amber);color:#2a1206;border-color:#ffe09a}.diff[aria-pressed=true] small{color:#5b3410}
+button.big{width:100%;background:linear-gradient(#ffd56a,#f3a21f);box-shadow:0 4px 0 #9c5a0c;margin-top:4px}
+button.ghost{width:100%;margin-top:10px;background:none;border:2px solid #6b3b1d;color:var(--ink);font:800 14px Nunito;border-radius:12px;min-height:44px;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.how{font-size:13px;color:var(--dim);margin:14px 0 4px}
+.lat{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--dim)}
+.lat input{flex:1;accent-color:var(--amber);height:28px}.lat b{color:var(--ink);min-width:64px;text-align:right;white-space:nowrap}
+.note{font-size:12px;color:#a88866;margin-top:12px}
+.grade{font:400 84px/1 'Lilita One';color:var(--amber);text-shadow:0 5px 0 #7a3b0c;margin:4px 0}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;text-align:left;margin:12px 0;font-size:15px}
+.stats span{color:var(--dim)}.stats b{float:right}
+#load{font-size:14px;color:var(--dim);margin-top:10px}
+</style>
+<canvas id="cv"></canvas>
+<div class="hud" id="hud" hidden>
+  <div><div class="lb">SCORE</div><div class="sc" id="hScore">0</div></div>
+  <div class="r"><div class="lb">COMBO</div><div class="sc" id="hCombo">0</div><button id="pause">PAUSE</button></div>
+</div>
+
+<div class="ov" id="menu"><div class="card">
+  <h1>The Polka Man Prevails</h1>
+  <p class="sub">Polkahole rhythm prototype · level 1</p>
+  <div class="diffs" id="diffs"></div>
+  <button class="big" id="go" disabled>LOADING…</button>
+  <button class="ghost" id="watch" disabled>WATCH THE CHART PLAY ITSELF</button>
+  <p class="how">Tap the lanes as notes hit the line. Keys: D F J K.</p>
+  <label class="lat">Latency <input type="range" id="lat" min="-200" max="200" step="5" value="0"><b id="latV">0 ms</b></label>
+  <p class="note">Notes early or late to your ears? Slide latency until they land on the beat. Bluetooth headphones usually need +150 or more.</p>
+  <div id="load"></div>
+</div></div>
+
+<div class="ov" id="pauseOv" hidden><div class="card">
+  <h1>Paused</h1>
+  <button class="big" id="resume">RESUME</button>
+  <button class="ghost" id="quit">BACK TO MENU</button>
+</div></div>
+
+<div class="ov" id="end" hidden><div class="card">
+  <p class="sub" id="eTitle">The Polka Man Prevails</p>
+  <div class="grade" id="eGrade">A</div>
+  <h1 id="eMsg" style="font-size:28px">Oom-pah!</h1>
+  <div class="stats" id="eStats"></div>
+  <button class="big" id="again">PLAY AGAIN</button>
+  <button class="ghost" id="toMenu">CHANGE DIFFICULTY</button>
+</div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+const LANES = [
+  { n: 'TUBA', c: '#f2b630', k: 'KeyD' }, { n: 'SQUEEZE', c: '#ec4058', k: 'KeyF' },
+  { n: 'MELODY', c: '#38c27a', k: 'KeyJ' }, { n: 'HIGH', c: '#45a6f0', k: 'KeyK' }
+];
+const ALT = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 };
+const LOOK = { easy: 1.9, normal: 1.6, hard: 1.35 };
+const WIN = { perfect: 0.045, good: 0.09, ok: 0.135 };
+const store = { get(k, d) { try { const v = localStorage.getItem('polkaman:' + k); return v == null ? d : v; } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem('polkaman:' + k, v); } catch (e) {} } };
+
+let CH = null, BUF = null, AC = null, src = null;
+let diff = store.get('diff', 'normal'), lat = +store.get('lat', 0) || 0;
+let state = 'menu', auto = false, startAt = 0, notes = [], drawFrom = 0;
+let score = 0, combo = 0, maxCombo = 0, counts = {}, fx = [], flash = [0, 0, 0, 0], held = [0, 0, 0, 0], shout = null;
+
+// ---- loading: chart + song with real byte progress ----
+async function fetchProgress(url, label) {
+  const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status);
+  const total = +r.headers.get('Content-Length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
+    $('load').textContent = label + ' ' + (got / 1048576).toFixed(1) + (total ? ' / ' + (total / 1048576).toFixed(1) : '') + ' MB'; }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out.buffer;
+}
+(async () => {
+  try {
+    CH = JSON.parse(new TextDecoder().decode(await fetchProgress('chart.json', 'Chart')));
+    renderDiffs();
+    const bytes = await fetchProgress('song.mp3', 'Song');
+    AC = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    $('load').textContent = 'Tuning the accordion…';
+    BUF = await AC.decodeAudioData(bytes);
+    $('load').textContent = ''; $('go').disabled = $('watch').disabled = false; $('go').textContent = 'PLAY';
+  } catch (e) { $('load').textContent = 'Could not load the song: ' + e.message; }
+})();
+
+function renderDiffs() {
+  $('diffs').innerHTML = ['easy', 'normal', 'hard'].map(d =>
+    `<button class="diff" data-d="${d}" aria-pressed="${d === diff}">${d[0].toUpperCase() + d.slice(1)}<small>${CH.charts[d].length} notes</small></button>`).join('');
+}
+$('diffs').addEventListener('click', e => { const b = e.target.closest('.diff'); if (!b) return; diff = b.dataset.d; store.set('diff', diff); renderDiffs(); });
+const showLat = () => { $('lat').value = lat; $('latV').textContent = (lat > 0 ? '+' : '') + lat + ' ms'; };
+showLat(); $('lat').addEventListener('input', e => { lat = +e.target.value; store.set('lat', lat); showLat(); });
+
+// ---- the run ----
+function start(watch) {
+  if (!BUF) return;
+  auto = watch; AC.resume();
+  notes = CH.charts[diff].map(([t, l]) => ({ t, l, j: null }));
+  drawFrom = 0; score = 0; combo = 0; maxCombo = 0; counts = { perfect: 0, good: 0, ok: 0, miss: 0 }; fx = []; shout = null;
+  if (src) try { src.stop(); } catch (e) {}
+  src = AC.createBufferSource(); src.buffer = BUF; src.connect(AC.destination);
+  startAt = AC.currentTime + 2.0; src.start(startAt);
+  src.onended = () => { if (state === 'play' && songTime() >= BUF.duration - 0.5) finish(); };
+  state = 'play'; for (const id of ['menu', 'end', 'pauseOv']) $(id).hidden = true; $('hud').hidden = false;
+  $('pause').textContent = auto ? 'STOP' : 'PAUSE';
+}
+// song position as heard: output latency plus the player's own offset
+function songTime() { return AC.currentTime - startAt - (AC.outputLatency || 0) - (AC.baseLatency || 0) - lat / 1000; }
+const mult = () => Math.min(4, 1 + Math.floor(combo / 10));
+function judge(n, dt) {
+  const a = Math.abs(dt), j = a <= WIN.perfect ? 'perfect' : a <= WIN.good ? 'good' : 'ok';
+  n.j = j; counts[j]++; combo++; maxCombo = Math.max(maxCombo, combo);
+  score += { perfect: 100, good: 60, ok: 25 }[j] * mult();
+  flash[n.l] = 1; burst(n.l, j);
+  if (combo % 25 === 0) shout = { s: combo + ' OOM-PAH!', t: 0 };
+}
+function miss(n) { n.j = 'miss'; counts.miss++; if (combo >= 10) shout = { s: 'POLKA FUMBLE', t: 0, bad: 1 }; combo = 0; }
+function hit(lane) {
+  if (state !== 'play' || auto) return;
+  held[lane] = 1; const now = songTime();
+  let best = null, bd = 9;
+  for (let i = drawFrom; i < notes.length; i++) { const n = notes[i]; if (n.t - now > WIN.ok) break;
+    if (n.l === lane && !n.j) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } }
+  if (best && bd <= WIN.ok) judge(best, best.t - now);
+}
+function finish() {
+  state = 'end'; $('hud').hidden = true;
+  const tot = notes.length, acc = tot ? (counts.perfect + counts.good * 0.6 + counts.ok * 0.3) / tot : 0;
+  const gr = acc >= .95 ? 'S' : acc >= .88 ? 'A' : acc >= .78 ? 'B' : acc >= .65 ? 'C' : 'D';
+  $('eGrade').textContent = auto ? '♪' : gr;
+  $('eMsg').textContent = auto ? 'That was the chart' : { S: 'The Polka Man prevails!', A: 'Wunderbar!', B: 'Solid oom-pah', C: 'Getting there', D: 'The tuba weeps' }[gr];
+  const row = (k, v) => `<div><span>${k}</span> <b>${v}</b></div>`;
+  $('eStats').innerHTML = row('Score', score.toLocaleString()) + row('Accuracy', (acc * 100).toFixed(1) + '%') + row('Perfect', counts.perfect) +
+    row('Good', counts.good) + row('OK', counts.ok) + row('Missed', counts.miss) + row('Best combo', maxCombo) + row('Chart', diff);
+  $('end').hidden = false;
+}
+function toMenu() { if (src) try { src.stop(); } catch (e) {} state = 'menu'; $('hud').hidden = true; for (const id of ['end', 'pauseOv']) $(id).hidden = true; $('menu').hidden = false; AC && AC.resume(); }
+function pause() { if (state !== 'play') return; if (auto) return toMenu(); state = 'paused'; AC.suspend(); $('pauseOv').hidden = false; }
+$('go').onclick = () => start(false); $('watch').onclick = () => start(true);
+$('again').onclick = () => start(false); $('toMenu').onclick = toMenu; $('quit').onclick = toMenu;
+$('resume').onclick = () => { $('pauseOv').hidden = true; AC.resume().then(() => { state = 'play'; }); };
+$('pause').onclick = pause;
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+// ---- input ----
+const pointers = new Map();
+function laneAt(x) {
+  const L = geo(); const rel = (x - (L.cx - L.w0 / 2)) / L.w0;
+  return rel < -0.15 || rel > 1.15 ? -1 : Math.max(0, Math.min(3, Math.floor(rel * 4)));
+}
+cv.addEventListener('pointerdown', e => { e.preventDefault(); const l = laneAt(e.clientX); if (l < 0) return; pointers.set(e.pointerId, l); hit(l); });
+const lift = e => { const l = pointers.get(e.pointerId); if (l != null) { pointers.delete(e.pointerId); if (![...pointers.values()].includes(l)) held[l] = 0; } };
+addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+addEventListener('keydown', e => {
+  if (e.code === 'Escape' || e.code === 'KeyP') return pause();
+  const l = LANES.findIndex(x => x.k === e.code), m = l >= 0 ? l : ALT[e.code];
+  if (m == null) return; e.preventDefault(); if (!e.repeat) hit(m);
+});
+addEventListener('keyup', e => { const l = LANES.findIndex(x => x.k === e.code), m = l >= 0 ? l : ALT[e.code]; if (m != null) held[m] = 0; });
+
+// ---- drawing: a beer-hall stage at night, the highway down the boards ----
+let W = 0, H = 0, DPR = 1, BG = null;
+function geo() {
+  const w0 = Math.min(W * 0.94, 560), hitY = H * 0.84, hor = H * 0.16;
+  return { cx: W / 2, w0, w1: w0 * 0.26, hitY, hor };
+}
+function proj(z) { const L = geo(); const f = (1 - z) / (1 + 2.6 * z); return { y: L.hor + (L.hitY - L.hor) * f, w: L.w1 + (L.w0 - L.w1) * f, f }; }
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR; g.setTransform(DPR, 0, 0, DPR, 0, 0); BG = null;
+}
+addEventListener('resize', resize); resize();
+function paintBG() {
+  BG = document.createElement('canvas'); BG.width = W * DPR; BG.height = H * DPR; const b = BG.getContext('2d'); b.scale(DPR, DPR);
+  const sky = b.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#120704'); sky.addColorStop(0.55, '#2b130a'); sky.addColorStop(1, '#170a05');
+  b.fillStyle = sky; b.fillRect(0, 0, W, H);
+  // back wall planks
+  b.globalAlpha = 0.18; for (let x = 0; x < W; x += 46) { b.fillStyle = x % 92 ? '#4a2614' : '#3a1d0f'; b.fillRect(x, 0, 44, H * 0.55); } b.globalAlpha = 1;
+  // string lights swagging across the top
+  for (let row = 0; row < 2; row++) {
+    const y0 = H * (0.05 + row * 0.07), sag = H * 0.05;
+    b.strokeStyle = '#000a'; b.lineWidth = 1.5; b.beginPath();
+    for (let x = -10; x <= W + 10; x += 8) { const u = ((x / W) * 3) % 1, y = y0 + Math.sin(u * Math.PI) * sag; x < 0 ? b.moveTo(x, y) : b.lineTo(x, y); } b.stroke();
+    for (let x = row * 22; x < W; x += 44) {
+      const u = ((x / W) * 3) % 1, y = y0 + Math.sin(u * Math.PI) * sag + 5;
+      const gl = b.createRadialGradient(x, y, 0, x, y, 26); gl.addColorStop(0, '#ffcf6aaa'); gl.addColorStop(1, '#ffcf6a00');
+      b.fillStyle = gl; b.fillRect(x - 26, y - 26, 52, 52); b.fillStyle = '#ffe7a8'; b.beginPath(); b.arc(x, y, 3.2, 0, 7); b.fill();
+    }
+  }
+  // stage floor fanning toward the viewer
+  const L = geo();
+  b.fillStyle = '#3b1c0d'; b.beginPath(); b.moveTo(0, L.hor + 20); b.lineTo(W, L.hor + 20); b.lineTo(W, H); b.lineTo(0, H); b.fill();
+  b.strokeStyle = '#25110699'; b.lineWidth = 1;
+  for (let i = -12; i <= 12; i++) { b.beginPath(); b.moveTo(L.cx + i * L.w1 * 0.55, L.hor + 20); b.lineTo(L.cx + i * L.w0 * 0.55, H); b.stroke(); }
+  // the highway: dark felt with brass rails
+  const hw = (z0, z1, x0, x1, fill) => { const a = proj(z0), c = proj(z1); b.beginPath();
+    b.moveTo(L.cx - a.w / 2 + a.w * x0, a.y); b.lineTo(L.cx - a.w / 2 + a.w * x1, a.y); b.lineTo(L.cx - c.w / 2 + c.w * x1, c.y); b.lineTo(L.cx - c.w / 2 + c.w * x0, c.y); b.closePath(); b.fillStyle = fill; b.fill(); };
+  const far = proj(1), near = { y: H, w: L.w0 * (1 + (H - L.hitY) / (L.hitY - L.hor) * 1.1) };
+  const hg = b.createLinearGradient(0, far.y, 0, H); hg.addColorStop(0, '#0c0503'); hg.addColorStop(1, '#1f0f08');
+  b.fillStyle = hg; b.beginPath(); b.moveTo(L.cx - far.w / 2, far.y); b.lineTo(L.cx + far.w / 2, far.y); b.lineTo(L.cx + near.w / 2, near.y); b.lineTo(L.cx - near.w / 2, near.y); b.fill();
+  for (let i = 0; i < 4; i++) { const tint = LANES[i].c + '12'; hw(1, 0, i / 4 + 0.01, (i + 1) / 4 - 0.01, tint); }
+  b.lineWidth = 3; b.strokeStyle = '#c8902f';
+  for (const s of [0, 1]) { b.beginPath(); b.moveTo(L.cx - far.w / 2 + far.w * s, far.y); b.lineTo(L.cx - near.w / 2 + near.w * s, near.y); b.stroke(); }
+  b.lineWidth = 1; b.strokeStyle = '#ffffff14';
+  for (const s of [0.25, 0.5, 0.75]) { b.beginPath(); b.moveTo(L.cx - far.w / 2 + far.w * s, far.y); b.lineTo(L.cx - near.w / 2 + near.w * s, near.y); b.stroke(); }
+  // fade the far end into the dark
+  const fog = b.createLinearGradient(0, far.y, 0, far.y + (L.hitY - L.hor) * 0.35); fog.addColorStop(0, '#120704'); fog.addColorStop(1, '#12070400');
+  b.fillStyle = fog; b.fillRect(0, far.y - 2, W, (L.hitY - L.hor) * 0.35 + 2);
+}
+function laneX(l, p) { const L = geo(); return L.cx - p.w / 2 + p.w * (l + 0.5) / 4; }
+function burst(l, j) {
+  const L = geo(), x = laneX(l, proj(0)), c = j === 'perfect' ? '#fff6c8' : LANES[l].c;
+  for (let i = 0; i < (j === 'perfect' ? 16 : 9); i++) { const a = -Math.PI * (0.1 + Math.random() * 0.8);
+    fx.push({ x, y: L.hitY, vx: Math.cos(a) * (80 + Math.random() * 200), vy: Math.sin(a) * (120 + Math.random() * 260), t: 0, c }); }
+  fx.push({ word: j === 'perfect' ? 'PERFECT' : j === 'good' ? 'GOOD' : 'OK', x, y: L.hitY - 40, t: 0, c: LANES[l].c });
+}
+function coaster(x, y, r, c, a) {
+  g.globalAlpha = a; g.fillStyle = '#0008'; g.beginPath(); g.ellipse(x, y + r * 0.28, r, r * 0.42, 0, 0, 7); g.fill();
+  g.fillStyle = c; g.beginPath(); g.ellipse(x, y, r, r * 0.45, 0, 0, 7); g.fill();
+  g.fillStyle = '#fff8'; g.beginPath(); g.ellipse(x, y - r * 0.08, r * 0.58, r * 0.22, 0, 0, 7); g.fill();
+  g.globalAlpha = 1;
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!BG) paintBG(); g.drawImage(BG, 0, 0, W, H);
+  const L = geo(), playing = state === 'play' || state === 'paused';
+  const t = playing && AC ? songTime() : 0, look = LOOK[diff];
+  if (playing && CH) {
+    // bar lines from the tracked beats (2/4: a strong line every other beat)
+    for (let i = 0; i < CH.beats.length; i++) { const z = (CH.beats[i] - t) / look; if (z < 0 || z > 1) continue; const p = proj(z);
+      g.strokeStyle = i % 2 ? '#ffffff16' : '#ffd36a40'; g.lineWidth = i % 2 ? 1 : 2; g.beginPath(); g.moveTo(L.cx - p.w / 2, p.y); g.lineTo(L.cx + p.w / 2, p.y); g.stroke(); }
+    while (drawFrom < notes.length && notes[drawFrom].t < t - 0.4) drawFrom++;
+    for (let i = drawFrom; i < notes.length; i++) {
+      const n = notes[i];
+      if (!n.j && auto && n.t <= t) judge(n, 0);
+      if (!n.j && t - n.t > WIN.ok) miss(n);
+    }
+    for (let i = notes.length - 1; i >= drawFrom; i--) {   // far to near so near notes overlap far ones
+      const n = notes[i], z = (n.t - t) / look; if (z > 1.02) continue; if (n.j && n.j !== 'miss') continue;
+      const p = proj(Math.max(z, -0.15)), r = p.w / 4 * 0.36;
+      coaster(laneX(n.l, p), p.y, r, n.j === 'miss' ? '#5a4a40' : LANES[n.l].c, Math.min(1, (1.02 - z) * 4) * (n.j === 'miss' ? 0.5 : 1));
+    }
+  }
+  // the hit line and the four pads
+  const p0 = proj(0);
+  g.fillStyle = '#ffe2a033'; g.fillRect(L.cx - p0.w / 2, L.hitY - 2, p0.w, 4);
+  for (let l = 0; l < 4; l++) {
+    const x = laneX(l, p0), r = p0.w / 4 * 0.4, on = held[l] || flash[l] > 0.3;
+    g.strokeStyle = LANES[l].c; g.lineWidth = on ? 5 : 3; g.globalAlpha = on ? 1 : 0.75;
+    g.beginPath(); g.ellipse(x, L.hitY, r, r * 0.45, 0, 0, 7); g.stroke();
+    if (flash[l] > 0) { g.globalAlpha = flash[l] * 0.6; g.fillStyle = LANES[l].c; g.fill(); flash[l] = Math.max(0, flash[l] - dt * 4); }
+    g.globalAlpha = 0.85; g.fillStyle = LANES[l].c; g.font = "800 " + Math.max(10, Math.round(r * 0.32)) + "px Nunito,sans-serif"; g.textAlign = 'center';
+    g.fillText(LANES[l].n, x, L.hitY + r * 0.45 + 16); g.globalAlpha = 1;
+  }
+  for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt;
+    if (f.word) { g.globalAlpha = Math.max(0, 1 - f.t * 2); g.fillStyle = f.c; g.font = "22px 'Lilita One'"; g.textAlign = 'center'; g.fillText(f.word, f.x, f.y - f.t * 50); if (f.t > 0.5) fx.splice(i, 1); }
+    else { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 600 * dt; g.globalAlpha = Math.max(0, 1 - f.t * 2.2); g.fillStyle = f.c; g.fillRect(f.x - 2, f.y - 2, 4, 4); if (f.t > 0.45) fx.splice(i, 1); }
+    g.globalAlpha = 1; }
+  if (shout) { shout.t += dt; const a = Math.max(0, 1 - Math.max(0, shout.t - 0.7) * 2); g.globalAlpha = a; g.textAlign = 'center';
+    g.font = "400 " + Math.round(Math.min(W, 560) * 0.09) + "px 'Lilita One'"; g.fillStyle = shout.bad ? '#ff6a6a' : '#ffd36a';
+    g.fillText(shout.s, L.cx, H * 0.4 - shout.t * 20); g.globalAlpha = 1; if (shout.t > 1.2) shout = null; }
+  if (playing && t < 0) { g.textAlign = 'center'; g.fillStyle = '#ffd36a'; g.font = "400 48px 'Lilita One'"; g.fillText(auto ? 'WATCH' : 'GET READY', L.cx, H * 0.45); }
+  if (state === 'play') { $('hScore').textContent = score.toLocaleString(); $('hCombo').textContent = combo + (mult() > 1 ? ' ×' + mult() : '');
+    if (BUF && t > BUF.duration + 0.3) finish(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+if (location.hash === '#dev') window.__polka = { start, songTime: () => songTime(), state: () => ({ state, score, combo, counts, n: notes.length }), hit };
+}
+</script>
+</body></html>

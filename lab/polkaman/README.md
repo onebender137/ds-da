@@ -1,0 +1,26 @@
+# Polkaman: a Polkahole rhythm game (flagship Treechat cart, prototype)
+
+The first proof for the flagship Treechat original: a 4-lane rhythm game on Polkahole songs.
+Level 1 is "The Polka Man Prevails" (polkahole.ca ?song=34, album Whoa Polka!).
+
+## Files
+- `index.html`: the prototype. A canvas perspective highway in a night beer hall, with lanes TUBA / SQUEEZE / MELODY / HIGH.
+  Controls are touch, D F J K, 1-4 or the arrows. It has Easy/Normal/Hard, a watch mode (the chart plays itself), a latency slider (saved per browser),
+  timing windows of 45/90/135 ms, a combo multiplier up to x4, and an end grade. `#dev` exposes `window.__polka` for tests.
+- `chart.py`: auto-charts a song from the stereo mix. `python3 chart.py <song.mp3> <chart.json>` (librosa + numpy).
+  1. Track the beats, then smooth them with a local linear fit over +-6 beats. That removes tracker jitter but keeps the song's real tempo drift.
+  2. Build a 16th-note grid and take per-band onset strength: low 30-180 Hz (tuba/kick), mid 180-900 Hz (oom-pah stabs), hi 900-4000 Hz (melody).
+  3. Each slot goes to the strongest band. Melody splits into MELODY/HIGH by the spectral centroid against the song's median.
+  4. Difficulty: Easy is beats only (>= 0.8 s apart), Normal is 8ths, and Hard adds strong 16ths plus two-lane chords on big downbeats.
+  5. Global sync: every note shifts by the median gap to the nearest detected attack (-21 ms on this song).
+- `chart.json`: the chart output. Easy 156 / Normal 471 / Hard 693 notes, 140.0 BPM, 147.7 s.
+- `song.mp3`: the song re-encoded to 96 kbps (1.77 MB, down from 3.5 MB), the size an on-chain inscription would be.
+
+## Sync check (headless)
+- Chart notes against detected attacks in the mix: median ~0 ms, and 97-99% within 30 ms.
+- A simulated player pressing exactly on chart times: 100/100 perfect in the first 28 s.
+
+## Next (once the feel is confirmed on a phone)
+- Stems via Demucs on bigboy if the stereo chart feels mushy (the accordion lands in "other").
+- Hold notes, a hand-polished chart pass, more songs.
+- The Treechat build: inscribe the song once and load it by ordinal; game-over tip screen (100k / 250k / 1M sats).
