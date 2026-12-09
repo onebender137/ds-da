@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polkaman stream test</title>
+<style>
+/* A one-job diagnostic cart: can a Treechat cart inscribe a song and stream one back from the chain? */
+:root{--wood:#1c0e08;--card:#2a160d;--ink:#fff4e0;--dim:#c9a985;--amber:#ffbf3c;--ok:#5fd38a;--bad:#ff6a6a}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#3b1d0e,var(--wood) 70%);color:var(--ink);font:600 15px/1.5 system-ui,sans-serif;padding:16px}
+.wrap{max-width:560px;margin:0 auto}
+h1{font:900 28px/1.1 system-ui,sans-serif;color:var(--amber);margin:6px 0 2px;letter-spacing:-.01em}
+.sub{color:var(--dim);margin:0 0 14px;font-size:14px}
+.card{background:var(--card);border:2px solid #5a3218;border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 6px;font-size:17px}
+.card p{margin:0 0 10px;color:var(--dim);font-size:14px}
+button{font:800 15px system-ui,sans-serif;border:0;border-radius:12px;min-height:44px;padding:10px 16px;cursor:pointer;background:linear-gradient(#ffd56a,#f3a21f);color:#2a1206;box-shadow:0 3px 0 #9c5a0c;margin:0 6px 6px 0}
+button.ghost{background:none;color:var(--ink);border:2px solid #6b3b1d;box-shadow:none}
+button:disabled{opacity:.45;cursor:default}
+input[type=text]{width:100%;font:15px ui-monospace,monospace;background:#120804;color:var(--ink);border:2px solid #5a3218;border-radius:10px;padding:10px;margin-bottom:8px}
+#log{font:12.5px/1.5 ui-monospace,monospace;background:#0d0603;border-radius:12px;padding:10px;max-height:46vh;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.dim{color:#a88866}
+.found{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid #4a2814;padding:8px 0;font:12.5px ui-monospace,monospace}
+</style>
+</head><body><div class="wrap">
+<h1>Polkaman stream test</h1>
+<p class="sub">Can a cart inscribe a song, then find it on chain and play it back? Every step is logged below.</p>
+
+<div class="card">
+  <h2>1 · Inscribe the test clip</h2>
+  <p id="who">Checking for Treechat…</p>
+  <button id="ins" disabled>Inscribe 12 s clip (72 KB)</button>
+  <button class="ghost" id="pickBtn" disabled>Or pick an MP3…</button><input type="file" id="pick" accept="audio/mpeg,.mp3" hidden>
+</div>
+
+<div class="card">
+  <h2>2 · Find it on chain and play it</h2>
+  <p>Search GorillaPool for <code>app=polkaman type=song-test</code>. New inscriptions show up after the next block.</p>
+  <button id="find">Search the chain</button>
+  <div id="found"></div>
+  <input type="text" id="op" placeholder="or paste an outpoint: txid_0">
+  <button class="ghost" id="playOp">Stream that outpoint</button>
+</div>
+
+<div class="card"><h2>Log</h2><div id="log"></div></div>
+</div>
+
+<script id="clip" type="text/plain">/* CLIP_B64 */</script>
+<script>/* TREECHAT_ORDINAL_JS */</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const SEARCH = 'https://ordinals.gorillapool.io/api/inscriptions/search';
+const CONTENT = ['https://ordinals.gorillapool.io/content/', 'https://ordfs.network/'];
+const TAG = { app: 'polkaman', type: 'song-test' };
+const t0 = performance.now();
+function log(msg, cls) {
+  const d = document.createElement('div'); if (cls) d.className = cls;
+  d.textContent = '[' + ((performance.now() - t0) / 1000).toFixed(1) + 's] ' + msg; $('log').appendChild(d); $('log').scrollTop = 1e9;
+}
+const ok = m => log('✓ ' + m, 'ok'), bad = m => log('✗ ' + m, 'bad'), info = m => log('· ' + m, 'dim');
+const kb = n => (n / 1024).toFixed(1) + ' KB';
+let store = { get(k) { try { return localStorage.getItem('pmtest:' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('pmtest:' + k, v); } catch (e) {} } };
+
+// ---- Treechat (same resolution as the 8-bit carts) ----
+let TCAPI = null; try { TCAPI = (typeof treechat !== 'undefined' && treechat) || window.treechat || null; } catch (e) {}
+const TC = { ctx: null, viewer: null };
+if (TCAPI && typeof TCAPI.context === 'function') {
+  Promise.resolve().then(() => TCAPI.context()).then(c => { TC.ctx = c || null; if (TC.ctx) return TCAPI.viewer(); return 'none'; })
+    .then(v => { if (v === 'none') { $('who').textContent = 'Not running inside Treechat: inscribing is off, searching and streaming still work.'; return info('no Treechat context here'); }
+      TC.viewer = v || null;
+      if (v) { $('who').textContent = 'Signed in as ' + (v.username || '?') + '. The clip goes to your ordinals address.'; $('ins').disabled = $('pickBtn').disabled = false;
+        ok('Treechat viewer: ' + (v.username || '?') + ' ordinals=' + (v.ordinalsAddress || v.ordinalAddress || '(none)') + ' payment=' + (v.paymentAddress || '(none)')); }
+      else { $('who').textContent = 'In Treechat, but no viewer yet.'; bad('viewer() returned nothing'); } })
+    .catch(e => { $('who').textContent = 'Treechat not available here: open this cart inside Treechat to inscribe.'; info('Treechat context: ' + (e && e.message || e)); });
+} else { $('who').textContent = 'Not running inside Treechat: inscribing is off, searching and streaming still work.'; info('treechat-ordinal not present'); }
+
+// ---- script building (as Machine Elves 8, plus OP_PUSHDATA4 for songs over 64 KB) ----
+const HX = []; for (let i = 0; i < 256; i++) HX.push((i < 16 ? '0' : '') + i.toString(16));
+function hex(b) { const o = new Array(b.length); for (let i = 0; i < b.length; i++) o[i] = HX[b[i] & 255]; return o.join(''); }
+function le(n, bytes) { let s = ''; for (let i = 0; i < bytes; i++) s += HX[(n >>> (8 * i)) & 255]; return s; }
+function push(b) {
+  const n = b.length;
+  if (n === 0) return '00';
+  if (n < 76) return HX[n] + hex(b);
+  if (n < 256) return '4c' + HX[n] + hex(b);
+  if (n < 65536) return '4d' + le(n, 2) + hex(b);
+  return '4e' + le(n, 4) + hex(b);
+}
+const enc = new TextEncoder(), pushStr = s => push(enc.encode(String(s)));
+function ordScript(p2pkh, type, data, map) {
+  let sc = '0063' + pushStr('ord') + '51' + pushStr(type) + '00' + push(data) + '68' + p2pkh;
+  sc += '6a' + pushStr('1PuQa7K62MiKCtssSLKy1kh56WWU7MtUR5') + pushStr('SET');
+  for (const k of Object.keys(map)) sc += pushStr(k) + pushStr(map[k]);
+  return sc;
+}
+function b58(a) {
+  const AL = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz', n = [0];
+  for (let i = 0; i < a.length; i++) { let v = AL.indexOf(a[i]); if (v < 0) return null;
+    for (let j = 0; j < n.length; j++) { v += n[j] * 58; n[j] = v & 255; v >>= 8; } while (v) { n.push(v & 255); v >>= 8; } }
+  for (let z = 0; z < a.length && a[z] === '1'; z++) n.push(0);
+  return n.reverse();
+}
+async function p2pkhChecked(addr) {   // never inscribe to an address whose checksum doesn't verify
+  const raw = b58(addr || ''); if (!raw || raw.length !== 25 || raw[0] !== 0) return null;
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', await crypto.subtle.digest('SHA-256', new Uint8Array(raw.slice(0, 21)))));
+  for (let i = 0; i < 4; i++) if (h[i] !== raw[21 + i]) return null;
+  return '76a914' + hex(raw.slice(1, 21)) + '88ac';
+}
+function clipBytes() { const b = atob($('clip').textContent.trim()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+
+// ---- 1 · inscribe ----
+async function inscribe(bytes, title) {
+  const v = TC.viewer; if (!v) return bad('no Treechat viewer');
+  $('ins').disabled = $('pickBtn').disabled = true;
+  try {
+    const dest = v.ordinalsAddress || v.ordinalAddress || v.paymentAddress;
+    const pk = await p2pkhChecked(dest); if (!pk) throw new Error('address check failed for ' + dest);
+    ok('address ' + dest + ' checksum verified');
+    const script = ordScript(pk, 'audio/mpeg', bytes, { app: TAG.app, type: TAG.type, title, artist: 'Polkahole', v: '1' });
+    info('locking script built: ' + kb(script.length / 2) + ' (audio ' + kb(bytes.length) + ', ' + (bytes.length > 65535 ? 'OP_PUSHDATA4' : 'OP_PUSHDATA2') + ')');
+    info('asking Treechat to create the action. Confirm it in Treechat…');
+    const w = await Promise.resolve(TCAPI.wallet());
+    const r = await w.createAction({ description: 'Polkaman stream test: ' + title, outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman test song' }] });
+    const txid = r && (r.txid || (r.tx && r.tx.txid) || r.id);
+    ok('createAction returned: ' + JSON.stringify(r).slice(0, 300));
+    if (txid) { store.set('last', txid + '_0'); $('op').value = txid + '_0'; ok('inscribed! outpoint ' + txid + '_0. Search again after the next block.'); }
+    else info('no txid field in the result: the search will still find it after a block');
+  } catch (e) { bad('inscribe failed: ' + (e && e.message || e)); }
+  $('ins').disabled = $('pickBtn').disabled = false;
+}
+$('ins').onclick = () => inscribe(clipBytes(), 'The Polka Man Prevails (12 s test)');
+$('pickBtn').onclick = () => $('pick').click();
+$('pick').onchange = async e => { const f = e.target.files[0]; if (!f) return; info('picked ' + f.name + ' ' + kb(f.size));
+  inscribe(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.mp3$/i, '').slice(0, 60)); };
+
+// ---- 2 · find on chain, then stream and play ----
+const mapOf = it => (it && ((it.data && it.data.map) || (it.origin && it.origin.data && it.origin.data.map) || it.map)) || null;
+const ownerOf = it => (it && (it.owner || it.address || (it.origin && it.origin.owner))) || '';
+const outOf = it => (it && ((it.origin && (it.origin.outpoint || it.origin)) || it.outpoint || (it.txid && it.txid + '_' + (it.vout || 0)))) || '';
+async function find() {
+  $('found').textContent = ''; info('searching ' + SEARCH + ' for ' + JSON.stringify(TAG));
+  try {
+    const t = performance.now(), r = await fetch(SEARCH + '?q=' + encodeURIComponent(btoa(JSON.stringify({ map: TAG }))) + '&limit=20&dir=DESC', { cache: 'no-store' });
+    if (!r.ok) return bad('search HTTP ' + r.status);
+    const j = await r.json(), rows = Array.isArray(j) ? j : (j.results || []);
+    ok('search answered in ' + Math.round(performance.now() - t) + ' ms with ' + rows.length + ' result(s)');
+    if (rows[0]) info('first result shape: ' + JSON.stringify(rows[0]).slice(0, 400));
+    for (const it of rows) {
+      const op = typeof outOf(it) === 'string' ? outOf(it) : '', m = mapOf(it) || {}, d = document.createElement('div'); d.className = 'found';
+      const lbl = document.createElement('span'); lbl.textContent = (m.title || '(untitled)') + ' · ' + op.slice(0, 12) + '… · owner ' + String(ownerOf(it)).slice(0, 10) + '…';
+      const b = document.createElement('button'); b.className = 'ghost'; b.textContent = 'Play'; b.onclick = () => stream(op);
+      d.append(lbl, b); $('found').appendChild(d);
+    }
+    if (!rows.length) info('nothing yet: a fresh inscription needs a block before the indexer has it');
+  } catch (e) { bad('search failed: ' + (e && e.message || e) + ' (a CORS or sandbox block shows up here)'); }
+}
+let AC = null, src = null;
+async function stream(op) {
+  op = String(op || '').trim(); if (!/^[0-9a-f]{64}_\d+$/i.test(op)) return bad('not an outpoint: ' + op);
+  AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume();
+  for (const base of CONTENT) {
+    try {
+      const t = performance.now(); info('GET ' + base + op);
+      const r = await fetch(base + op);
+      if (!r.ok) { bad(base + ' → HTTP ' + r.status); continue; }
+      const ct = r.headers.get('content-type') || '?', buf = await r.arrayBuffer();
+      ok('downloaded ' + kb(buf.byteLength) + ' (' + ct + ') in ' + Math.round(performance.now() - t) + ' ms');
+      const t2 = performance.now(), audio = await AC.decodeAudioData(buf);
+      ok('decoded ' + audio.duration.toFixed(1) + ' s of audio in ' + Math.round(performance.now() - t2) + ' ms');
+      if (src) try { src.stop(); } catch (e) {}
+      src = AC.createBufferSource(); src.buffer = audio; src.connect(AC.destination); src.start();
+      ok('playing it now: if you hear polka, the chain → cart → speaker path works'); return;
+    } catch (e) { bad(base + ' failed: ' + (e && e.message || e)); }
+  }
+  bad('could not stream ' + op + ' from any content host');
+}
+$('find').onclick = find;
+$('playOp').onclick = () => stream($('op').value);
+const last = store.get('last'); if (last) { $('op').value = last; info('last inscription from this device: ' + last); }
+info('clip on board: ' + kb(clipBytes().length));
+if (location.hash === '#dev') window.__st = { ordScript, push, p2pkhChecked, clipBytes, hex };
+}
+</script>
+</body></html>
