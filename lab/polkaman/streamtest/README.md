@@ -28,3 +28,8 @@ The refusal comes before any confirm prompt, so a refused try costs nothing.
 - Per action: **1-100 outputs** (`outputs must list 1-100 outputs`). v4 sends a song as several actions of up to 90 parts, split evenly (a 1.77 MB song is 116 parts in 2 actions of 58). Sent parts are remembered per song hash, so picking the same file again sends only what's missing.
 - GorillaPool indexed both test inscriptions straight from the mempool: search found them seconds after the confirm.
 - The 5-part, 12 s clip was found, stitched and played back inside Treechat. The chain-to-cart-to-speaker path works.
+- Per action, total size: **5 parts / 76 KB passes, 58 parts / 883 KB is refused** (`outputs are too large in total`). The exact cap is unknown.
+  v5 finds the cap by itself: it starts at the batch that last worked (or 90), steps down on a total-size refusal (free, refused before the confirm), then homes in on the largest batch that fits by bisecting between the largest that passed and the smallest refused. The result is remembered.
+  Fake-host runs of the full song: a 130 KB cap means 15 confirms, a 300 KB cap means 7.
+- So uploading a song through Treechat takes many confirms. Players don't care: the cart only *reads* songs, and it can't tell how they were inscribed.
+  Recommended path for real songs: inscribe each one **outside Treechat** (a script on bigboy from a DSDA publisher wallet) as ONE inscription with the same MAP tags. The cart trusts that publisher address. The Treechat uploader stays as a fallback.

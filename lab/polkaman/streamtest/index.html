@@ -168,14 +168,27 @@ async function chunked(all, title) {
     const todo = [...Array(n).keys()].filter(i => !sent.has(i));
     info('song ' + id + ': ' + n + ' parts of up to ' + kb(size) + (sent.size ? ', ' + sent.size + ' already sent, ' + todo.length + ' to go' : ''));
     if (!todo.length) { ok('every part of this song is already on chain'); busy(false); return; }
-    const batches = Math.ceil(todo.length / PER_ACTION), per = Math.ceil(todo.length / batches);
-    for (let k = 0; k < batches; k++) {
-      const idx = todo.slice(k * per, (k + 1) * per);
+    // Treechat also caps an action's total size: start from the batch size that worked before (or 90),
+    // halve on a "too large in total" refusal (free: it's refused before the confirm), and remember what passed
+    let per = Math.min(PER_ACTION, +store.get('batch') || PER_ACTION, todo.length), c = 0, lo = 0, hi = 0;   // lo = largest batch that passed, hi = smallest refused
+    while (c < todo.length) {
+      const idx = todo.slice(c, c + per);
       const outs = idx.map(i => ({ satoshis: 1, outputDescription: 'Polkaman song part ' + (i + 1) + '/' + n,
         lockingScript: ordScript(pk, 'application/octet-stream', all.subarray(i * size, (i + 1) * size),
           { app: TAG.app, type: 'song-part', song: id, part: String(i), of: String(n), title, artist: 'Polkahole', v: '1' }) }));
-      await send(outs, title + ' parts ' + (idx[0] + 1) + '-' + (idx[idx.length - 1] + 1) + ' of ' + n + ' (action ' + (k + 1) + '/' + batches + ')');
-      idx.forEach(i => sent.add(i)); store.set('sent:' + id, JSON.stringify([...sent]));
+      try { await send(outs, title + ' parts ' + (idx[0] + 1) + '-' + (idx[idx.length - 1] + 1) + ' of ' + n); }
+      catch (e) {
+        if (/too large|in total|outputs must list/i.test(e && e.message || '') && per > 1) {
+          hi = per; per = lo ? Math.floor((lo + hi) / 2) : Math.floor(per / 2); if (per <= lo) per = lo;
+          bad(hi + ' parts refused (' + (e.message || e) + '), trying ' + per); continue; }
+        throw e;
+      }
+      store.set('batch', per); idx.forEach(i => sent.add(i)); store.set('sent:' + id, JSON.stringify([...sent]));
+      ok('batch size ' + per + ' (' + kb(outs.reduce((t, o) => t + o.lockingScript.length / 2, 0)) + ') went through: ' + sent.size + '/' + n + ' parts on chain');
+      c += idx.length; lo = Math.max(lo, idx.length);
+      if (hi && hi - lo > 1) per = Math.floor((lo + hi) / 2);         // home in on the biggest batch that fits (refusals are free)
+      else if (!hi) per = Math.min(PER_ACTION, per * 2);              // never refused yet: try bigger
+      else per = lo;
     }
     ok('all ' + n + ' parts sent');
   } catch (e) { bad('parts failed: ' + (e && e.message || e) + '. Tap again with the same file to send only the missing parts.'); }
