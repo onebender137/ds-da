@@ -500,18 +500,87 @@ var SFX = {
   realm: function () { [587, 880, 1175, 1760].forEach(function (f, i) { later(i * 90, function () { blip(f, f, 0.12, 'triangle', 0.08); }); }); },
   jingle: function () { [[587,0],[698,90],[880,180],[1175,270],[1047,380],[880,470],[1175,560],[1397,650]].forEach(function (n) { later(n[1], function () { blip(n[0], n[0], 0.11, 'square', 0.06); blip(n[0] / 2, n[0] / 2, 0.11, 'triangle', 0.06); }); }); later(780, function () { blip(1760, 1760, 0.4, 'square', 0.05); blip(880, 880, 0.4, 'triangle', 0.07); blip(587, 587, 0.4, 'triangle', 0.05); }); }
 };
-// a little modal bass+arp loop while playing (D dorian, rises with each realm)
+// ---- the in-game song: "ELF HOP", an original A-minor folk-dance chiptune in four Game Boy channels ----
+// pulse 1 = lead (25% duty), pulse 2 = oom-PAH chord stabs (12.5% duty), wave = bass, noise = drums.
+// One step = an 8th note, 8 steps a bar. Lead tokens: a note, '-' holds the previous one, '.' rests.
+// Two 8-bar halves (A then B) loop. Each realm raises the key and the tempo, and the later realms add layers.
+var SONG = {
+  lead: 'E5 . E5 C5 D5 E5 F5 E5|D5 C5 B4 C5 A4 - . .|D5 . D5 F5 A5 - G5 F5|E5 - G#4 A4 B4 - . .|' +
+        'C5 . C5 E5 A5 - G#5 A5|F5 - E5 D5 C5 - A4 C5|B4 - G#4 B4 E5 - D5 B4|A4 - . A4 A4 - . .|' +
+        'G5 - E5 G5 C6 - B5 A5|B5 - G5 - D5 - G5 B5|A5 - E5 A5 C6 - B5 A5|G#5 - - E5 B5 - - .|' +
+        'A5 - F5 A5 C6 - A5 F5|G5 - E5 C5 E5 - G5 E5|F5 - D5 F5 E5 - G#5 B5|A5 - - . E5 D5 C5 B4',
+  // one chord per half bar
+  chords: 'Am Am Am Am Dm Dm E E Am Am F F E E Am Am C C G G Am Am E E F F C C Dm E Am Am'
+};
+var CHORD = {   // bass root, bass fifth, stab tones
+  Am: ['A2', 'E3', ['C4', 'E4', 'A4']], Dm: ['D3', 'A2', ['D4', 'F4', 'A4']], E: ['E2', 'B2', ['E4', 'G#4', 'B4']],
+  F: ['F2', 'C3', ['F4', 'A4', 'C5']], C: ['C3', 'G2', ['C4', 'E4', 'G4']], G: ['G2', 'D3', ['D4', 'G4', 'B4']]
+};
+function hz(n) {
+  var m = /^([A-G])(#?)(\d)$/.exec(n); if (!m) return 0;
+  var k = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] ? 1 : 0) + (+m[3] + 1) * 12;
+  return 440 * Math.pow(2, (k - 69) / 12);
+}
+var LEAD = (function () {   // -> per step: null, or { f, len } where len counts the held steps
+  var toks = SONG.lead.replace(/\|/g, ' ').split(/\s+/), out = new Array(toks.length).fill(null), cur = -1;
+  toks.forEach(function (tk, i) {
+    if (tk === '-') { if (cur >= 0) out[cur].len++; return; }
+    if (tk === '.') { cur = -1; return; }
+    out[i] = { f: hz(tk), len: 1 }; cur = i;
+  });
+  return out;
+})();
+var CHORDS = SONG.chords.split(' ');
 var music = { on: false, step: 0, next: 0 };
-var BASS = [147, 147, 175, 131, 147, 147, 196, 165], ARP = [587, 698, 880, 698, 784, 988, 1175, 988];
-var TRANS = [1, 1.122, 1.26, 1.335];
+var TRANS = [1, 1.122, 1.26, 1.335], STEP_S = [0.19, 0.18, 0.17, 0.155];
+var WAVES = {}, NOISE = null;
+function pulseWave(duty) {          // a Game Boy pulse channel: a band-limited pulse of the given duty
+  if (WAVES[duty]) return WAVES[duty];
+  var N = 32, re = new Float32Array(N), im = new Float32Array(N);
+  for (var n = 1; n < N; n++) re[n] = 2 * Math.sin(n * Math.PI * duty) / (n * Math.PI);
+  return (WAVES[duty] = AC.createPeriodicWave(re, im));
+}
+function voice(f, t, d, wave, vol) {  // held tone: flat sustain, a quick release (keeps legato notes from pumping)
+  var o = AC.createOscillator(), v = AC.createGain();
+  if (typeof wave === 'string') o.type = wave; else o.setPeriodicWave(wave);
+  o.frequency.value = f;
+  v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(vol, t + 0.006);
+  v.gain.setValueAtTime(vol, t + d * 0.8); v.gain.linearRampToValueAtTime(0, t + d);
+  o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + d + 0.02);
+}
+function noise(t, d, vol, hp) {
+  if (!NOISE) { NOISE = AC.createBuffer(1, AC.sampleRate, AC.sampleRate); var ch = NOISE.getChannelData(0); for (var i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1; }
+  var src = AC.createBufferSource(), fl = AC.createBiquadFilter(), v = AC.createGain();
+  src.buffer = NOISE; fl.type = 'highpass'; fl.frequency.value = hp;
+  v.gain.value = 0; v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d); v.gain.setValueAtTime(0, t + d + 0.005);
+  src.connect(v); v.connect(fl); fl.connect(AC.destination); src.start(t, Math.random() * 0.8, d + 0.02);
+}
+function kick(t) {
+  var o = AC.createOscillator(), v = AC.createGain(); o.type = 'sine';
+  o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.08);
+  v.gain.setValueAtTime(0.09, t); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+  o.connect(v); v.connect(AC.destination); o.start(t); o.stop(t + 0.12);
+}
 function musicTick() {
   if (!music.on || muted || !AC) return;
-  var tr = TRANS[realm.i] || 1, spd = realm.i >= 3 ? 0.13 : 0.16;
+  if (music.next < AC.currentTime - 0.05) music.next = AC.currentTime + 0.03;   // back from mute / a hidden tab: don't burst the backlog
+  var ri = realm.i, tr = TRANS[ri] || 1, spd = STEP_S[ri] || 0.19, P1 = pulseWave(0.25), P2 = pulseWave(0.125);
   while (music.next < AC.currentTime + 0.12) {
-    var i = music.step % 8, t = music.next;
-    if (music.step % 2 === 0) note(BASS[i] * tr / 2, t, 0.24, 'triangle', 0.09);
-    note(ARP[(music.step * 3) % 8] * tr, t, 0.07, 'square', 0.016);
-    if (realm.i >= 2 && music.step % 4 === 2) note(ARP[(music.step + 4) % 8] * tr * 2, t, 0.05, 'triangle', 0.02);
+    var st = music.step % LEAD.length, b = st % 8, t = music.next;
+    var ch = CHORD[CHORDS[(st / 4) | 0]] || CHORD.Am;
+    var ld = LEAD[st];
+    if (ld) {
+      voice(ld.f * tr, t, ld.len * spd * 0.92, P1, 0.03);
+      if (ri >= 3) voice(ld.f * tr * 2, t + spd, Math.max(1, ld.len - 1) * spd * 0.8, P2, 0.01);   // THE MACHINE: a high echo
+    }
+    if (b === 0 || b === 4) {                                              // oom: bass root, then the fifth
+      voice(hz(b === 0 ? ch[0] : ch[1]) * tr, t, spd * 1.7, 'triangle', 0.1);
+      kick(t);
+    } else if (b === 2 || b === 6) {                                       // PAH: the chord stab
+      ch[2].forEach(function (n) { voice(hz(n) * tr, t, spd * 0.55, P2, 0.009); });
+      if (ri >= 1) noise(t, 0.09, 0.05, 1800);                               // snare from the Hollow on
+    }
+    if (b % 2 === 1 || ri >= 2) noise(t, 0.03, b % 2 ? 0.022 : 0.012, 7000); // hats; 16ths' worth from the Caves on
     music.step++; music.next += spd;
   }
 }
@@ -549,7 +618,7 @@ function realmFor(level) { var i = 0; for (var k = 0; k < REALMS.length; k++) if
 var MODE = 'title';   // title | play | over
 var bootT = 0;
 var s = null, fx = [], shake = 0, overT = 0, booted = false;
-var aim = Math.PI / 2, aimVel = 0, stickDir = 0;
+var aim = Math.PI / 2, aimVel = 0, stickDir = 0, holdT = 0, holdDir = 0;
 function rnd() { return Math.random(); }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
@@ -683,8 +752,10 @@ function step(dt) {
   s.t += dt;
   if (s.gnomeT > 0) s.gnomeT -= dt;
   if (s.pushT > 0) s.pushT -= dt;
+  // keys / cabinet stick: start slow so a tap nudges ~0.2 deg, then ramp up to the full swing speed if held
   var av = aimVel || stickDir;
-  if (av) aim = clamp(aim - av * 1.7 * dt, AIM_MIN, AIM_MAX);
+  if (av) { if (av !== holdDir) { holdDir = av; holdT = 0; } holdT += dt; aim = clamp(aim - av * Math.min(1.7, 0.2 + holdT * 2.4) * dt, AIM_MIN, AIM_MAX); }
+  else { holdDir = 0; holdT = 0; }
   // DOUBLE PUNCH: the cascade pays again 1.5 s later (lost if the level ends first)
   for (var i = s.punches.length - 1; i >= 0; i--) {
     var p = s.punches[i]; p.t -= dt;
@@ -1035,13 +1106,34 @@ function render(t) {
     text('NEXT', 4, 56, '#b9c8ff', 1); bub(s.nxt, 10, 69);
     // right panel
     text('BEST', 182, 5, '#b9c8ff', 1); text(String(best), 182, 12, P.y, String(best).length > 6 ? 1 : 2, '#1a1020');
-    text('PUSH IN', 182, 30, '#b9c8ff', 1);
+    topSpot(t);
+    text('PUSH IN', 182, 52, '#b9c8ff', 1);
     var left = SHOTS_PER_PUSH - s.shotsThisPush;
-    for (var q = 0; q < SHOTS_PER_PUSH; q++) { g.fillStyle = q < left ? (left === 1 && Math.floor(t * 6) % 2 ? '#e43b44' : '#6cffb2') : '#2a2350'; g.fillRect(182 + q * 9, 38, 7, 7); }
-    if (s.punches.length) { text('PUNCH', 182, 52, Math.floor(t * 8) % 2 ? P.m : P.y, 1); }
+    for (var q = 0; q < SHOTS_PER_PUSH; q++) { g.fillStyle = q < left ? (left === 1 && Math.floor(t * 6) % 2 ? '#e43b44' : '#6cffb2') : '#2a2350'; g.fillRect(182 + q * 9, 60, 7, 7); }
+    if (s.punches.length) { text('PUNCH', 182, 74, Math.floor(t * 8) % 2 ? P.m : P.y, 1); }
     if (realm.banner > 0 && MODE === 'play') { var st = REALMS[realm.i]; g.fillStyle = 'rgba(8,6,22,.78)'; g.fillRect(FX0, 52, FX1 - FX0, 26); ctext('LEVEL ' + s.level, 55, P.y, 1); ctext(st.name, 63, st.ink, textW(st.name, 2) > FX1 - FX0 - 4 ? 1 : 2, '#1a1020'); }
   }
   finishFrame(t);
+}
+// the #1 on the on-chain board, always in view while playing. Your live score takes the spot (flashing) once you pass it.
+function topSpot(t) {
+  var top = BOARD.top && BOARD.top[0], mine = top && isMe(top.a);
+  crown(182, 28);
+  if (top && s.score > top.sc && !mine) {
+    var on = Math.floor(t * 4) % 2;
+    text('YOU!', 191, 28, on ? P.g : '#fff1e8', 1, '#1a1020');
+    text(String(s.score), 182, 35, on ? P.g : '#fff1e8', String(s.score).length > 6 ? 1 : 2, '#1a1020');
+    return;
+  }
+  if (!top) { text(BOARD.top ? 'OPEN' : '...', 191, 28, '#83769c', 1); text('---', 182, 35, '#83769c', 2); return; }
+  var nm = mine ? 'YOU' : String(top.n || '').toUpperCase().slice(0, 12);
+  text(nm, 191, 28, mine ? P.g : '#fff1e8', 1, '#1a1020');
+  text(String(top.sc), 182, 35, mine ? P.g : '#ffd23f', String(top.sc).length > 6 ? 1 : 2, '#1a1020');
+}
+function crown(x, y) {   // the #1's 7x5 gold crown
+  var rows = ['1001001', '1101011', '1111111', '1111111', '0111110'];
+  g.fillStyle = '#1a1020'; g.fillRect(x, y + 1, 8, 5);
+  rows.forEach(function (r, j) { for (var i = 0; i < 7; i++) if (r[i] === '1') { g.fillStyle = j === 3 && i % 2 ? '#e43b44' : '#ffd23f'; g.fillRect(x + i, y + j, 1, 1); } });
 }
 function finishFrame(t) {
   for (var i = fx.length - 1; i >= 0; i--) {
@@ -1078,9 +1170,22 @@ function overScreen(t) {
 
 // ---- input: aim with the pointer (or arrows / the stick), release to fire ----
 var aiming = false, swallowUp = false;
-// touch aims RELATIVELY: the wand turns with your drag, slowly (it doesn't jump to the finger), so a thumb can fine-tune.
-// TOUCH_GAIN = degrees per screen pixel of sideways drag. Mouse still points straight at the cursor.
-var TOUCH_GAIN = 0.22, drag = null;
+// Holding (finger, or mouse button) aims RELATIVELY: the wand turns with your sideways drag and never jumps to the pointer.
+// The gain follows drag speed like a mouse's acceleration curve: a slow creep is precise (AIM_FINE deg per CSS px),
+// a quick swipe swings far (AIM_FAST). Mouse hover still points straight at the cursor for the rough aim; hold the
+// button to fine-tune, let go to fire. The mouse wheel nudges AIM_WHEEL deg a notch.
+// Release guard: lifting a thumb (or clicking) wobbles the aim in the last few ms, so the shot fires at the aim from
+// RELEASE_MS before the release, the one you were looking at.
+var AIM_FINE = 0.04, AIM_FAST = 0.3, AIM_WHEEL = 0.5, RELEASE_MS = 70, DEG = Math.PI / 180, drag = null, aimHist = [];
+function noteAim() { var n = performance.now(); aimHist.push([n, aim]); while (aimHist.length > 2 && aimHist[0][0] < n - 400) aimHist.shift(); }
+function aimBefore(ms) { var at = performance.now() - ms, a = null; for (var i = 0; i < aimHist.length; i++) if (aimHist[i][0] <= at) a = aimHist[i][1]; return a; }
+function dragAim(e) {
+  var n = performance.now(), dx = e.clientX - drag.x, dtm = Math.max(4, n - drag.t);
+  drag.v = drag.v * 0.4 + (Math.abs(dx) / dtm) * 0.6;                 // smoothed speed, CSS px per ms
+  var gain = AIM_FINE + (AIM_FAST - AIM_FINE) * clamp((drag.v - 0.15) / 0.75, 0, 1);
+  aim = clamp(aim - dx * gain * DEG, AIM_MIN, AIM_MAX);
+  drag.x = e.clientX; drag.t = n; noteAim();
+}
 function setAim(px, py) {
   var dx = px - SX, dy = SY - py; if (dy < 3) dy = 3;
   aim = clamp(Math.atan2(dy, dx), AIM_MIN, AIM_MAX);
@@ -1099,8 +1204,8 @@ function press(px, py, e) {
   if (b === 'board') { var run = s; connect(function () { mintScore(run); }); return; }
   if (b === 'again') { newGame(); swallowUp = true; return; }
   if (MODE === 'play') {
-    aiming = true;
-    if (e && e.pointerType !== 'mouse') drag = { x: e.clientX, a: aim }; else { drag = null; setAim(px, py); }
+    aiming = true; aimHist = []; noteAim();
+    drag = e ? { x: e.clientX, t: performance.now(), v: 0 } : null;   // finger and mouse button alike: fine-tune from where the wand is
     return;
   }
   if (MODE === 'over' && overT <= 0.9) return;
@@ -1111,14 +1216,20 @@ cv.addEventListener('pointerdown', function (e) { e.preventDefault(); var p = to
 addEventListener('pointermove', function (e) {
   if (MODE !== 'play' || !(aiming || e.pointerType === 'mouse')) return;
   var r = cv.getBoundingClientRect(); if (!aiming && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
-  if (aiming && drag && e.pointerType !== 'mouse') { aim = clamp(drag.a - (e.clientX - drag.x) * TOUCH_GAIN * Math.PI / 180, AIM_MIN, AIM_MAX); return; }
+  if (aiming && drag) { dragAim(e); return; }
+  if (aiming) return;
   var p = toCanvas(e); setAim(p[0], p[1]);
 });
 addEventListener('pointerup', function () {
   var was = aiming; aiming = false; drag = null;
   if (swallowUp) { swallowUp = false; return; }
-  if (was && MODE === 'play') fire();
+  if (was && MODE === 'play') { var a0 = aimBefore(RELEASE_MS); if (a0 != null) aim = a0; fire(); }
 });
+addEventListener('pointercancel', function () { aiming = false; drag = null; });
+cv.addEventListener('wheel', function (e) {
+  if (MODE !== 'play' || !e.deltaY) return;
+  e.preventDefault(); aim = clamp(aim - Math.sign(e.deltaY) * AIM_WHEEL * DEG, AIM_MIN, AIM_MAX);
+}, { passive: false });
 addEventListener('keydown', function (e) {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') { e.preventDefault(); aimVel = -1; }
   else if (e.code === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); aimVel = 1; }
@@ -1234,7 +1345,8 @@ if (/[?&]dev\b/.test(location.search)) window.__elves8 = {
   card: function (n, name, lv) { return scoreCard(n, name, lv).then(function (u8) { var b = ''; for (var i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]); return 'data:image/png;base64,' + btoa(b); }); },
   pal: function () { nextPalette(); }, board: function () { return (BOARD.top || []).map(function (e) { return [e.n, e.sc]; }); }, floor: function () { return postFloor(); },
   predict: function () { var p = predict(); return [p.x, p.y]; },
-  dump: function () { return { g: s.grid, sh: s.rowShift }; }
+  dump: function () { return { g: s.grid, sh: s.rowShift }; },
+  setBoard: function (rows) { BOARD.top = rows; BOARD.all = rows; }, realm: function (i) { realm.i = i; }, musicStep: function () { return music.step; }
 };
 })();
 </script>

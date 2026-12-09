@@ -26,10 +26,14 @@ Realms (by level), which also set the score-card tier:
 | 7+ | THE MACHINE | COSMIC |
 
 Controls:
-- Touch: drag to aim, release to fire.
-- Mouse: aim by hovering, click to fire.
-- Keys: ←/→ to aim, Space to fire, M to mute.
+- Touch: drag sideways to aim, release to fire. Aiming is relative, and the gain follows drag speed: a slow creep is precise (0.04°/px) and a quick swipe swings far (up to 0.3°/px). On release, the shot fires at the aim from 70 ms before the lift, so a thumb wobble can't throw it.
+- Mouse: hover for the rough aim. Hold the button to fine-tune the same way as touch, and let go to fire. The wheel nudges 0.5° a notch.
+- Keys: ←/→ to aim, Space to fire, M to mute. A tap nudges about 0.2°, and holding ramps up to full swing speed in about 0.6 s.
 - Cabinet: hold the left or right half of the joystick to swing the wand, the FIRE button fires, and tapping the marquee changes the palette.
+
+HUD: the right panel shows your BEST and, under the gold crown, the board's #1 (name + score). Once your live score passes #1, the spot flashes YOU! with your score.
+
+Music: "Elf Hop", an original A-minor folk-dance chiptune on four Game Boy-style channels: a 25% pulse lead, 12.5% pulse oom-PAH stabs, a triangle bass, and noise drums. It loops two 8-bar halves. Each realm raises the key and the tempo. Mushroom Hollow adds a snare, Crystal Caves adds 16th hats, and THE MACHINE adds a high echo on the lead. M mutes it with the SFX.
 
 ## On-chain board
 It works exactly like TappyCat 8; see `lab/tappycat8/README.md`.
