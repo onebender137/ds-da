@@ -11,6 +11,19 @@ Level 1 is "The Polka Man Prevails" (polkahole.ca ?song=34, album Whoa Polka!).
 - The horizon moved down from 16% to 21% of the height to give the band room.
 - Tested headless: clean player 19/19 perfect with the meter at 47.5% after 9 s; Polka Power fires on Space and drains; a fake gamepad with 45 ms presses hit 20/20 perfect, and menu navigation plus Start-to-pause work.
 
+## The band: photo cut-out puppets (Dec 9 2026)
+The cartoon band is gone. The real Polkahole band is made from five Gemini photos (one per player, each on solid magenta, in `band/raw/`), in the album-cover style.
+`band/cut.py` keys out the magenta (with despill), keeps the largest figure, and splits off a head piece at the collar. Below the jaw the head narrows to the neck.
+The body keeps a ring of pixels under every head edge, so no hairline seam shows after resizing, and a band of neck under the head so a bobble never shows a gap.
+The heads are cut like this:
+- polkaman: `cut=0.235 hx=0.40,0.60`
+- tuba: `cut=0.276 hx=0.365,0.557 jaw=0.247 nx=0.40,0.52`
+- chicken: `cut=0.348 hx=0.385,0.612 jaw=0.30 nx=0.42,0.565`
+The trumpet and flute players stay as one piece each, because their instrument is at their lips. The chicken's waving wing is split off afterwards with a slanted, feathered armpit cut (pivot 0.713, 0.283).
+All nine pieces together come to about 90 KB of WebP at 360 px tall.
+On stage, from left to right: flute (sways), tuba (head bobble), the Polka Man (head bobble, centre, 10% bigger, in front), trumpet (leans back on the beat), and the chicken (head bobble and wing flap).
+Each player has a spotlight. They bounce harder with the multiplier. Under Polka Power they jump on alternate beats and the chicken flaps wildly. After a fumble they slump.
+
 ## Files
 - `index.html`: the prototype. A canvas perspective highway in a night beer hall, with lanes TUBA / SQUEEZE / MELODY / HIGH.
   Controls are touch, D F J K, 1-4 or the arrows. It has Easy/Normal/Hard, a watch mode (the chart plays itself), a latency slider (saved per browser),
