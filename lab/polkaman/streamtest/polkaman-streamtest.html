@@ -30,13 +30,14 @@ input[type=text]{width:100%;font:15px ui-monospace,monospace;background:#120804;
   <h2>1 · Inscribe the test clip</h2>
   <p id="who">Checking for Treechat…</p>
   <button id="conn" disabled>Connect Treechat</button>
-  <button id="ins" disabled>Inscribe 12 s clip (72 KB)</button>
+  <button id="ins" disabled>Find the size limit</button>
+  <button id="chunk" disabled>Inscribe in parts</button>
   <button class="ghost" id="pickBtn" disabled>Or pick an MP3…</button><input type="file" id="pick" accept="audio/mpeg,.mp3" hidden>
 </div>
 
 <div class="card">
   <h2>2 · Find it on chain and play it</h2>
-  <p>Search GorillaPool for <code>app=polkaman type=song-test</code>. New inscriptions show up after the next block.</p>
+  <p>Search GorillaPool for <code>app=polkaman</code> test songs: whole ones and ones in parts. New inscriptions show up after the next block.</p>
   <button id="find">Search the chain</button>
   <div id="found"></div>
   <input type="text" id="op" placeholder="or paste an outpoint: txid_0">
@@ -283,7 +284,7 @@ $('conn').onclick = () => {
   timeout(Promise.resolve().then(() => TCAPI.viewer()), 30000, 'viewer()').then(v => {
     TC.viewer = v || null;
     if (!v) { $('conn').disabled = false; return bad('viewer() returned nothing'); }
-    $('who').textContent = 'Connected as ' + (v.username || '?') + '. The clip goes to your ordinals address.'; $('ins').disabled = $('pickBtn').disabled = false; $('conn').textContent = 'Connected';
+    $('who').textContent = 'Connected as ' + (v.username || '?') + '. The clip goes to your ordinals address.'; $('ins').disabled = $('chunk').disabled = $('pickBtn').disabled = false; $('conn').textContent = 'Connected';
     ok('viewer: ' + (v.username || '?') + ' ordinals=' + (v.ordinalsAddress || v.ordinalAddress || '(none)') + ' payment=' + (v.paymentAddress || '(none)'));
   }).catch(e => { $('conn').disabled = false; bad(e && e.message || String(e)); });
 };
@@ -322,77 +323,125 @@ async function p2pkhChecked(addr) {   // never inscribe to an address whose chec
 }
 function clipBytes() { const b = atob($('clip').textContent.trim()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
 
-// ---- 1 · inscribe ----
-async function inscribe(bytes, title) {
-  const v = TC.viewer; if (!v) return bad('no Treechat viewer');
-  $('ins').disabled = $('pickBtn').disabled = true;
-  try {
-    const dest = v.ordinalsAddress || v.ordinalAddress || v.paymentAddress;
-    const pk = await p2pkhChecked(dest); if (!pk) throw new Error('address check failed for ' + dest);
-    ok('address ' + dest + ' checksum verified');
-    const script = ordScript(pk, 'audio/mpeg', bytes, { app: TAG.app, type: TAG.type, title, artist: 'Polkahole', v: '1' });
-    info('locking script built: ' + kb(script.length / 2) + ' (audio ' + kb(bytes.length) + ', ' + (bytes.length > 65535 ? 'OP_PUSHDATA4' : 'OP_PUSHDATA2') + ')');
-    info('asking Treechat to create the action. Confirm it in Treechat…');
-    const w = await Promise.resolve(TCAPI.wallet());
-    const r = await timeout(w.createAction({ description: 'Polkaman stream test: ' + title, outputs: [{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman test song' }] }), 180000, 'createAction()');
-    const txid = r && (r.txid || (r.tx && r.tx.txid) || r.id);
-    ok('createAction returned: ' + JSON.stringify(r).slice(0, 300));
-    if (txid) { store.set('last', txid + '_0'); $('op').value = txid + '_0'; ok('inscribed! outpoint ' + txid + '_0. Search again after the next block.'); }
-    else info('no txid field in the result: the search will still find it after a block');
-  } catch (e) { bad('inscribe failed: ' + (e && e.message || e)); }
-  $('ins').disabled = $('pickBtn').disabled = false;
+// ---- 1 · inscribe: find the largest single inscription Treechat accepts, or send a song as parts in ONE action ----
+const SIZES = [72, 48, 32, 24, 16, 8];                                        // KB, tried largest first
+const tooBig = e => /hex|too (large|long|big)|size|length/i.test(e && (e.message || e) || '');
+let LIMIT = +store.get('limit') || 0;                                          // largest size that passed validation
+async function lockFor() {
+  const v = TC.viewer, dest = v.ordinalsAddress || v.ordinalAddress || v.paymentAddress;
+  const pk = await p2pkhChecked(dest); if (!pk) throw new Error('address check failed for ' + dest);
+  return pk;
 }
-$('ins').onclick = () => inscribe(clipBytes(), 'The Polka Man Prevails (12 s test)');
+async function send(outputs, what) {
+  const w = await Promise.resolve(TCAPI.wallet());
+  info(what + ': ' + outputs.length + ' output(s), ' + kb(outputs.reduce((n, o) => n + o.lockingScript.length / 2, 0)) + ' of script. Confirm in Treechat if it asks…');
+  const r = await timeout(w.createAction({ description: 'Polkaman stream test: ' + what, outputs }), 180000, 'createAction()');
+  ok('createAction returned: ' + JSON.stringify(r).slice(0, 300));
+  const txid = r && (r.txid || (r.tx && r.tx.txid) || r.id);
+  if (txid) { store.set('last', txid + '_0'); $('op').value = txid + '_0'; ok('on chain: txid ' + txid + '. Search after the next block.'); }
+  return r;
+}
+const busy = on => { $('ins').disabled = $('chunk').disabled = $('pickBtn').disabled = on; };
+async function probe(all, title) {
+  busy(true);
+  try {
+    const pk = await lockFor();
+    for (const k of SIZES) {
+      const n = Math.min(all.length, k * 1024), part = all.subarray(0, n);    // a cut MP3 still decodes up to the cut
+      const script = ordScript(pk, 'audio/mpeg', part, { app: TAG.app, type: TAG.type, title: title + ' (' + k + ' KB)', artist: 'Polkahole', v: '1' });
+      try { await send([{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman test song' }], k + ' KB single');
+        LIMIT = k; store.set('limit', k); ok('LIMIT: a ' + k + ' KB inscription went through'); break; }
+      catch (e) { if (tooBig(e)) { bad(k + ' KB refused: ' + (e.message || e)); continue; } throw e; }
+    }
+    if (!LIMIT) bad('even 8 KB was refused: this is not a size limit, send the log to metamitya');
+  } catch (e) { bad('stopped: ' + (e && e.message || e)); }
+  busy(false);
+}
+async function chunked(all, title) {
+  busy(true);
+  try {
+    const pk = await lockFor(), size = (LIMIT || 16) * 1024 - 1024, n = Math.ceil(all.length / size);   // 1 KB headroom for the tags
+    const id = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', all))).slice(0, 16);
+    const outs = [];
+    for (let i = 0; i < n; i++) outs.push({ satoshis: 1, outputDescription: 'Polkaman test song part ' + (i + 1) + '/' + n,
+      lockingScript: ordScript(pk, 'application/octet-stream', all.subarray(i * size, (i + 1) * size),
+        { app: TAG.app, type: 'song-part', song: id, part: String(i), of: String(n), title, artist: 'Polkahole', v: '1' }) });
+    info('song ' + id + ' split into ' + n + ' parts of up to ' + kb(size));
+    await send(outs, title + ' in ' + n + ' parts');
+  } catch (e) { bad('parts failed: ' + (e && e.message || e)); }
+  busy(false);
+}
+const CLIP_TITLE = 'The Polka Man Prevails (12 s test)';
+$('ins').onclick = () => probe(clipBytes(), CLIP_TITLE);
+$('chunk').onclick = () => chunked(clipBytes(), CLIP_TITLE);
 $('pickBtn').onclick = () => $('pick').click();
 $('pick').onchange = async e => { const f = e.target.files[0]; if (!f) return; info('picked ' + f.name + ' ' + kb(f.size));
-  inscribe(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.mp3$/i, '').slice(0, 60)); };
+  chunked(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.mp3$/i, '').slice(0, 60)); };
+if (LIMIT) info('size limit found earlier on this device: ' + LIMIT + ' KB');
 
 // ---- 2 · find on chain, then stream and play ----
 const mapOf = it => (it && ((it.data && it.data.map) || (it.origin && it.origin.data && it.origin.data.map) || it.map)) || null;
 const ownerOf = it => (it && (it.owner || it.address || (it.origin && it.origin.owner))) || '';
 const outOf = it => (it && ((it.origin && (it.origin.outpoint || it.origin)) || it.outpoint || (it.txid && it.txid + '_' + (it.vout || 0)))) || '';
+async function search(type) {
+  const r = await fetch(SEARCH + '?q=' + encodeURIComponent(btoa(JSON.stringify({ map: { app: TAG.app, type } }))) + '&limit=100&dir=DESC', { cache: 'no-store' });
+  if (!r.ok) throw new Error('search HTTP ' + r.status);
+  const j = await r.json(); return Array.isArray(j) ? j : (j.results || []);
+}
+function row(label, onplay) {
+  const d = document.createElement('div'); d.className = 'found';
+  const l = document.createElement('span'); l.textContent = label;
+  const b = document.createElement('button'); b.className = 'ghost'; b.textContent = 'Play'; b.onclick = onplay;
+  d.append(l, b); $('found').appendChild(d);
+}
 async function find() {
-  $('found').textContent = ''; info('searching ' + SEARCH + ' for ' + JSON.stringify(TAG));
+  $('found').textContent = ''; info('searching GorillaPool…');
   try {
-    const t = performance.now(), r = await fetch(SEARCH + '?q=' + encodeURIComponent(btoa(JSON.stringify({ map: TAG }))) + '&limit=20&dir=DESC', { cache: 'no-store' });
-    if (!r.ok) return bad('search HTTP ' + r.status);
-    const j = await r.json(), rows = Array.isArray(j) ? j : (j.results || []);
-    ok('search answered in ' + Math.round(performance.now() - t) + ' ms with ' + rows.length + ' result(s)');
-    if (rows[0]) info('first result shape: ' + JSON.stringify(rows[0]).slice(0, 400));
-    for (const it of rows) {
-      const op = typeof outOf(it) === 'string' ? outOf(it) : '', m = mapOf(it) || {}, d = document.createElement('div'); d.className = 'found';
-      const lbl = document.createElement('span'); lbl.textContent = (m.title || '(untitled)') + ' · ' + op.slice(0, 12) + '… · owner ' + String(ownerOf(it)).slice(0, 10) + '…';
-      const b = document.createElement('button'); b.className = 'ghost'; b.textContent = 'Play'; b.onclick = () => stream(op);
-      d.append(lbl, b); $('found').appendChild(d);
-    }
-    if (!rows.length) info('nothing yet: a fresh inscription needs a block before the indexer has it');
+    const t = performance.now(), [whole, parts] = await Promise.all([search(TAG.type), search('song-part')]);
+    ok('search answered in ' + Math.round(performance.now() - t) + ' ms: ' + whole.length + ' whole, ' + parts.length + ' part(s)');
+    if (whole[0] || parts[0]) info('first result shape: ' + JSON.stringify(whole[0] || parts[0]).slice(0, 400));
+    for (const it of whole) { const op = String(outOf(it)), m = mapOf(it) || {};
+      row((m.title || '(untitled)') + ' · ' + op.slice(0, 10) + '…', () => stream([op])); }
+    const songs = {};
+    for (const it of parts) { const m = mapOf(it) || {}; if (!m.song) continue;
+      (songs[m.song] = songs[m.song] || { title: m.title, of: +m.of, parts: {} }).parts[+m.part] = String(outOf(it)); }
+    for (const id in songs) { const sg = songs[id], have = Object.keys(sg.parts).length;
+      row((sg.title || id) + ' · ' + have + '/' + sg.of + ' parts', () => have === sg.of ? stream([...Array(sg.of).keys()].map(i => sg.parts[i])) : bad('only ' + have + ' of ' + sg.of + ' parts indexed yet')); }
+    if (!whole.length && !parts.length) info('nothing yet: a fresh inscription needs a block before the indexer has it');
   } catch (e) { bad('search failed: ' + (e && e.message || e) + ' (a CORS or sandbox block shows up here)'); }
 }
 let AC = null, src = null;
-async function stream(op) {
-  op = String(op || '').trim(); if (!/^[0-9a-f]{64}_\d+$/i.test(op)) return bad('not an outpoint: ' + op);
-  AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume();
+async function grab(op) {
   for (const base of CONTENT) {
-    try {
-      const t = performance.now(); info('GET ' + base + op);
-      const r = await fetch(base + op);
+    try { const t = performance.now(), r = await fetch(base + op);
       if (!r.ok) { bad(base + ' → HTTP ' + r.status); continue; }
-      const ct = r.headers.get('content-type') || '?', buf = await r.arrayBuffer();
-      ok('downloaded ' + kb(buf.byteLength) + ' (' + ct + ') in ' + Math.round(performance.now() - t) + ' ms');
-      const t2 = performance.now(), audio = await AC.decodeAudioData(buf);
-      ok('decoded ' + audio.duration.toFixed(1) + ' s of audio in ' + Math.round(performance.now() - t2) + ' ms');
-      if (src) try { src.stop(); } catch (e) {}
-      src = AC.createBufferSource(); src.buffer = audio; src.connect(AC.destination); src.start();
-      ok('playing it now: if you hear polka, the chain → cart → speaker path works'); return;
+      const buf = new Uint8Array(await r.arrayBuffer());
+      ok(op.slice(0, 10) + '… ' + kb(buf.length) + ' (' + (r.headers.get('content-type') || '?') + ') from ' + base.split('/')[2] + ' in ' + Math.round(performance.now() - t) + ' ms');
+      return buf;
     } catch (e) { bad(base + ' failed: ' + (e && e.message || e)); }
   }
-  bad('could not stream ' + op + ' from any content host');
+  throw new Error('no content host served ' + op);
+}
+async function stream(ops) {
+  ops = ops.map(o => String(o || '').trim());
+  for (const op of ops) if (!/^[0-9a-f]{64}_\d+$/i.test(op)) return bad('not an outpoint: ' + op);
+  AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume();
+  try {
+    const t = performance.now(), bufs = await Promise.all(ops.map(grab));
+    const all = new Uint8Array(bufs.reduce((n, b) => n + b.length, 0)); let o = 0; for (const b of bufs) { all.set(b, o); o += b.length; }
+    if (ops.length > 1) ok('stitched ' + ops.length + ' parts: ' + kb(all.length) + ' in ' + Math.round(performance.now() - t) + ' ms');
+    const t2 = performance.now(), audio = await AC.decodeAudioData(all.buffer);
+    ok('decoded ' + audio.duration.toFixed(1) + ' s of audio in ' + Math.round(performance.now() - t2) + ' ms');
+    if (src) try { src.stop(); } catch (e) {}
+    src = AC.createBufferSource(); src.buffer = audio; src.connect(AC.destination); src.start();
+    ok('playing it now: if you hear polka, chain → cart → speaker works');
+  } catch (e) { bad('stream failed: ' + (e && e.message || e)); }
 }
 $('find').onclick = find;
-$('playOp').onclick = () => stream($('op').value);
+$('playOp').onclick = () => stream([$('op').value]);
 const last = store.get('last'); if (last) { $('op').value = last; info('last inscription from this device: ' + last); }
 info('clip on board: ' + kb(clipBytes().length));
-if (location.hash === '#dev') window.__st = { ordScript, push, p2pkhChecked, clipBytes, hex };
+if (location.hash === '#dev') window.__st = { ordScript, push, p2pkhChecked, clipBytes, hex, stream };
 }
 </script>
 </body></html>

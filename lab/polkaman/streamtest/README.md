@@ -11,3 +11,14 @@ Every step is logged on screen with timings, including the raw shape of the crea
 
 Build: `python3 build.py index.html clip.mp3 <a built 8-bit cart that inlines treechat-ordinal.js> polkaman-streamtest.html`.
 Verified offline: the envelope parses back, the clip bytes come out identical, the MAP is right, and a typo'd address fails the checksum.
+
+## v3: size limit probe + songs in parts (Dec 9 2026)
+On the real Treechat, the v2 mint connected fine (context, viewer, address checksum all ✓). Then `createAction` refused the 72 KB script with
+`outputs[0].lockingScript must be hex`. It is valid hex: it parses back byte for byte, and the treechat-ordinal library passes it through untouched.
+The score cards that work are 1-2 KB, so this looks like a size cap in Treechat's wallet that reports itself as a hex error.
+The refusal comes before any confirm prompt, so a refused try costs nothing.
+- **Find the size limit** tries 72, 48, 32, 24, 16 and 8 KB until one passes validation. That one goes to the confirm prompt and becomes the test inscription. The limit is saved per device.
+- **Inscribe in parts** splits the clip into parts of (limit - 1 KB) and sends them all in ONE `createAction` with several outputs (one confirm).
+  Each part is `application/octet-stream` with MAP `app=polkaman type=song-part song=<sha256[:16]> part=i of=n title artist v=1`.
+- **Search** finds both whole test songs and song parts. It groups parts by `song`, downloads them all, stitches them in order and decodes.
+- Fake-host test with a 30 KB cap: 72/48/32 refused, 24 passed, then 4 parts in one action. The parts parse back and stitch to the exact original clip.
