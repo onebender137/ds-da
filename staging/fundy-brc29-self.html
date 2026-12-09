@@ -1,0 +1,156 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fundy BRC-29 self-payment (staging — temporary)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 20px; background: #101014; color: #e8e8f0;
+         font: 14px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .note { color: #9a9ab0; font-size: 12px; margin-bottom: 16px; }
+  label { display: block; margin: 10px 0 4px; font-size: 12px; color: #9a9ab0; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px;
+          border: 1px solid #2c2c3a; background: #181820; color: #e8e8f0; font-size: 13px; }
+  button { margin-top: 14px; width: 100%; padding: 11px; border: 0; border-radius: 10px;
+           background: #4f7cff; color: #fff; font-size: 14px; font-weight: 600; }
+  button:disabled { opacity: .5; }
+  #status { margin-top: 14px; white-space: pre-wrap; font-size: 12px; line-height: 1.6;
+            color: #c8c8dc; word-break: break-all; }
+  #status .ok { color: #58d68b; }
+  #status .bad { color: #ff7a7a; }
+  #txid { margin-top: 10px; padding: 10px; background: #181820; border-radius: 8px;
+          font-size: 12px; word-break: break-all; display: none; }
+</style>
+</head>
+<body>
+<h1>Fundy BRC-29 self-payment</h1>
+<div class="note">
+  Temporary staging page for the 1.8.9 claim-card proof (wallet B only).
+  Pays the open wallet's OWN identity via a BRC-29 remittance — the #39
+  shape. Approve the sheet in Fundy. DELETE AFTER USE.
+</div>
+<label>Derivation prefix (base64)</label>
+<input id="prefix" placeholder="e.g. ZnVuZHkgYnJjMjkgc2VsZiB0ZXN0" autocapitalize="none" autocorrect="off">
+<label>Derivation suffix (base64)</label>
+<input id="suffix" placeholder="e.g. c2VsZi10ZXN0LTIwMjYtMTItMDk=" autocapitalize="none" autocorrect="off">
+<label>Sats (wallet B's own money)</label>
+<input id="sats" value="500" inputmode="numeric">
+<button id="go">Run self-payment</button>
+<div id="status"></div>
+<div id="txid"></div>
+<script>
+(function () {
+  'use strict';
+  var PROTO = [2, '3241645161d8'];
+  var statusEl = document.getElementById('status');
+  var txidEl = document.getElementById('txid');
+  var goBtn = document.getElementById('go');
+
+  function isKey(k) { return typeof k === 'string' && /^0[23][0-9a-fA-F]{64}$/.test(k); }
+  function errText(e) { return (e && e.message) || String(e || 'something went wrong'); }
+  function line(text, cls) {
+    var d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.textContent = text;
+    statusEl.appendChild(d);
+  }
+  function setStatus(text, cls) { line(text, cls); }
+
+  function waitWallet() {
+    return new Promise(function (res) {
+      if (window.CWI) return res(window.CWI);
+      var n = 0;
+      var t = setInterval(function () {
+        if (window.CWI) { clearInterval(t); res(window.CWI); }
+        else if (++n > 50) { clearInterval(t); res(null); }
+      }, 100);
+    });
+  }
+
+  var bsvP = null;
+  function loadBsv() {
+    if (window.bsv && window.bsv.PublicKey) return Promise.resolve(window.bsv);
+    if (bsvP) return bsvP;
+    bsvP = new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = '/proof/vendor/bsv.min.js'; s.async = true;
+      s.onload = function () {
+        window.bsv && window.bsv.PublicKey ? res(window.bsv) : rej(new Error('bsv library failed to load'));
+      };
+      s.onerror = function () { bsvP = null; rej(new Error('bsv library failed to load')); };
+      document.head.appendChild(s);
+    });
+    return bsvP;
+  }
+  function p2pkhHex(bsv, pubHex) {
+    var addr = bsv.PublicKey.fromString(pubHex).toAddress();
+    return bsv.Script.buildPublicKeyHashOut(addr).toHex();
+  }
+
+  goBtn.addEventListener('click', function () {
+    var prefix = document.getElementById('prefix').value.trim();
+    var suffix = document.getElementById('suffix').value.trim();
+    var sats = parseInt(document.getElementById('sats').value, 10);
+    statusEl.innerHTML = '';
+    txidEl.style.display = 'none';
+    if (prefix === '' || suffix === '') { setStatus('prefix and suffix are required', 'bad'); return; }
+    if (!Number.isInteger(sats) || sats < 546 || sats > 100000) { setStatus('sats must be 546..100000', 'bad'); return; }
+    goBtn.disabled = true;
+    setStatus('Looking for your wallet…');
+    waitWallet().then(function (w) {
+      if (!w) { var e = new Error('no wallet'); e.noWallet = true; throw e; }
+      return Promise.all([loadBsv(), w.getPublicKey({ identityKey: true })]);
+    }).then(function (x) {
+      var bsv = x[0], root = x[1] && x[1].publicKey;
+      if (!isKey(root)) throw new Error('The wallet did not share its identity key.');
+      setStatus('Own root key: ' + root);
+      return w.getPublicKey({
+        protocolID: PROTO,
+        keyID: prefix + ' ' + suffix,
+        counterparty: root
+      }).then(function (r) { return [w, bsv, root, r && r.publicKey]; });
+    }).then(function (t) {
+      var w = t[0], bsv = t[1], root = t[2], pub = t[3];
+      if (!isKey(pub)) throw new Error('The wallet could not derive the BRC-29 address.');
+      setStatus('BRC-29 address (counterparty = own root): ' + bsv.PublicKey.fromString(pub).toAddress());
+      setStatus('Approve the payment in your wallet…');
+      return w.createAction({
+        description: 'BRC-29 self test',
+        outputs: [{
+          lockingScript: p2pkhHex(bsv, pub),
+          satoshis: sats,
+          outputDescription: 'BRC-29 self test',
+          customInstructions: JSON.stringify({
+            derivationPrefix: prefix,
+            derivationSuffix: suffix,
+            payee: root
+          })
+        }],
+        labels: ['brc29-self-test'],
+        options: { randomizeOutputs: false, acceptDelayedBroadcast: false }
+      });
+    }).then(function (res) {
+      if (!res || !res.txid) throw new Error('The wallet did not return a txid.');
+      var swr = (res.sendWithResults || []).filter(function (x) { return x && x.txid === res.txid; })[0];
+      if (swr && swr.status && swr.status !== 'unproven' && swr.status !== 'sending')
+        throw new Error('The network did not accept the payment (' + swr.status + ').');
+      setStatus('PAID — tx ' + res.txid, 'ok');
+      txidEl.style.display = 'block';
+      txidEl.textContent = 'txid: ' + res.txid + '\nvout: 0\nprefix: ' +
+        document.getElementById('prefix').value.trim() +
+        '\nsuffix: ' + document.getElementById('suffix').value.trim() +
+        '\nsender key: (your own root — shown above)';
+      line('Next: open the BRC-29 CLAIM card in Fundy Settings, dry-run with these values, and post the dry-run text BEFORE applying.');
+    }).catch(function (e) {
+      if (e && e.noWallet) setStatus('No Fundy wallet bridge on this page — open it inside Fundy.', 'bad');
+      else setStatus('FAILED: ' + errText(e), 'bad');
+    }).finally(function () {
+      goBtn.disabled = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>
