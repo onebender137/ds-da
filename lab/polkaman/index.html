@@ -57,7 +57,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <div class="diffs" id="diffs"></div>
   <button class="big" id="go" disabled>LOADING…</button>
   <button class="ghost" id="watch" disabled>WATCH THE CHART PLAY ITSELF</button>
-  <p class="how">Tap the lanes as notes hit the line. Keys: D F J K.</p>
+  <p class="how">Tap the lanes as notes hit the line. Keys: D F J K. Taps with no note break your combo.</p>
   <label class="lat">Latency <input type="range" id="lat" min="-200" max="200" step="5" value="0"><b id="latV">0 ms</b></label>
   <p class="note">Notes early or late to your ears? Slide latency until they land on the beat. Bluetooth headphones usually need +150 or more.</p>
   <div id="load"></div>
@@ -130,7 +130,7 @@ function start(watch) {
   if (!BUF) return;
   auto = watch; AC.resume();
   notes = CH.charts[diff].map(([t, l]) => ({ t, l, j: null }));
-  drawFrom = 0; score = 0; combo = 0; maxCombo = 0; counts = { perfect: 0, good: 0, ok: 0, miss: 0 }; fx = []; shout = null;
+  drawFrom = 0; score = 0; combo = 0; maxCombo = 0; counts = { perfect: 0, good: 0, ok: 0, miss: 0, whiff: 0 }; fx = []; shout = null;
   if (src) try { src.stop(); } catch (e) {}
   src = AC.createBufferSource(); src.buffer = BUF; src.connect(AC.destination);
   startAt = AC.currentTime + 2.0; src.start(startAt);
@@ -156,16 +156,22 @@ function hit(lane) {
   for (let i = drawFrom; i < notes.length; i++) { const n = notes[i]; if (n.t - now > WIN.ok) break;
     if (n.l === lane && !n.j) { const d = Math.abs(n.t - now); if (d < bd) { bd = d; best = n; } } }
   if (best && bd <= WIN.ok) judge(best, best.t - now);
+  else whiff(lane);
+}
+// a tap with no note in reach: breaks the combo and counts against accuracy, so mashing can't sweep the chart
+function whiff(lane) {
+  counts.whiff++; if (combo >= 10) shout = { s: 'POLKA FUMBLE', t: 0, bad: 1 }; combo = 0;
+  const L = geo(); fx.push({ word: 'WHIFF', x: laneX(lane, proj(0)), y: L.hitY - 40, t: 0, c: '#9a8070' });
 }
 function finish() {
   state = 'end'; $('hud').hidden = true;
-  const tot = notes.length, acc = tot ? (counts.perfect + counts.good * 0.6 + counts.ok * 0.3) / tot : 0;
+  const tot = notes.length + (auto ? 0 : counts.whiff), acc = tot ? (counts.perfect + counts.good * 0.6 + counts.ok * 0.3) / tot : 0;
   const gr = acc >= .95 ? 'S' : acc >= .88 ? 'A' : acc >= .78 ? 'B' : acc >= .65 ? 'C' : 'D';
   $('eGrade').textContent = auto ? '♪' : gr;
   $('eMsg').textContent = auto ? 'That was the chart' : { S: 'The Polka Man prevails!', A: 'Wunderbar!', B: 'Solid oom-pah', C: 'Getting there', D: 'The tuba weeps' }[gr];
   const row = (k, v) => `<div><span>${k}</span> <b>${v}</b></div>`;
   $('eStats').innerHTML = row('Score', score.toLocaleString()) + row('Accuracy', (acc * 100).toFixed(1) + '%') + row('Perfect', counts.perfect) +
-    row('Good', counts.good) + row('OK', counts.ok) + row('Missed', counts.miss) + row('Best combo', maxCombo) + row('Chart', diff);
+    row('Good', counts.good) + row('OK', counts.ok) + row('Missed', counts.miss) + row('Whiffs', counts.whiff) + row('Best combo', maxCombo) + row('Chart', diff);
   $('end').hidden = false;
 }
 function toMenu() { if (src) try { src.stop(); } catch (e) {} state = 'menu'; $('hud').hidden = true; for (const id of ['end', 'pauseOv']) $(id).hidden = true; $('menu').hidden = false; AC && AC.resume(); }
