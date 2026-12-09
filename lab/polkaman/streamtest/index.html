@@ -156,25 +156,37 @@ async function probe(all, title) {
   } catch (e) { bad('stopped: ' + (e && e.message || e)); }
   busy(false);
 }
+// Treechat allows 1-100 outputs per action: a big song goes out as a few actions of up to 90 parts each (one confirm per action).
+// Parts already sent are remembered for this song, so "Inscribe in parts" again (same file) only sends what's missing.
+const PER_ACTION = 90;
 async function chunked(all, title) {
   busy(true);
   try {
     const pk = await lockFor(), size = (LIMIT || 16) * 1024 - 1024, n = Math.ceil(all.length / size);   // 1 KB headroom for the tags
     const id = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', all))).slice(0, 16);
-    const outs = [];
-    for (let i = 0; i < n; i++) outs.push({ satoshis: 1, outputDescription: 'Polkaman test song part ' + (i + 1) + '/' + n,
-      lockingScript: ordScript(pk, 'application/octet-stream', all.subarray(i * size, (i + 1) * size),
-        { app: TAG.app, type: 'song-part', song: id, part: String(i), of: String(n), title, artist: 'Polkahole', v: '1' }) });
-    info('song ' + id + ' split into ' + n + ' parts of up to ' + kb(size));
-    await send(outs, title + ' in ' + n + ' parts');
-  } catch (e) { bad('parts failed: ' + (e && e.message || e)); }
+    const sent = new Set(JSON.parse(store.get('sent:' + id) || '[]'));
+    const todo = [...Array(n).keys()].filter(i => !sent.has(i));
+    info('song ' + id + ': ' + n + ' parts of up to ' + kb(size) + (sent.size ? ', ' + sent.size + ' already sent, ' + todo.length + ' to go' : ''));
+    if (!todo.length) { ok('every part of this song is already on chain'); busy(false); return; }
+    const batches = Math.ceil(todo.length / PER_ACTION), per = Math.ceil(todo.length / batches);
+    for (let k = 0; k < batches; k++) {
+      const idx = todo.slice(k * per, (k + 1) * per);
+      const outs = idx.map(i => ({ satoshis: 1, outputDescription: 'Polkaman song part ' + (i + 1) + '/' + n,
+        lockingScript: ordScript(pk, 'application/octet-stream', all.subarray(i * size, (i + 1) * size),
+          { app: TAG.app, type: 'song-part', song: id, part: String(i), of: String(n), title, artist: 'Polkahole', v: '1' }) }));
+      await send(outs, title + ' parts ' + (idx[0] + 1) + '-' + (idx[idx.length - 1] + 1) + ' of ' + n + ' (action ' + (k + 1) + '/' + batches + ')');
+      idx.forEach(i => sent.add(i)); store.set('sent:' + id, JSON.stringify([...sent]));
+    }
+    ok('all ' + n + ' parts sent');
+  } catch (e) { bad('parts failed: ' + (e && e.message || e) + '. Tap again with the same file to send only the missing parts.'); }
   busy(false);
 }
 const CLIP_TITLE = 'The Polka Man Prevails (12 s test)';
 $('ins').onclick = () => probe(clipBytes(), CLIP_TITLE);
 $('chunk').onclick = () => chunked(clipBytes(), CLIP_TITLE);
 $('pickBtn').onclick = () => $('pick').click();
-$('pick').onchange = async e => { const f = e.target.files[0]; if (!f) return; info('picked ' + f.name + ' ' + kb(f.size));
+let PICKED = null;
+$('pick').onchange = async e => { const f = e.target.files[0]; if (!f) return; info('picked ' + f.name + ' ' + kb(f.size)); e.target.value = '';
   chunked(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.mp3$/i, '').slice(0, 60)); };
 if (LIMIT) info('size limit found earlier on this device: ' + LIMIT + ' KB');
 

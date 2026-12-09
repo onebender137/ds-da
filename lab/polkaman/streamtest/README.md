@@ -22,3 +22,9 @@ The refusal comes before any confirm prompt, so a refused try costs nothing.
   Each part is `application/octet-stream` with MAP `app=polkaman type=song-part song=<sha256[:16]> part=i of=n title artist v=1`.
 - **Search** finds both whole test songs and song parts. It groups parts by `song`, downloads them all, stitches them in order and decodes.
 - Fake-host test with a 30 KB cap: 72/48/32 refused, 24 passed, then 4 parts in one action. The parts parse back and stitch to the exact original clip.
+
+## Measured Treechat limits (real runs, Dec 9 2026)
+- Per-output script: **16 KB passes, 24 KB is refused** (reported as `lockingScript must be hex`), so parts are 15 KB.
+- Per action: **1-100 outputs** (`outputs must list 1-100 outputs`). v4 sends a song as several actions of up to 90 parts, split evenly (a 1.77 MB song is 116 parts in 2 actions of 58). Sent parts are remembered per song hash, so picking the same file again sends only what's missing.
+- GorillaPool indexed both test inscriptions straight from the mempool: search found them seconds after the confirm.
+- The 5-part, 12 s clip was found, stitched and played back inside Treechat. The chain-to-cart-to-speaker path works.
