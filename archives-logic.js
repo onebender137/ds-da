@@ -76,7 +76,7 @@ const CASES = [
         key: 'PIPEWELDER',
         content: `<h2>The Ghost in the Machine</h2>
         <p>DSDA is not a business. It is a <span class="redacted">Multi-Agent Intelligence Network</span> disguise.</p>
-        <p>Primary Operator: Cory Ruller (Age 46)</p>
+        <p>Primary Operator: Bender</p>
         <p>Location: New Brunswick Terminal</p>
         <p>Status: Lead Architect / <span class="seal" data-key="PIPEWELDER"><span class="seal-fragment">PIPE_WELDER</span></span> / Syndicate Founder</p>
         <p>Motive: To secure the <span class="redacted">21 Million</span> before the network finalizes.</p>
