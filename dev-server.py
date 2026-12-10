@@ -126,6 +126,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith('/api/'):
             return self._proxy()
+        # Radio MP3s live in Cloudflare R2 (media.ds-da.ca) since 2026-12-10 —
+        # they're out of the repo, so 302 them to R2. Without this the dev site
+        # loses its radio the moment ~/ds-da pulls the radio-r2 branch.
+        _mp3 = self.path.split('?')[0]
+        if re.match(r'^/radio/stations/.+\.mp3$', _mp3):
+            self.send_response(302)
+            self.send_header('Location', 'https://media.ds-da.ca' + _mp3)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         # Inject the same-origin API base into HTML so every /api/* call — and
         # the `|| 'https://api.ds-da.ca'` fallbacks in account/index.html — hits
         # THIS dev server (-> staging), never prod. Runs before arcade-account.js.
