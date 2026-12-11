@@ -312,6 +312,25 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-o
 .intro-chips .chip b{color:var(--gold)}
 #introTap{font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:var(--cream-dim);animation:blink 1.8s ease infinite}
 @keyframes blink{0%,100%{opacity:.45}50%{opacity:1}}
+/* ---------- daily pin ---------- */
+.pin-strip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;border-radius:16px;background:var(--glass);
+  border:1px solid rgba(242,178,62,.45);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:cardIn .7s cubic-bezier(.2,1,.3,1) both .2s}
+.pin-strip.pulse{box-shadow:0 0 0 2px rgba(242,178,62,.6),0 0 34px rgba(242,178,62,.35)}
+.pin-tag{font-size:11px;letter-spacing:.3em;color:var(--gold);text-transform:uppercase;font-weight:700;white-space:nowrap}
+.pin-hole{flex:1;min-width:190px;display:flex;flex-direction:column;gap:3px}
+.pin-hole b{font-family:var(--serif);font-style:italic;font-size:21px;color:var(--cream);line-height:1.1}
+.pin-hole small{font-size:11px;letter-spacing:.06em;color:var(--cream-dim)}
+.pin-me{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--turf-200)}
+.pin-me b{color:var(--gold)}
+.pin-strip .btn{padding:10px 16px;font-size:13px}
+#pinCard{z-index:55;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--scrim);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#pinCard .paper{width:min(480px,100%);text-align:center}
+#pinCard .paper-head{text-align:left}
+.pin-big{font-family:var(--serif);font-style:italic;font-weight:900;font-size:58px;line-height:1;margin:16px 0 6px;color:var(--turf-500)}
+.pin-big.miss{color:#C2571F}.pin-big.ace{color:#C98A12}
+.pin-sub{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:#5A6B5E}
+.pin-pts{font-size:13px;font-weight:700;color:#11543A;margin-top:8px;min-height:17px}
+#pinNote{font-size:12px;color:#5A6B5E;margin-top:8px;min-height:16px}
 /* ---------- summary ---------- */
 #summary{z-index:55;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--scrim);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .paper{background:linear-gradient(170deg,#F8F4E9,#EDE5D2);color:var(--ink);border-radius:18px;width:min(680px,100%);max-height:92vh;overflow-y:auto;
@@ -498,6 +517,7 @@ kbd{font-family:var(--sans);font-size:10px;font-weight:700;padding:3px 8px;borde
         <span class="chip">3 courses</span><span class="chip">36 holes</span><span class="chip" style="color:var(--gold);border-color:rgba(242,178,62,.4)">Arcade boards</span><span class="chip" style="color:var(--info);border-color:rgba(76,195,240,.35)">Mobile + Desktop</span>
       </div>
     </div>
+    <section class="pin-strip" id="pinStrip"></section>
     <section class="course-rail" id="courseCards"></section>
   </main>
   <footer class="lobby-foot"><span>© 2026 ds-da.ca arcade · Links v1.0</span><span>Best played with sound on ⛳</span></footer>
@@ -582,6 +602,31 @@ kbd{font-family:var(--sans);font-size:10px;font-weight:700;padding:3px 8px;borde
     <div class="sum-actions" style="margin-top:12px">
       <button class="btn gold" id="btnAgain">Play again</button>
       <button class="btn ghost" id="btnMenu">Course menu</button>
+    </div>
+  </div>
+</div>
+
+<!-- DAILY PIN RESULT -->
+<div id="pinCard" class="screen hidden">
+  <div class="paper">
+    <div class="paper-head">
+      <div><h2 id="pinTitle">Daily Pin</h2><div class="sub" id="pinHoleLine">Closest to the pin · Links</div></div>
+      <div class="sum-topar"><small id="pinMode">Official shot</small></div>
+    </div>
+    <div class="pin-sub" id="pinTerm"></div>
+    <div class="pin-big" id="pinBig">—</div>
+    <div class="pin-sub" id="pinFt"></div>
+    <div class="pin-pts" id="pinPts"></div>
+    <div class="sum-post" id="pinPost">
+      <input id="pinInits" maxlength="3" placeholder="Initials (ABC)" autocomplete="off" spellcheck="false" style="text-transform:uppercase;letter-spacing:.2em">
+      <button class="btn primary" id="btnPinPost">Post shot</button>
+    </div>
+    <div id="pinNote"></div>
+    <div class="sum-actions" style="margin-top:12px">
+      <button class="btn gold" id="btnPinShare">📣 Share</button>
+      <button class="btn ghost" id="btnPinBoard">Today's board</button>
+      <button class="btn ghost" id="btnPinPractice">Practice again</button>
+      <button class="btn ghost" id="btnPinMenu">Clubhouse</button>
     </div>
   </div>
 </div>
@@ -2247,6 +2292,7 @@ function setScreen(s){G.screen=s;
   $('hud').classList.toggle('hidden',!(s==='play'));
   $('intro').classList.toggle('hidden',s!=='intro');
   $('summary').classList.toggle('hidden',s!=='summary');
+  $('pinCard').classList.toggle('hidden',s!=='pin');
   $('btnNext').classList.add('hidden');
 }
 
@@ -2330,6 +2376,150 @@ function openLB(course,highlightTs){
     list.innerHTML=html;
   });
 }
+/* ============================== DAILY PIN ==============================
+   Closest to the pin. Every day the arcade day key (games/arcade-social.js,
+   DSDA.daily) picks one par 3 from all six courses plus one wind, and gusts are
+   frozen, so everyone faces the exact same shot. ONE official shot per day per
+   device; it is burned the moment it's struck (quitting mid-flight = no card),
+   after that it's practice and nothing posts.
+   The arcade board ranks high, so a shot posts PIN POINTS = 10000 − centimetres
+   from the cup (ace = 10000; wet / OB = no card, nothing posts). Board key is
+   links-dYYYYMMDD, the same daily-board shape Cookie Frog and Chicken use.
+   game_over is sent WITHOUT final_score so pin points never land in the Links
+   account score history (that's Stableford). */
+function socD(){return window.DSDA&&window.DSDA.daily?window.DSDA.daily:null;}
+function pinDay(){const d=socD();return d?d.key():new Date(Date.now()-4*3600e3).toISOString().slice(0,10).replace(/-/g,'');}
+function pinNum(k){const d=socD();return d?d.number(k):0;}
+function pinBoard(k){const d=socD();return d?d.board(GAME_ID,k):GAME_ID+'-d'+k;}
+const PIN_KEY=k=>'links_pin_'+k;
+function pinPick(k){
+  const list=[];for(const c of COURSES)for(let i=0;i<c.holes;i++)if(c.rows[i][2]===3)list.push([c,i]);
+  const d=socD(),r=d?d.rng('links-pin-'+k):mulberry32(+k);
+  const [c,i]=list[Math.floor(r()*list.length)];
+  return{course:c,idx:i,row:c.rows[i],seed:Math.floor(r()*1e9)};
+}
+function pinScore(d){return d==null?0:Math.max(1,10000-Math.round(d*100));}
+function pinDist(sc){return Math.max(0,(10000-sc)/100);}
+function pinFeet(d){const ft=d*3.28084;let f=Math.floor(ft),i=Math.round((ft-f)*12);if(i===12){f++;i=0;}return f+' ft'+(i?' '+i+' in':'');}
+function pinShort(d){return d==null?'no card':d<=0?'ACE':d.toFixed(2)+' m';}
+function startDaily(){
+  const k=pinDay(),pk=pinPick(k);
+  A.init();A.resume();A.ui();
+  G.daily={day:k,official:true,done:false,result:null};
+  track('game_start',{course:pk.course.id,mode:'daily_pin',daily_day:k});
+  G.course=pk.course;G.holeIdx=pk.idx;G.scores=[];G.stats={putts:0,fwHits:0,fwChances:0,longest:0,bestDiff:99,bestHole:''};
+  G.holeWindSeed=pk.seed;
+  fadeSwap(()=>{loadHole(pk.idx);});
+}
+function pinResult(d){
+  const D=G.daily;if(!D||D.done)return;D.done=true;
+  const b=G.ball;b.rest=true;b.v.set(0,0,0);
+  G.phase='DONE';G.doneT=0;G.camMode='cup';
+  prevPts.visible=false;ring.visible=false;aimGroup.visible=false;tgtMark.visible=false;arcMin.visible=arcMax.visible=false;
+  const onG=d!=null&&d>0&&H.surface(b.p.x,b.p.z)==='green';
+  const term=d==null?'NO CARD':d===0?'ACE!':d<1?'KICK-IN':d<3?'STIFFED IT':onG?'ON THE GREEN':'MISSED THE GREEN';
+  const col=d===0?'#F2B23E':d!=null&&d<3?'#57C785':onG?'#F4EFE3':'#F5B840';
+  showBanner(term,d==null?'Wet or out — no distance':d===0?'Hole in one':d.toFixed(2)+' m · '+pinFeet(d),col);
+  if(d===0){A.cup(-3);
+    burst(H.green.x,H.cupY+.5,H.green.y,50,[[1,.7,.2],[.9,.25,.15],[.2,.7,.9],[.35,.8,.5],[1,1,.9],[.78,.36,.85]],3.5,5.5,6,1.6,.6);
+    burst(H.green.x,H.cupY+.3,H.green.y,20,[[1,.9,.5]],1.5,3,5,1,1);}
+  else if(d!=null&&d<3)A.cup(-1);
+  D.result={d,s:pinScore(d),term,posted:false};
+  if(D.official){
+    store.set(PIN_KEY(D.day),{d,s:D.result.s,ts:Date.now()});
+    const so=socD();if(so&&D.result.s>0)so.finish(GAME_ID,D.result.s,D.day);
+    track('game_over',{mode:'daily_pin',daily_day:D.day,course:G.course.id,share_extra:pinShort(d)});
+  }
+  setTimeout(()=>{if(G.daily===D&&G.screen==='play')openPinCard();},2700);
+}
+function openPinCard(){
+  const D=G.daily,r=D&&D.result;if(!r)return;
+  setScreen('pin');
+  const n=pinNum(D.day);
+  $('pinTitle').textContent='Daily Pin'+(n?' #'+n:'');
+  $('pinHoleLine').textContent=H.name+' · '+G.course.title+' · '+H.len+' m';
+  $('pinMode').textContent=D.official?'Official shot':'Practice · not posted';
+  $('pinTerm').textContent=r.term;
+  const big=$('pinBig');big.textContent=r.d==null?'No card':r.d===0?'ACE!':r.d.toFixed(2)+' m';
+  big.className='pin-big'+(r.d==null?' miss':r.d===0?' ace':'');
+  $('pinFt').textContent=r.d==null?'In the drink or out of bounds':r.d===0?'Straight in the cup':pinFeet(r.d)+' from the cup';
+  $('pinPts').textContent=D.official&&r.s>0?r.s.toLocaleString('en-US')+' pin points':'';
+  const canPost=D.official&&r.s>0,mh=memberHandle();
+  $('pinPost').classList.toggle('hidden',!canPost||!!mh);
+  $('btnPinShare').classList.toggle('hidden',!canPost);
+  $('btnPinPost').disabled=false;$('btnPinPost').textContent='Post shot';
+  $('pinInits').value=getInits();
+  if(!D.official){const me=store.get(PIN_KEY(D.day),null);
+    $('pinNote').textContent='Your official shot today: '+(me&&!me.pending?pinShort(me.d):'no card')+'. New pin at midnight (Atlantic).';}
+  else if(!canPost)$('pinNote').textContent='No card today — practice is open, and a new pin drops at midnight (Atlantic).';
+  else if(mh){$('pinNote').textContent='POSTING AS '+mh.toUpperCase()+' ◆';setTimeout(()=>postPin(),400);}
+  else $('pinNote').textContent='';
+}
+async function postPin(){
+  const D=G.daily,r=D&&D.result;if(!r||r.posted||!D.official||r.s<=0)return;
+  const mh=memberHandle();
+  const inits=mh?cleanInits(mh):cleanInits($('pinInits').value);
+  if(!mh&&!inits){$('pinNote').textContent='Enter your initials to post.';$('pinInits').focus();return;}
+  r.posted=true;if(!mh)setInits(inits);
+  $('btnPinPost').disabled=true;$('btnPinPost').textContent='Posting…';
+  const res=await submitBoard(pinBoard(D.day),inits,r.s);
+  const msg=res==='ok'?'On today\'s pin board ✓':res==='deduped'?'Already on today\'s board ✓':res==='http-429'?'Rate limited — try again in a minute':'Board offline — saved to this device';
+  if(res!=='ok'&&res!=='deduped')r.posted=false;
+  $('btnPinPost').disabled=!!r.posted;$('btnPinPost').textContent=r.posted?'Posted ✓':'Post shot';
+  $('pinNote').textContent=(mh&&res==='ok'?'POSTED AS '+mh.toUpperCase()+' ◆ · ':'')+msg;
+  track('score_submit',{score:r.s,mode:'daily_pin',daily_day:D.day});
+  if(r.posted)A.perfect();
+}
+function sharePin(){
+  const D=G.daily,r=D&&D.result;if(!r||r.s<=0)return;
+  const n=pinNum(D.day);
+  const text='⛳ Links Daily Pin'+(n?' #'+n:'')+': '+(r.d===0?'HOLE IN ONE 🔥':r.d.toFixed(2)+' m ('+pinFeet(r.d)+') from the cup')+' — one shot, same wind for everyone. Beat that 👀';
+  const url=(location.origin&&location.origin.indexOf('http')===0?location.origin:'https://ds-da.ca')+'/games/links/?daily=1';
+  try{if(window.DSDA&&DSDA.share)DSDA.share({title:'Links',text,url});
+    else if(navigator.share)navigator.share({title:'Links',text,url}).catch(()=>{});}catch(e){}
+}
+function openPinLB(k){
+  const tag='pin:'+k;lbCourse=tag;
+  const n=pinNum(k);
+  $('lbTitle').textContent='Daily Pin'+(n?' #'+n:'');
+  $('lbTabs').innerHTML='';
+  const list=$('lbList');list.innerHTML='<div class="lb-status">Loading today\'s pin board…</div>';
+  $('lbModal').classList.remove('hidden');
+  const me=memberHandle()||getInits();
+  fetchBoard(pinBoard(k)).then(bd=>{
+    if(lbCourse!==tag)return;
+    let html='';
+    if(bd&&bd.top.length){
+      html+='<div class="lb-status">LIVE · TODAY\'S PIN · CLOSEST TO THE CUP</div>';
+      bd.top.slice(0,15).forEach((e,i)=>{
+        const nm=e.h||String(e.n||'???').toUpperCase();const isMe=me&&(e.n===me||e.h===me);const dd=pinDist(+e.s);
+        html+=`<div class="lb-row${i<3?' r'+(i+1):''}${isMe?' me':''}"><span class="rk">${i+1}</span><span class="nm">${escH(nm)}${e.h?' <i class="mb">◆</i>':''}</span><span class="tp even">${dd<=0?'ACE':dd.toFixed(2)+' m'}</span></div>`;});
+    }else html+=`<div class="lb-status">${bd?'Nobody has hit today\'s pin yet — first shot takes it.':'Arcade board offline.'}</div>`;
+    const mine=store.get(PIN_KEY(k),null);
+    if(mine)html+=`<div class="lb-status" style="margin-top:12px">YOUR SHOT · THIS DEVICE · ${escH(mine.pending?'no card':pinShort(mine.d)).toUpperCase()}</div>`;
+    list.innerHTML=html;
+  });
+}
+function refreshPinStrip(){
+  const el=$('pinStrip');if(!el)return;
+  const k=pinDay(),pk=pinPick(k),me=store.get(PIN_KEY(k),null),n=pinNum(k);
+  const wr=mulberry32(pk.seed+pk.idx*31),wind=Math.round(2+wr()*envOf(pk.course).wind);
+  el.innerHTML=`<span class="pin-tag">📅 Daily Pin${n?' #'+n:''}</span>
+    <div class="pin-hole"><b>${escH(pk.row[0])}</b><small>${escH(pk.course.title)} · Par 3 · ${pk.row[1]} m · wind ${wind} km/h · same shot for everyone today</small></div>
+    <div class="pin-me">${me?'Your shot: <b>'+escH(me.pending?'no card':pinShort(me.d))+'</b>':'One shot · closest to the cup'}</div>
+    <button class="btn ${me?'ghost':'gold'}" id="btnPinGo">${me?'Practice':'Take your shot'}</button>
+    <button class="icon-btn lb-btn" id="btnPinLB" aria-label="Today's pin board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 5M17 6h3a3 3 0 0 1-3 5"/></svg></button>`;
+  $('btnPinGo').onclick=()=>startDaily();
+  $('btnPinLB').onclick=()=>{A.init();A.ui();openPinLB(k);};
+  const d=socD();el.classList.toggle('pulse',!me&&!!(d&&d.requested()));
+}
+$('btnPinPost').addEventListener('click',()=>{A.ui();postPin();});
+$('pinInits').addEventListener('keydown',e=>{if(e.key==='Enter')postPin();e.stopPropagation();});
+$('btnPinShare').addEventListener('click',()=>{A.ui();sharePin();});
+$('btnPinBoard').addEventListener('click',()=>{A.ui();if(G.daily)openPinLB(G.daily.day);});
+$('btnPinPractice').addEventListener('click',()=>{A.ui();startDaily();});
+$('btnPinMenu').addEventListener('click',()=>{A.ui();goLobby();});
+
 function escH(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 /* ============================== SCORECARD TABLE ============================== */
@@ -2405,6 +2595,7 @@ function drawMinimap(){
 function startRound(course){
   A.init();A.resume();A.ui();
   track('game_start',{course:course.id,level:course.diff});
+  G.daily=null;
   G.course=course;G.holeIdx=0;G.scores=[];G.stats={putts:0,fwHits:0,fwChances:0,longest:0,bestDiff:99,bestHole:''};
   G.holeWindSeed=Math.floor(Math.random()*1e9);
   fadeSwap(()=>{loadHole(0);});
@@ -2412,6 +2603,7 @@ function startRound(course){
 function loadHole(idx){
   disposeHole(H);
   G.holeIdx=idx;
+  if(G.daily){G.daily.done=false;G.daily.result=null;G.daily.official=!store.get(PIN_KEY(G.daily.day),null);}
   H=buildHole(G.course,idx);placeBackdrop(H);
   applyCourseEnvironment(G.course);
   // wind
@@ -2447,6 +2639,7 @@ function loadHole(idx){
   $('introPar').textContent=H.par;
   $('introLen').textContent=H.len;
   $('introWind').textContent=Math.round(G.wind.base);
+  if(G.daily){const n=pinNum(G.daily.day);$('introCourse').textContent='Daily Pin'+(n?' #'+n:'')+' · '+(G.daily.official?'one shot':'practice');}
   updateHUD();updateGaugeUI();
   trail.visible=false;
   A.gaugeStop();
@@ -2490,7 +2683,7 @@ function updateClubUI(){const c=CLUBS[G.clubIdx];if(c.id==='PT'&&H)calcPuttMax()
 function distToPin(){return Math.hypot(G.ball.p.x-H.green.x,G.ball.p.z-H.green.y);}
 function updateHUD(){
   if(!H)return;
-  $('holeNum').textContent='HOLE '+(G.holeIdx+1)+'/'+G.course.holes;
+  $('holeNum').textContent=G.daily?(G.daily.official?'DAILY PIN':'PIN · PRACTICE'):'HOLE '+(G.holeIdx+1)+'/'+G.course.holes;
   $('holeName').textContent=H.name;
   $('holePar').textContent='PAR '+H.par;
   $('distVal').textContent=G.lie==='green'?distToPin().toFixed(1):Math.round(distToPin());
@@ -2615,6 +2808,7 @@ function strike(){
   const wind={x:Math.sin(G.wind.curDir)*windMs,z:Math.cos(G.wind.curDir)*windMs};
   G.lastShot.copy(G.ball.p);G.shotStart.copy(G.ball.p);
   G.strokes++;G.scores[G.holeIdx].strokes=G.strokes;
+  if(G.daily&&G.daily.official&&!store.get(PIN_KEY(G.daily.day),null))store.set(PIN_KEY(G.daily.day),{d:null,s:0,ts:Date.now(),pending:true});
   const putt=c.id==='PT';
   if(putt){G.stats.putts++;G.scores[G.holeIdx].putts++;
     const ang=G.aim+acc*c.acc*D2R;
@@ -2780,6 +2974,7 @@ function onRest(fromPenalty){
   const b=G.ball;b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0);b.lipped=false;
   b.p.y=H.height(b.p.x,b.p.z)+BALL_R;
   G.lie=H.surface(b.p.x,b.p.z);
+  if(G.daily&&G.strokes>0){pinResult(fromPenalty||G.lie==='water'?null:distToPin());return;}
   if(G.lie==='water'){doPenalty('Penalty area',waterDrop());return;}
   trail.visible=false;
   if(G.strokes>=10){finishHole(true);return;}
@@ -2809,6 +3004,7 @@ function onRest(fromPenalty){
 function doCup(){
   const b=G.ball;b.rest=true;b.v.set(0,0,0);
   b.p.set(H.green.x,H.cupY-.1,H.green.y);
+  if(G.daily){pinResult(0);return;}
   finishHole(false);
 }
 function finishHole(pickedUp){
@@ -3297,8 +3493,10 @@ function refreshCards(){
     card.querySelector('.lb-btn').addEventListener('click',()=>{A.init();A.ui();openLB(c);});
     wrap.appendChild(card);
   }
+  refreshPinStrip();
 }
 function goLobby(){
+  G.daily=null;
   fadeSwap(()=>{
     disposeHole(H);
     const c=courseById('dunes');
@@ -3328,8 +3526,10 @@ function loop(now){
   // wind gust
   if(H){
     const w=G.wind;
+    if(G.daily){w.cur=w.base;w.curDir=w.dir;}   // Daily Pin: no gusts, so everyone faces the same shot
+    else{
     w.cur=Math.max(0,w.base*(1+.25*Math.sin(G.time*.5+w.p1)+.12*Math.sin(G.time*1.7+w.p2)));
-    w.curDir=w.dir+.14*Math.sin(G.time*.4+w.p1);
+    w.curDir=w.dir+.14*Math.sin(G.time*.4+w.p1);}
   }
   // keyboard fine aim
   if(active&&G.screen==='play'&&(G.phase==='AIM'||G.phase==='POWER')&&G.camMode!=='overview'){
