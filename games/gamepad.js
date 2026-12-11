@@ -1061,6 +1061,25 @@
     var now = performance.now();
     var dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
 
+    // ---- 🏠 GUIDE PANEL directions (edge + hold-repeat) ----
+    // While the panel is open it owns the D-pad / left stick too, not just the
+    // buttons: nothing reaches the game or its pause menu behind it.
+    if (window.DSDAGuide && window.DSDAGuide.isOpen()) {
+      if (focusEl) setFocus(null);                    // one focus ring on screen: the panel's (the game's menu ring comes back on close)
+      var gx = gp.axes[0] || 0, gy = gp.axes[1] || 0;
+      var gd = {
+        left: pressed(gp, BTN.LEFT) || gx < -ON, right: pressed(gp, BTN.RIGHT) || gx > ON,
+        up: pressed(gp, BTN.UP) || gy < -ON, down: pressed(gp, BTN.DOWN) || gy > ON
+      };
+      ['left', 'right', 'up', 'down'].forEach(function (d) { if (prev['dir_' + d]) { prev['dir_' + d] = false; send('keyup', (cab.dirKeys && cab.dirKeys[d]) || d); } });
+      Object.keys(gd).forEach(function (d) {
+        var k = '_gd_' + d, nm = d.toUpperCase();
+        if (gd[d] && !prev[k]) { prev[k] = now + 300; window.DSDAGuide.pad(nm, true); }
+        else if (gd[d] && now >= prev[k]) { prev[k] = now + 140; window.DSDAGuide.pad(nm, true); }
+        else if (!gd[d]) prev[k] = 0;
+      });
+      requestAnimationFrame(frame); return;
+    }
     // ---- MESSAGES / OSK directions (edge + hold-repeat) ----
     // the OSK + an open message thread aren't "menus" in menuActive(), so route
     // the D-pad to them before the menu branch.
