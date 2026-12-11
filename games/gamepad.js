@@ -847,7 +847,7 @@
     guideLoading = [cb];
     function finishLoad() { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); }
     var s = document.createElement('script');
-    s.src = '/games/guide-overlay.js?v=2';
+    s.src = '/games/guide-overlay.js?v=3';
     s.onload = finishLoad;
     s.onerror = function () { guideLoading = null; toast('🏠', 'Guide', "Couldn't load the guide", false, 2200); };
     (document.head || document.documentElement).appendChild(s);
