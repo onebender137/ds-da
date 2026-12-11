@@ -3540,6 +3540,7 @@ function tickAudio(delta) {
 }
 
 function onVisibility() {
+    if (document.hidden && gameState === 'PLAYING' && !paused) pauseGame();  // auto-pause on tab hide
     if (!audioCtx) return;
     if (document.hidden) ambBus.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
 }
@@ -3741,6 +3742,11 @@ function pauseGame() {
     if (gameState !== 'PLAYING') return;
     paused = true;
     pendingFlap = false;                 // drop any buffered tap
+    if (cdTimer) {                       // re-pausing during a 3-2-1: cancel it
+        clearInterval(cdTimer); cdTimer = null;
+        countdownEl.style.display = 'none';
+        countdownEl.classList.remove('pop');
+    }
     pauseScreen.classList.remove('hidden');
     if (pauseBtn) pauseBtn.style.display = 'none';
 }
@@ -3751,7 +3757,7 @@ function resumeGame() {
     startCountdown();
 }
 function togglePause() {
-    if (paused) resumeGame(); else pauseGame();
+    if (paused && !cdTimer) resumeGame(); else pauseGame();
 }
 function startCountdown() {
     var n = 3;
@@ -4126,6 +4132,10 @@ function animate() {
             if (simState.state === 'GAMEOVER') gameOver(simState.reason);
         }
         updateBirdVisual(delta, t);
+    } else if (paused) {
+        // Paused: freeze the scene — no menu bird-hover snap, no cat wobble.
+        // worldSpeed 0 (scenery stops); syncFromSim restores it on resume.
+        worldSpeed = 0;
     } else {
         worldSpeed = 0;
         if (gameState === 'GAMEOVER') {
