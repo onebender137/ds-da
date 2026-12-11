@@ -847,47 +847,75 @@
     guideLoading = [cb];
     function finishLoad() { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); }
     var s = document.createElement('script');
-    s.src = '/games/guide-overlay.js?v=3';
+    s.src = '/games/guide-overlay.js?v=4';
     s.onload = finishLoad;
-    s.onerror = function () { guideLoading = null; toast('🏠', 'Guide', "Couldn't load the guide", false, 2200); };
+    s.onerror = function () { guideLoading = null; guideArm = performance.now(); toast('🏠', 'Guide', "Couldn't load the guide — press again for your profile", false, 2200); };
     (document.head || document.documentElement).appendChild(s);
     // The JOIN url + game labels come from DSDA.playUrl / DSDA.gameLabel in
     // arcade-social.js (already on every cabinet) — no lazy-load needed here.
   }
-  function openGuideOverlay() {
-    var wasRunning = !menuActive() && !board.open;
-    var wePaused = false;
-    if (wasRunning) {
-      var pb = cab.pause && document.querySelector(cab.pause);   // the element, not visible()'s boolean
-      if (pb && visible(pb)) { pb.click(); wePaused = true; }
-      else if (typeof cab.START === 'string') { tap(cab.START); wePaused = true; }
-      // No-pause fallback: a running cabinet we CAN'T pause (no cab.pause, no
-      // string cab.START) must not open the overlay — the panel would float
-      // over a live, unpausable sim. Toast the second-press hint; the 4s
-      // guideArm in onGuide() already routes the next press to /account/.
-      // Guards future cabinets that add a sim without a pause key.
-      if (!wePaused) { toast('🏠', 'Guide', 'Press again for your profile', true, 1800); return; }
-    }
-    var ctx = {
-      wePaused: wePaused,
-      resume: function () {
-        if (!wePaused) return;
-        var top = menuTop();
-        if (top) { resumeFrom(top); return; }
-        if (typeof cab.START === 'string') tap(cab.START);
-      },
-      goProfile: goProfile
-    };
-    loadGuideScript(function () { window.DSDAGuide.open(ctx); });
+  // Returns true when the panel is opening (or about to), false when we fell back
+  // to the "press again" toast (a running cabinet we couldn't pause).
+  // Rule: the panel only ever shows over a game that is VERIFIED paused — after the
+  // pause click/key we wait a beat and check the cabinet's pause screen is up
+  // (menuActive). If it isn't, retry once; still not → toast, no panel.
+  var guidePending = false;
+  function tryPause() {
+    var pb = cab.pause && document.querySelector(cab.pause);   // the element, not visible()'s boolean
+    if (pb && visible(pb)) { pb.click(); return true; }
+    if (typeof cab.START === 'string') { tap(cab.START); return true; }
+    return false;
   }
+  function openGuideOverlay(fromMenu) {
+    var wasRunning = !fromMenu && !menuActive() && !board.open;
+    function show(wePaused) {
+      var ctx = {
+        wePaused: wePaused,
+        resume: function () {
+          if (!wePaused) return;
+          var top = menuTop();
+          if (top) { resumeFrom(top); return; }
+          if (typeof cab.START === 'string') tap(cab.START);
+        },
+        goProfile: goProfile
+      };
+      loadGuideScript(function () { if (!window.DSDAGuide.isOpen()) window.DSDAGuide.open(ctx); });
+    }
+    if (!wasRunning) { show(false); return true; }
+    if (!tryPause()) { toast('🏠', 'Guide', 'Press again for your profile', true, 1800); return false; }
+    // Only cabinets with a registered pause screen can be verified; for the rest
+    // (slipstream, chicken, pipebombs, neon-circuit, blockcrush) trust the key.
+    var canVerify = (cab.menus || []).some(function (m) { return /paus/i.test(m); });
+    if (!canVerify) { show(true); return true; }
+    guidePending = true;
+    loadGuideScript(function () {});                  // warm the script while we verify
+    setTimeout(function () {
+      if (menuActive()) { guidePending = false; show(true); return; }
+      tryPause();                                      // the first press didn't take (e.g. a phase that ignores P)
+      setTimeout(function () {
+        guidePending = false;
+        if (menuActive()) { show(true); return; }
+        guideArm = performance.now();
+        toast('🏠', 'Guide', "Couldn't pause here — press again for your profile", true, 2000);
+      }, 180);
+    }, 180);
+    return true;
+  }
+  // Guide = the panel, everywhere (console convention). Profile / Arcade hall
+  // are buttons inside it. The 4s "press again = profile" only arms when the
+  // panel could NOT open (unpausable run, or the script failed to load), so a
+  // Guide press after closing the panel never throws you out of a run.
   function onGuide(name, inMenu) {
     if (cab.page) { if (name === 'GUIDE') { releaseAll(); location.href = m[1] === 'account' ? '/games/' : '/account/'; } return; }
-    if (inMenu || board.open) { goProfile(); return; }
-    if (name === 'R3') return;                       // R3 doesn't leave a live run
+    if (guideLoading || guidePending) return;        // first open still loading/verifying: ignore repeat presses
     if (window.__bbVs && window.__bbVs.active) { toast('🏠', 'Guide', 'Off during versus', true, 1800); return; }
-    if (performance.now() - guideArm < 4000) { goProfile(); return; }  // 2nd press in 4s = /account/ (today's behavior)
-    guideArm = performance.now();
-    openGuideOverlay();                              // 1st press = pause + slide in the panel (a running cabinet we CAN'T pause toasts "press again" and stays put — see openGuideOverlay)
+    if (inMenu || board.open) {                      // title / pause / game-over / leaderboards: no run to pause
+      if (board.open) closeBoard();
+      guideArm = 0; openGuideOverlay(true); return;
+    }
+    if (name === 'R3') return;                       // an accidental stick click never interrupts a live run
+    if (guideArm && performance.now() - guideArm < 4000) { guideArm = 0; goProfile(); return; }
+    guideArm = openGuideOverlay(false) ? 0 : performance.now();
   }
   function onButton(name, down) {
     // 🏠 Guide overlay: while it's open it eats the pad (page-mode style focus)

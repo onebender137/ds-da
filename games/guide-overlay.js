@@ -437,6 +437,9 @@
     var c = state.panel && state.panel.querySelector('.gd-confirm'); if (c) c.remove();
     state.panel.classList.remove('open');
     if (state.focusEl) { state.focusEl.classList.remove('dsda-pad-focus'); state.focusEl = null; }
+    // drop DOM focus off the hidden panel, so keys go back to the game (a real Space on
+    // a still-focused hidden button would click it)
+    try { var ae = document.activeElement; if (ae && state.panel.contains(ae)) ae.blur(); } catch (e) {}
     // resume ONLY if we paused it AND this is a plain close (B/GUIDE/Resume), not a leave
     if (doResume && state.ctx && state.ctx.wePaused && state.ctx.resume) {
       try { state.ctx.resume(); } catch (e) {}
