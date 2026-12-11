@@ -183,6 +183,7 @@
 
 <script src="../theme.js?v=1"></script>
 <script src="../arcade-social.js?v=30"></script>
+<script src="/games/gamepad.js?v=25" defer></script><!-- controller: pad-driven page — D-pad chips/cards/tabs, A = select/expand, B = back to the hall -->
 <script>
 // XSS note: every dynamic value below passes esc() (or DSDA.fmt/age, which
 // return plain strings); board data is same-origin from the ds-da Worker —
@@ -190,30 +191,17 @@
 // theme.js / arcade-social.js are same-origin (no SRI needed, per house pattern).
 (function () {
   'use strict';
-  // Hall order + Play URLs (from the hall GAMES array; Machine Elves is the
-  // exception — its cabinet is popper/machine-elves.html).
-  var CABS = [
-    { id: 'dropblock', url: '/games/dropblock/' },
-    { id: 'shatterblock', url: '/games/shatterblock/' },
-    { id: 'popper', url: '/games/popper/machine-elves.html' },
-    { id: 'slipstream', url: '/games/slipstream/' },
-    { id: 'stunts', url: '/games/stunts/' },
-    { id: 'blockcrush', url: '/games/blockcrush/' },
-    { id: 'plumber-bob', url: '/games/plumber-bob/' },
-    { id: 'dragon-slalom', url: '/games/dragon-slalom/' },
-    { id: 'tappycat', url: '/games/tappycat/' },
-    { id: 'angry-nerds', url: '/games/angry-nerds/' },
-    { id: 'neon-circuit', url: '/games/neon-circuit/' },
-    { id: 'cookie-frog', url: '/games/cookie-frog/' },
-    { id: 'beaverz', url: '/games/beaverz/' },
-    { id: 'poke-it', url: '/games/poke-it/' },
-    { id: 'pipebombs', url: '/games/pipebombs/' },
-    { id: 'links', url: '/games/links/' },
-    { id: 'chicken', url: '/games/chicken/' },
-    { id: 'hustlers', url: '/games/hustlers/' },
-    { id: 'bioblocks', url: '/games/bioblocks/' },
-    { id: 'checkmate', url: '/games/checkmate/' }
-  ];
+  // Cabinets are derived from DSDA.CABINETS (same order as the hall) — a new
+  // cabinet added to arcade-social.js shows up here with no other edit.
+  // Play URLs default to /games/<id>/; exceptions below (Machine Elves is
+  // popper/machine-elves.html).
+  var PLAY_URLS = { popper: '/games/popper/machine-elves.html' };
+  var CABS = [];
+  function deriveCabs() {
+    CABS = Object.keys(DSDA.CABINETS).map(function (id) {
+      return { id: id, url: PLAY_URLS[id] || ('/games/' + id + '/') };
+    });
+  }
 
   var ALL = null;
   var state = {}; // base -> { boards: [keys], active: key, el: element }
@@ -293,6 +281,13 @@
   }
 
   function build() {
+    deriveCabs();
+    // Remember each card's active tab + expanded state so a rebuild (live
+    // refresh / new cabinet) doesn't reset them.
+    var prev = {};
+    Object.keys(state).forEach(function (b) {
+      prev[b] = { active: state[b].active, expanded: !!(state[b].el && state[b].el.classList.contains('expanded')) };
+    });
     // Group /api/board/all keys by base, skipping the SHARED skip list
     // (DSDA.champs.skip — the same object the champ watch reads).
     var groups = {};
@@ -313,10 +308,17 @@
     // Pre-seed per-cabinet state (boards + active tab) — chips and cards both read it.
     CABS.forEach(function (c) {
       var boards = groups[c.id] || [];
-      state[c.id] = { boards: boards, active: boards.length ? (DSDA.champs.skip[c.id] ? boards[0] : c.id) : c.id, el: null };
+      var st = { boards: boards, active: boards.length ? (DSDA.champs.skip[c.id] ? boards[0] : c.id) : c.id, el: null };
+      if (prev[c.id]) {
+        if (prev[c.id].expanded) st._expanded = true;
+        if (st.boards.indexOf(prev[c.id].active) >= 0) st.active = prev[c.id].active;
+      }
+      state[c.id] = st;
     });
 
     // champions strip — 20 chips, one per cabinet, its main board's #1
+    // (cleared here, not only in load(): a DSDA:boards rebuild must not duplicate chips)
+    champEl.innerHTML = '';
     CABS.forEach(function (c) {
       var st = state[c.id];
       var main = mainBoardOf(c.id);
@@ -324,7 +326,7 @@
       var chip = document.createElement('button');
       chip.className = 'chip';
       chip.type = 'button';
-      chip.setAttribute('data-base', c.id);
+      chip.setAttribute('data-base', esc(c.id));
       chip.innerHTML = '<span aria-hidden="true">👑</span><span aria-hidden="true">' + DSDA.champs.boardEmoji(c.id) + '</span>' +
         '<span class="chip-n">' + esc(DSDA.CABINETS[c.id] || c.id) + '</span>' +
         '<span class="chip-s">' + (t ? esc(t.h || t.n) + ' ' + DSDA.fmt(t.s) : '—') + '</span>';
@@ -346,13 +348,14 @@
       var boards = groups[c.id] || [];
       var el = document.createElement('article');
       el.className = 'cab';
-      el.setAttribute('data-base', c.id);
+      el.setAttribute('data-base', esc(c.id));
+      el.setAttribute('tabindex', '0'); // pad focus target: D-pad lands on cards, A expands
       var html = '<header class="cab-h"><span class="cab-name">' + DSDA.champs.boardEmoji(c.id) + ' ' +
         esc(DSDA.CABINETS[c.id] || c.id) + '</span><a class="play" href="' + c.url + '">▶ PLAY</a></header>';
       if (boards.length > 1) {
         html += '<nav class="tabs" role="tablist">';
         boards.forEach(function (k) {
-          html += '<button class="tab" role="tab" type="button" data-board="' + k + '">' + esc(tabLabel(k, c.id)) + '</button>';
+          html += '<button class="tab" role="tab" type="button" data-board="' + esc(k) + '">' + esc(tabLabel(k, c.id)) + '</button>';
         });
         html += '</nav>';
       }
@@ -360,37 +363,64 @@
       el.innerHTML = html;
       cardsEl.appendChild(el);
       state[c.id].el = el;
+      if (state[c.id]._expanded) el.classList.add('expanded');
       // mark the active tab
       var tabs = el.querySelectorAll('.tab');
       for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-board') === state[c.id].active);
       renderBoard(c.id);
     });
-
-    // tab switching (delegated)
-    cardsEl.addEventListener('click', function (e) {
-      var tab = e.target.closest('.tab');
-      if (tab) {
-        var card = tab.closest('.cab');
-        setActive(card.getAttribute('data-base'), tab.getAttribute('data-board'));
-        return;
-      }
-      if (e.target.closest('a')) return; // play button / name links
-      var card2 = e.target.closest('.cab');
-      if (!card2) return;
-      var base = card2.getAttribute('data-base');
-      card2.classList.toggle('expanded');
-      refreshMore(base);
-    });
-
-    // keep the "N more" count right when the viewport crosses the mobile break
-    var onResize;
-    window.addEventListener('resize', function () {
-      clearTimeout(onResize);
-      onResize = setTimeout(function () {
-        Object.keys(state).forEach(refreshMore);
-      }, 150);
-    });
   }
+
+  // ---- listeners: registered ONCE (outside build()) so a retry can't double them ----
+  // card / tab clicks (delegated)
+  cardsEl.addEventListener('click', function (e) {
+    var tab = e.target.closest('.tab');
+    if (tab) {
+      var card = tab.closest('.cab');
+      setActive(card.getAttribute('data-base'), tab.getAttribute('data-board'));
+      return;
+    }
+    if (e.target.closest('a')) return; // play button / name links
+    var card2 = e.target.closest('.cab');
+    if (!card2) return;
+    var base = card2.getAttribute('data-base');
+    card2.classList.toggle('expanded');
+    refreshMore(base);
+  });
+  // keep the "N more" count right when the viewport crosses the mobile break
+  var onResize;
+  window.addEventListener('resize', function () {
+    clearTimeout(onResize);
+    onResize = setTimeout(function () {
+      Object.keys(state).forEach(refreshMore);
+    }, 150);
+  });
+  // live refresh: arcade-social.js dispatches DSDA:boards with the full
+  // /api/board/all object on its 60 s poll — no extra fetch. If the cabinet
+  // set changed (new cabinet in DSDA.CABINETS), rebuild; otherwise update
+  // rows/footers/chips in place, keeping each card's active tab + expansion.
+  window.addEventListener('DSDA:boards', function (e) {
+    if (!e.detail || typeof e.detail !== 'object') return;
+    ALL = e.detail;
+    var cabKeys = Object.keys(DSDA.CABINETS);
+    var cabsChanged = cabKeys.length !== CABS.length || cabKeys.some(function (k, i) { return CABS[i].id !== k; });
+    if (cabsChanged) { build(); return; }
+    Object.keys(state).forEach(function (base) {
+      var st = state[base];
+      st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active]);
+      var stats = (ALL[st.active] && ALL[st.active].stats) || {};
+      st.el.querySelector('.cab-f').textContent = (stats.saves || 0) + ' saves · ' + (stats.players || 0) + ' players';
+      refreshMore(base);
+      var main = mainBoardOf(base);
+      var t = (ALL[main] && ALL[main].top) ? ALL[main].top[0] : null;
+      var chip = document.querySelector('.chip[data-base="' + base + '"]');
+      if (chip) {
+        var s = chip.querySelector('.chip-s');
+        if (s) s.textContent = t ? (t.h || t.n) + ' ' + DSDA.fmt(t.s) : '—';
+        chip.title = (DSDA.CABINETS[base] || base) + ' champion' + (t ? ' — ' + (t.h || t.n) : ' — none yet');
+      }
+    });
+  });
 
   function load() {
     failEl.hidden = true;

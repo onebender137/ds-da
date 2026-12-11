@@ -377,6 +377,32 @@ ds-da page links `h && a` rows and degrades gracefully to bold text until this s
   (page is one level deep); (2) `mainBoardOf` read `state[base]` before the
   cards loop seeded it → pre-seed state before the chip loop.
 
+### Review round 2 (2026-12-11, four requested fixes)
+
+- **Controller:** `gamepad.js` gains ONE page-mode registration
+  (`/games/leaderboards/` → `cab = { menus: ['body'], page: true }`, same
+  shape as account/challenge) — the D-pad/A/B page-mode logic itself was
+  already in gamepad.js. Page loads `gamepad.js?v=25` (21 pages bumped
+  v24→25, sw.js v73→v74). Cards got `tabindex="0"` (pad focus targets).
+  Headless (fake pad stub + rAF shim for the frozen background tab):
+  D-pad spatial nav chips→cards→tabs, A on chip = main tab, A on tab =
+  activate + re-render, A on card = expand (single-toggle proof), B =
+  back to `/games/`.
+- **Live refresh:** `DSDA:boards` listener (arcade-social.js fires it on
+  its 60 s `champPoll`, no extra fetch) — in-place row/chip re-render,
+  per-card active tab + expanded state preserved; full rebuild only on
+  cabinet-set change (state preserved there too). Verified with a
+  dispatched modified payload.
+- **Hardening:** `esc(k)` on `data-board` attrs; click/resize/`DSDA:boards`
+  listeners registered once at IIFE level, not in `build()` (retry-safe).
+- **Automatic cabinets:** hard-coded list dropped — `deriveCabs()` from
+  `Object.keys(DSDA.CABINETS)` (hall order) + play URL `/games/<id>/` +
+  one exception map `{ popper: '/games/popper/machine-elves.html' }`.
+  Proven: runtime-injected `testcab` → 21st card + chip in hall order,
+  `/games/testcab/` play URL, data rendered.
+- **Bug found + fixed in round-2 testing:** chips duplicated on rebuild
+  (20→41) — `champEl.innerHTML = ''` moved from `load()` into `build()`.
+
 ---
 
 **Branch `leaderboards-page` carries both this plan and the build. Review before main;
