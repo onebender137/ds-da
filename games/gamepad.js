@@ -67,9 +67,10 @@
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
     tappycat: {
-      menus: ['#start-screen', '#gameover-screen'],
-      stick: 'none', A: 'space', RT: 'space',
-      confirm: ['#restart-btn', '#start-btn']
+      menus: ['#start-screen', '#gameover-screen', '#pause-screen'],
+      stick: 'none', A: 'space', RT: 'space', START: 'p',
+      pause: '#pauseBtn',
+      confirm: ['#restart-btn', '#start-btn', '#pause-resume']
     },
     'cookie-frog': {
       menus: ['#titleScreen', '#cardScreen', '#overScreen', '#pauseScreen', '#scoresOv'],
@@ -104,17 +105,20 @@
        hold A = mouse button (press / drag / release, menus too). dpad: 'cursor'
        nudges the cursor; 'keys' sends arrows like phase 1. */
     stunts: {
-      menus: ['#menu', '#boardOverlay', '#gameover'],
+      menus: ['#menu', '#boardOverlay', '#gameover', '#pause'],
       // keys only (Escape = quit to menu here, so B is a trick, never Escape)
-      stick: 'all', A: 'space', X: 'a', Y: 'w', B: 's', RB: 'd', LB: 'r', BACK: 't',
-      confirm: ['#goAgain', '#startBtn']
+      stick: 'all', A: 'space', X: 'a', Y: 'w', B: 's', RB: 'd', LB: 'r', BACK: 't', START: 'p',
+      pause: '#pauseBtn',
+      confirm: ['#goAgain', '#startBtn', '#pause-resume']
     },
     'angry-nerds': {
       menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
     'poke-it': {
       menus: ['#menu', '#pause', '#roundend', '#board'], cursor: true, dpad: 'cursor', pause: '#btn-pause' },
     'plumber-bob': {
-      menus: ['#menu', '#over'], cursor: true, dpad: 'cursor' },
+      menus: ['#menu', '#over', '#pause'], cursor: true, dpad: 'cursor', START: 'p',
+      pause: '#pauseBtn',
+      confirm: ['#pause-resume'] },
     // Machine Elves (popper/machine-elves.html): NOT a cursor game — a cursor you point at
     // the target is an aimbot (Angel137, Dec 3). Stick / D-pad ← → turn the wand like the
     // keyboard (held = auto-repeat; slight tilt = slow fine aim), hold A = charge,
@@ -835,19 +839,59 @@
   // 🏠 Guide (Xbox / PS button) → your gamer profile. R3 does the same from menus,
   // because Windows Game Bar / Steam / Android often grab the Guide button first.
   // Mid-run the first press pauses (where the game can) and a second press goes.
-  var guideArm = 0;
+  var guideArm = 0, guideLoading = null;
   function goProfile() { releaseAll(); location.href = '/account/'; }
+  function loadGuideScript(cb) {
+    if (window.DSDAGuide) { cb(); return; }
+    if (guideLoading) { guideLoading.push(cb); return; }
+    guideLoading = [cb];
+    function finishLoad() { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); }
+    var s = document.createElement('script');
+    s.src = '/games/guide-overlay.js?v=3';
+    s.onload = finishLoad;
+    s.onerror = function () { guideLoading = null; toast('🏠', 'Guide', "Couldn't load the guide", false, 2200); };
+    (document.head || document.documentElement).appendChild(s);
+    // The JOIN url + game labels come from DSDA.playUrl / DSDA.gameLabel in
+    // arcade-social.js (already on every cabinet) — no lazy-load needed here.
+  }
+  function openGuideOverlay() {
+    var wasRunning = !menuActive() && !board.open;
+    var wePaused = false;
+    if (wasRunning) {
+      var pb = cab.pause && visible(document.querySelector(cab.pause));
+      if (pb) { pb.click(); wePaused = true; }
+      else if (typeof cab.START === 'string') { tap(cab.START); wePaused = true; }
+      // No-pause fallback: a running cabinet we CAN'T pause (no cab.pause, no
+      // string cab.START) must not open the overlay — the panel would float
+      // over a live, unpausable sim. Toast the second-press hint; the 4s
+      // guideArm in onGuide() already routes the next press to /account/.
+      // Guards future cabinets that add a sim without a pause key.
+      if (!wePaused) { toast('🏠', 'Guide', 'Press again for your profile', true, 1800); return; }
+    }
+    var ctx = {
+      wePaused: wePaused,
+      resume: function () {
+        if (!wePaused) return;
+        var top = menuTop();
+        if (top) { resumeFrom(top); return; }
+        if (typeof cab.START === 'string') tap(cab.START);
+      },
+      goProfile: goProfile
+    };
+    loadGuideScript(function () { window.DSDAGuide.open(ctx); });
+  }
   function onGuide(name, inMenu) {
     if (cab.page) { if (name === 'GUIDE') { releaseAll(); location.href = m[1] === 'account' ? '/games/' : '/account/'; } return; }
     if (inMenu || board.open) { goProfile(); return; }
-    if (name === 'R3') return;                       // R3 never leaves a live run
-    if (performance.now() - guideArm < 4000) { goProfile(); return; }
+    if (name === 'R3') return;                       // R3 doesn't leave a live run
+    if (window.__bbVs && window.__bbVs.active) { toast('🏠', 'Guide', 'Off during versus', true, 1800); return; }
+    if (performance.now() - guideArm < 4000) { goProfile(); return; }  // 2nd press in 4s = /account/ (today's behavior)
     guideArm = performance.now();
-    if (cab.pause) { var pb = document.querySelector(cab.pause); if (pb && visible(pb)) pb.click(); }
-    else if (typeof cab.START === 'string') tap(cab.START);
-    toast('🏠 Press again for your profile');
+    openGuideOverlay();                              // 1st press = pause + slide in the panel (a running cabinet we CAN'T pause toasts "press again" and stays put — see openGuideOverlay)
   }
   function onButton(name, down) {
+    // 🏠 Guide overlay: while it's open it eats the pad (page-mode style focus)
+    if (window.DSDAGuide && window.DSDAGuide.isOpen()) { if (window.DSDAGuide.pad(name, down)) return; }
     // versus: while a match is live, send only the raw game-action keys
     // (rotate CW/CCW, soft drop, hard drop) so they reach the sim through the
     // cabinet's normal keyboard path. P/Esc/R/Enter are routed through the DO by

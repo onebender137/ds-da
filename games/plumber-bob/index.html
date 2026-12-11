@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=26" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gamepad.js?v=29" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover"/>
 <title>Plumber Bob — DSDA Games</title>
 <meta name="description" content="Plumber Bob: the Red Seal plunger range. Two apprentices fight over the target board and it won't sit still — 10 shots, real wind, one round. Plungers only. Play free in the DSDA Arcade."/>
@@ -181,6 +181,26 @@
 
 <!-- sound pill -->
 <button id="soundPill" class="absolute bottom-4 right-4 z-20 bg-slate-900/80 border border-white/10 rounded-full px-4 py-2 text-xs font-semibold tracking-wider text-slate-300 hover:text-amber-300 transition-colors">🔇 SOUND OFF</button>
+
+<!-- pause overlay (page-loop pause; the scene freezes behind it) -->
+<div id="pause" class="hidden absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm">
+  <div class="bg-slate-900/95 border border-white/10 rounded-2xl shadow-2xl max-w-sm w-[88%] p-8 text-center">
+    <div class="text-[11px] uppercase tracking-[0.35em] text-slate-400">Paused</div>
+    <h2 class="text-3xl font-black mt-2 tracking-tight">TAKING A BREATH</h2>
+    <div class="mt-6">
+      <button id="pause-resume" class="w-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold tracking-widest py-3 rounded-lg text-sm transition-colors">RESUME</button>
+    </div>
+    <div class="mt-3 text-xs text-slate-400">P / Esc to resume</div>
+  </div>
+</div>
+
+<!-- floating pause button (shown only during active play) -->
+<button id="pauseBtn" class="absolute top-4 right-4 z-30 bg-slate-900/80 border border-white/10 rounded-full px-4 py-2 text-xs font-semibold tracking-wider text-slate-300 hover:text-amber-300 transition-colors" style="display:none">⏸ PAUSE</button>
+
+<!-- 3-2-1 resume countdown -->
+<div id="countdown" class="hidden absolute inset-0 z-50 flex items-center justify-center pointer-events-none">
+  <div id="countdownNum" class="text-8xl font-black text-amber-300 drop-shadow-[0_2px_16px_rgba(0,0,0,0.8)]">3</div>
+</div>
 
 <!-- boot error -->
 <div id="bootErr" class="hidden absolute inset-x-0 bottom-0 z-50 bg-red-950/90 text-red-200 text-xs p-3 font-mono whitespace-pre-wrap"></div>
@@ -443,6 +463,7 @@ const BASE_FOV = 65;
 
 let state = 'menu'; // menu | aim | charging | flight | impact | return | over
 let paused = false, inputFrozen = false, skipRender = false;
+let cdTimer = null; // the 3-2-1 resume countdown interval
 let yaw = 0, pitch = 0;
 let power = 0, creakT = 0, recoil = 0;
 let score = 0, shotsFired = 0, misses = 0; // misses: badge Perfect Plunge
@@ -1608,12 +1629,16 @@ function startGame() {
   $('over').classList.add('hidden');
   $('scoresOv').classList.add('hidden');
   $('hud').classList.remove('hidden');
+  clearPauseState();
+  $('pauseBtn').style.display = 'block';
   if (Sfx.wanted && !Sfx.on) Sfx.setOn(true);
   track('game_start');
 }
 function gameOver() {
   if (shotsFired >= ROUNDS && misses === 0) try{window.DSDA&&window.DSDA.badge&&window.DSDA.badge('bob-perfect')}catch(e){};
   state = 'over';
+  clearPauseState();
+  $('pauseBtn').style.display = 'none';
   const prev = loadScores();
   const best = score > 0 && (!prev.length || score > prev[0].s);
   $('finalScore').textContent = score;
@@ -1651,6 +1676,57 @@ function commitScore() {
   });
 }
 
+// ======================= pause (page-loop gate, 3-2-1 on resume) =======================
+// tick() already returns early when `paused` (no advance/dt). Every resume path
+// (P/Esc, pad START, the pause button, RESUME, Guide-overlay close) funnels
+// through resumeGame() -> the 3-2-1 countdown, so the scene never advances
+// again until the countdown lands.
+function isPlaying() { return state !== 'menu' && state !== 'over'; }
+function pauseGame() {
+  if (!isPlaying()) return;
+  paused = true;
+  if (state === 'charging') { state = 'aim'; power = 0; updateBowDraw(); }  // cancel any in-progress aim drag
+  if (cdTimer) {                       // re-pausing during a 3-2-1: cancel it
+    clearInterval(cdTimer); cdTimer = null;
+    $('countdown').classList.add('hidden');
+  }
+  $('pause').classList.remove('hidden');
+  $('pauseBtn').style.display = 'none';
+}
+function resumeGame() {
+  if (!paused) return;
+  $('pause').classList.add('hidden');
+  if (cdTimer) return;                 // a 3-2-1 is already running
+  startCountdown();
+}
+function togglePause() {
+  if (paused && !cdTimer) resumeGame(); else pauseGame();
+}
+function startCountdown() {
+  let n = 3;
+  const el = $('countdown'), num = $('countdownNum');
+  el.classList.remove('hidden');
+  num.textContent = n;
+  if (cdTimer) clearInterval(cdTimer);
+  cdTimer = setInterval(() => {
+    n--;
+    if (n <= 0) {
+      clearInterval(cdTimer); cdTimer = null;
+      el.classList.add('hidden');
+      paused = false;                  // the scene advances again
+      $('pauseBtn').style.display = isPlaying() ? 'block' : 'none';
+      return;
+    }
+    num.textContent = n;
+  }, 700);
+}
+function clearPauseState() {
+  if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+  paused = false;
+  $('countdown').classList.add('hidden');
+  $('pause').classList.add('hidden');
+}
+
 // ======================= input =======================
 function bindInput() {
   const el = $('scene');
@@ -1661,7 +1737,7 @@ function bindInput() {
   };
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('pointermove', e => {
-    if (inputFrozen) return;
+    if (inputFrozen || paused) return;
     if (state === 'aim' || state === 'charging') {
       let dx = e.movementX || 0, dy = e.movementY || 0, k = 0.0021;
       if (e.pointerType === 'touch') {
@@ -1676,17 +1752,25 @@ function bindInput() {
     }
   });
   el.addEventListener('pointerdown', e => {
-    if (inputFrozen || e.button !== 0) return;
+    if (inputFrozen || paused || e.button !== 0) return;
     Sfx.init();
     if (e.pointerType === 'touch') { touchId = e.pointerId; tx = e.clientX; ty = e.clientY; }
     else lock();
     if (state === 'aim') { state = 'charging'; power = 0; creakT = 0; }
   });
   window.addEventListener('pointerup', e => {
-    if (inputFrozen || e.button !== 0) return;
+    if (inputFrozen || paused || e.button !== 0) return;
     if (state === 'charging') fire();
   });
-  window.addEventListener('pointercancel', () => { if (state === 'charging') { state = 'aim'; power = 0; updateBowDraw(); } });
+  window.addEventListener('pointercancel', () => { if (paused) return; if (state === 'charging') { state = 'aim'; power = 0; updateBowDraw(); } });
+  // pause: P / Esc (keyboard + pad START via gamepad CABS START:'p')
+  window.addEventListener('keydown', e => {
+    if ((e.code === 'KeyP' || e.code === 'Escape') && isPlaying()) { e.preventDefault(); togglePause(); }
+  });
+  // auto-pause when the tab hides mid-play (incl. during the 3-2-1)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && isPlaying() && (!paused || cdTimer)) pauseGame();
+  });
 }
 function bindUI() {
   $('startBtn').addEventListener('click', () => { startGame(); sfx.ui(); });
@@ -1697,6 +1781,8 @@ function bindUI() {
   $('playAgain').addEventListener('click', () => { commitScore(); startGame(); sfx.ui(); });
   $('overMenu').addEventListener('click', () => { sfx.ui(); commitScore(); $('over').classList.add('hidden'); $('menu').classList.remove('hidden'); state = 'menu'; });
   $('soundPill').addEventListener('click', () => { Sfx.toggle(); sfx.ui(); });
+  $('pauseBtn').addEventListener('click', e => { e.stopPropagation(); sfx.ui(); togglePause(); });
+  $('pause-resume').addEventListener('click', e => { e.stopPropagation(); sfx.ui(); resumeGame(); });
 }
 
 // ======================= main loop =======================

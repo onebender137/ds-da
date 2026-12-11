@@ -43,8 +43,11 @@
   function gameLabel(g) { return CABS[g] ? CABS[g].label : g; }
   function gamesLabel(gs) { return (gs || []).map(gameLabel).join('  ·  '); }
   // Cabinet URL for playing a challenge game (?c= boots the challenge module in-cabinet).
+  // No id (the Guide overlay's JOIN) = the bare cabinet path, so non-challenge
+  // games (popper's machine-elves.html, etc.) land on the right page.
   function playUrl(game, id) {
-    return (CABS[game] ? CABS[game].path : '/games/' + encodeURIComponent(game) + '/') + '?c=' + id;
+    var p = CABS[game] ? CABS[game].path : '/games/' + encodeURIComponent(game) + '/';
+    return id ? p + '?c=' + id : p;
   }
   function timeLeft(d) {
     if (!d || !d.closes_at) return '';

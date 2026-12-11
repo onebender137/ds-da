@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=26" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gamepad.js?v=29" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>STUNTS — BMX · DSDA Arcade</title>
 <meta name="description" content="STUNTS — charge the lip, launch, and string BMX flips, spins and tailwhips in the air. A DSDA Arcade game.">
@@ -128,6 +128,18 @@
   #countdown.pop #countdownNum{ animation:cdpop .68s ease-out; }
   @keyframes cdpop{ 0%{ transform:scale(1.7); opacity:0 } 28%{ transform:scale(1); opacity:1 } 100%{ transform:scale(.92); opacity:.95 } }
   @media (max-width:768px){ #countdownNum{ font-size:84px; } }
+  /* pause overlay + floating pause button + 3-2-1 RESUME countdown */
+  #pause{ position:fixed; inset:0; z-index:27; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(4,8,16,.62); backdrop-filter:blur(3px); }
+  #pause::before, #pause::after{ content:''; flex:1 1 0px; }
+  #pause > *{ flex-shrink:0; }
+  #pauseBtn{ position:fixed; top:calc(10px + env(safe-area-inset-top)); left:14px; z-index:20; pointer-events:auto; cursor:pointer;
+    background:rgba(10,22,40,.7); color:#fff; border:1px solid rgba(255,255,255,.3); border-radius:14px; padding:4px 10px; font-size:12px; }
+  #pauseCountdown{ position:fixed; top:44%; left:50%; transform:translate(-50%,-50%); z-index:28; pointer-events:none; display:none; }
+  #pauseCountdownNum{ font-size:120px; font-weight:900; color:var(--gold); line-height:1;
+    text-shadow:0 0 40px rgba(255,190,40,.6), 0 6px 18px rgba(0,0,0,.8); }
+  #pauseCountdown.pop #pauseCountdownNum{ animation:cdpop .68s ease-out; }
+  @media (max-width:768px){ #pauseCountdownNum{ font-size:84px; } }
   /* menu */
   #menu{ position:fixed; inset:0; z-index:25; display:flex; flex-direction:column; align-items:center; justify-content:center;
     background:radial-gradient(ellipse at 50% 30%, rgba(10,22,40,.55), rgba(5,10,20,.88)); }
@@ -358,6 +370,21 @@
     <button id="goMenu">MENU</button>
   </div>
 </div>
+
+<!-- pause overlay (page-loop pause; the scene freezes behind it) -->
+<div id="pause" class="hidden">
+  <div class="go-title">PAUSED</div>
+  <div class="go-sub">TAKING A BREATH</div>
+  <div class="go-btns" style="margin-top:18px"><button id="pause-resume">RESUME</button></div>
+  <div class="go-sub" style="margin-top:12px">P to resume</div>
+</div>
+
+<!-- floating pause button (shown only during a run) -->
+<div id="pauseBtn" style="display:none">⏸ PAUSE</div>
+
+<!-- 3-2-1 RESUME countdown (distinct from the run-start #countdown) -->
+<div id="pauseCountdown"><div id="pauseCountdownNum">3</div></div>
+
 <script type="importmap">
 {
   "imports": {
@@ -2500,6 +2527,8 @@ function celebrate(){
   celebrate._t = setTimeout(()=> wrap.classList.remove('burst'), 1600);
 }
 function showGameOver(total, isBest){
+  clearPauseState();
+  $('pauseBtn').style.display = 'none';
   const scoreEl = $('goScore');
   scoreEl.textContent = '0';
   scoreEl.classList.add('counting');
@@ -2578,6 +2607,14 @@ function queueTwist(t){
   }
 }
 function onKey(code, down){
+  // P pauses/resumes at any in-play moment (before the game-over gate)
+  if (code === 'KeyP'){ if (down && isPlaying()) togglePause(); return; }
+  // while paused: only T (radio) + Escape (quit to menu) work; drop the rest
+  if (paused){
+    if (down && code === 'KeyT'){ RADIO.cycle(); return; }
+    if (down && code === 'Escape'){ toMenu(); return; }
+    return;
+  }
   // in the game-over screen only Escape (menu) and T (radio) are active
   if (S.phase === 'over'){
     if (down && code === 'Escape') toMenu();
@@ -2616,7 +2653,7 @@ function typingInInput() {
 window.addEventListener('keydown', e => {
   if (typingInInput()) return;
   window.__lastEv = e; AU.init();
-  if (e.code === 'Space'){ S.spaceHeld = true; e.preventDefault(); return; }   // always process Space (not gated by e.repeat)
+  if (e.code === 'Space' && !paused){ S.spaceHeld = true; e.preventDefault(); return; }   // always process Space (not gated by e.repeat); dropped while paused
   if (!e.repeat) onKey(e.code, true);
 });
 window.addEventListener('keyup', e => {
@@ -2632,6 +2669,7 @@ const canvasEl = document.querySelector('#scene');
 canvasEl.addEventListener('pointerdown', e => {
   window.__lastEv = e; AU.init();
   if (ptr.id !== null) return;
+  if (paused) return;
   ptr.id = e.pointerId; ptr.x0 = e.clientX; ptr.y0 = e.clientY; ptr.t0 = performance.now(); ptr.moved = false; ptr.down = true;
   try { canvasEl.setPointerCapture(e.pointerId); } catch(_){}
   S.spaceHeld = true;        // touch-and-hold charges (roll phase reads spaceHeld)
@@ -2644,6 +2682,7 @@ canvasEl.addEventListener('pointermove', e => {
 canvasEl.addEventListener('pointerup', e => {
   if (e.pointerId !== ptr.id) return;
   ptr.id = null; ptr.down = false;
+  if (paused){ S.spaceHeld = false; return; }   // drop the trick if paused mid-gesture
   const dur = performance.now() - ptr.t0;
   const dx = e.clientX - ptr.x0, dy = e.clientY - ptr.y0;
   if (S.phase === 'roll'){ S.spaceHeld = false; return; }
@@ -2664,12 +2703,18 @@ canvasEl.addEventListener('pointerup', e => {
 });
 canvasEl.addEventListener('pointercancel', e => { if (e.pointerId === ptr.id){ ptr.id = null; S.spaceHeld = false; } });
 window.addEventListener('blur', () => { S.spaceHeld = false; heldKeys.clear(); });
+// auto-pause when the tab hides mid-run (incl. during the 3-2-1)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && isPlaying() && (!paused || cdTimer)) pauseGame();
+});
 
 $('startBtn').addEventListener('click', () => {
   AU.init();
   $('menu').style.display = 'none';
   startGame();
 });
+$('pauseBtn').addEventListener('click', e => { e.stopPropagation(); AU.init(); togglePause(); });
+$('pause-resume').addEventListener('click', e => { e.stopPropagation(); AU.init(); resumeGame(); });
 // menu: leaderboard overlay + back-to-arcade
 function openMenuBoard(){
   $('boardOverlay').classList.remove('hidden');
@@ -2692,6 +2737,8 @@ function startGame(){
   loadBoard();          // refresh the global board when a game starts
   $('hudRun').style.display = 'block';
   $('menu').style.display = 'none';   // ensure the menu is hidden (robust whether called from button or code)
+  clearPauseState();
+  $('pauseBtn').style.display = 'block';
   $('gameover').classList.add('hidden');   // hide the game-over screen
 }
 $('soundPill').addEventListener('click', () => {
@@ -2702,13 +2749,68 @@ $('soundPill').addEventListener('click', () => {
 $('radioPill').addEventListener('click', () => { RADIO.cycle(); });
 function toMenu(){
   S.phase = 'menu';
+  clearPauseState();
+  $('pauseBtn').style.display = 'none';
   $('menu').style.display = 'flex';
   $('menuBest').textContent = S.best > 0 ? 'BEST ' + S.best : '';
   $('comboBox').classList.remove('show');
 }
 
+/* ============================== PAUSE (page-loop gate, 3-2-1 on resume) ============================== */
+// tick() already skips advance(dt) when `paused`. Every resume path (P, pad START,
+// the pause button, RESUME, Guide-overlay close) funnels through resumeGame() ->
+// the 3-2-1 countdown, so the sim never advances again until the countdown lands.
+function isPlaying(){ return S.phase !== 'menu' && S.phase !== 'over'; }
+function pauseGame(){
+  if (!isPlaying()) return;
+  paused = true;
+  S.spaceHeld = false;              // drop any held charge
+  heldKeys.clear();                 // release any held steer/trick keys (same as the blur handler)
+  if (cdTimer){ clearInterval(cdTimer); cdTimer = null; $('pauseCountdown').style.display = 'none'; }
+  $('pause').classList.remove('hidden');
+  $('pauseBtn').style.display = 'none';
+}
+function resumeGame(){
+  if (!paused) return;
+  $('pause').classList.add('hidden');
+  if (cdTimer) return;
+  startCountdown();
+}
+function togglePause(){
+  if (paused && !cdTimer) resumeGame(); else pauseGame();
+}
+function startCountdown(){
+  let n = 3;
+  const el = $('pauseCountdown'), num = $('pauseCountdownNum');
+  el.style.display = 'block';
+  el.classList.add('pop');
+  num.textContent = n;
+  if (cdTimer) clearInterval(cdTimer);
+  cdTimer = setInterval(() => {
+    n--;
+    if (n <= 0){
+      clearInterval(cdTimer); cdTimer = null;
+      el.style.display = 'none'; el.classList.remove('pop');
+      paused = false;               // the sim advances again
+      lastT = performance.now();    // flush the paused dt (no backlog jump)
+      $('pauseBtn').style.display = isPlaying() ? 'block' : 'none';
+      return;
+    }
+    num.textContent = n;
+    el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+  }, 680);
+}
+function clearPauseState(){
+  if (cdTimer){ clearInterval(cdTimer); cdTimer = null; }
+  paused = false;
+  S.spaceHeld = false;
+  $('pauseCountdown').style.display = 'none';
+  $('pause').classList.add('hidden');
+}
+
 /* ============================== LOOP + HARNESS ============================== */
 let paused = false, lastT = performance.now();
+let cdTimer = null; // the 3-2-1 RESUME countdown (distinct from the run-start S.countdown)
 let composer = null, bloomPass = null;
 function render(){
   if (composer) composer.render();
