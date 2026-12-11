@@ -395,7 +395,7 @@
      highlight between that screen's buttons, A = select, B = back.
      Cabinets with keyboard-driven menus (`keyMenus`) keep their own ↑↓/Enter nav.
      ☰ Menu (Start) on any menu = the live leaderboards drop-down.            */
-  var FOCUSABLE = 'button:not([disabled]), a[href], [role="button"], [role="radio"], [role="tab"], select, summary, ' +
+  var FOCUSABLE = 'button:not([disabled]), a[href]:not(.chip-a), [role="button"], [role="radio"], [role="tab"], select, summary, ' +
                   'input:not([type="hidden"]):not([disabled]), [tabindex]:not([tabindex="-1"])';
   var menuCache = { t: 0, top: null }, menuSince = 0, lastMenuTop = null;
   function menuTop() {

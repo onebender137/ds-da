@@ -68,11 +68,12 @@
       @media (max-width: 700px) {
         #champions { gap: 8px; }
         #champions .chip { flex: 0 0 calc(50% - 4px); flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 8px 12px; border-radius: 12px; white-space: normal; }
+        #champions .chip-top { order: -1; }               /* the 6 most-recent champs, first */
         #champions .chip-n { display: none; }            /* line 1: emoji + 👑 + champ name */
         #champions .chip-s { flex-basis: 100%; }          /* line 2: score */
         #champions .chip-off { display: none; }
         #champions.expanded .chip-off { display: flex; }
-        #champions .chip-toggle { display: flex; flex: 0 0 100%; border-radius: 12px; }
+        #champions .chip-toggle { display: flex; flex: 0 0 100%; border-radius: 12px; order: 1; } /* last, always */
       }
 
       /* ---- cards grid ---- */
@@ -208,7 +209,7 @@
 
 <script src="/theme.js?v=1"></script>
 <script src="/games/arcade-social.js?v=31"></script>
-<script src="/games/gamepad.js?v=25" defer></script><!-- controller: pad-driven page — D-pad chips/cards/tabs, A = select/expand, B = back to the hall -->
+<script src="/games/gamepad.js?v=26" defer></script><!-- controller: pad-driven page — D-pad chips/cards/tabs, A = select/expand, B = back to the hall -->
 <script>
 // XSS note: every dynamic value below passes esc() (or DSDA.fmt/age, which
 // return plain strings); board data is same-origin from the ds-da Worker —
@@ -305,6 +306,38 @@
     return base;
   }
 
+  // ---- champ strip: shared state (build() recomputes, the viewport listener
+  //      registers ONCE here — it must not live inside build(), which re-runs
+  //      on every DSDA:boards rebuild) ----
+  var champTop6 = [];
+  var champToggle = null;
+  var champMql = window.matchMedia('(max-width: 700px)');
+  // Shared chip content: build() and the DSDA:boards in-place refresh both write
+  // through this, so the two can't drift (the refresh used to put name+score in
+  // .chip-s, wiping the champ name link ~60s after load).
+  function chipInner(t) {
+    return {
+      c: t ? ((t.a) ? '<a class="chip-a" href="/account/?player=' + encodeURIComponent(t.a) + '">' + esc(t.h || t.n) + '</a>' : esc(t.h || t.n)) : '—',
+      s: t ? DSDA.fmt(t.s) : ''
+    };
+  }
+  function layoutChips() {
+    var mobile = champMql.matches;
+    champEl.classList.remove('expanded');
+    if (!champToggle) return;
+    champToggle.setAttribute('aria-expanded', 'false');
+    champToggle.textContent = 'All ' + CABS.length + ' boards ▾';
+    // CSS order does the positioning (top-6 .chip-top -> -1, toggle -> 1);
+    // the toggle is always the strip's last child — no DOM moves.
+    Array.prototype.forEach.call(champEl.querySelectorAll('.chip[data-base]'), function (ch) {
+      var top = champTop6.indexOf(ch.getAttribute('data-base')) >= 0;
+      ch.classList.toggle('chip-top', top);
+      ch.classList.toggle('chip-off', mobile && !top);
+    });
+  }
+  if (champMql.addEventListener) champMql.addEventListener('change', layoutChips);
+  else if (champMql.addListener) champMql.addListener(layoutChips);
+
   function build() {
     deriveCabs();
     // A successful build (first load, retry, or a DSDA:boards rebuild after a
@@ -357,10 +390,11 @@
       chip.setAttribute('data-base', esc(c.id));
       // chip-ic (👑 + board emoji) · chip-n (cabinet) · chip-c (champ name link) · chip-s (score)
       // desktop = one inline row; phone (≤700px) = chip-n hidden, chip-c on line 1, chip-s line 2
+      var inner = chipInner(t);
       chip.innerHTML = '<span class="chip-ic" aria-hidden="true">👑 ' + DSDA.champs.boardEmoji(c.id) + '</span>' +
         '<span class="chip-n">' + esc(DSDA.CABINETS[c.id] || c.id) + '</span>' +
-        '<span class="chip-c">' + (t ? ((t.a) ? '<a class="chip-a" href="/account/?player=' + encodeURIComponent(t.a) + '">' + esc(t.h || t.n) + '</a>' : esc(t.h || t.n)) : '—') + '</span>' +
-        '<span class="chip-s">' + (t ? DSDA.fmt(t.s) : '') + '</span>';
+        '<span class="chip-c">' + inner.c + '</span>' +
+        '<span class="chip-s">' + inner.s + '</span>';
       chip.title = (DSDA.CABINETS[c.id] || c.id) + ' champion' + (t ? ' — ' + (t.h || t.n) : ' — none yet');
       chip.addEventListener('click', function (e) {
         if (e.target && e.target.closest && e.target.closest('a')) return; // name link → player card
@@ -376,8 +410,11 @@
 
     // phone (≤700px): show the 6 boards whose champ changed most recently, then an
     // "All N boards" toggle (a <button> — pad page mode reaches it with the D-pad
-    // and presses it with A). Desktop: everything visible, no toggle.
-    var champTop6 = (function () {
+    // and presses it with A). The toggle is appended as the strip's LAST CHILD
+    // once and stays there — CSS order (.chip-top -> -1, .chip-toggle -> 1) does
+    // all positioning, so nothing to re-insert on a rebuild. Desktop: toggle
+    // display:none, everything visible.
+    champTop6 = (function () {
       var rec = CABS.map(function (c) {
         var main = mainBoardOf(c.id);
         var t = (ALL[main] && ALL[main].top && ALL[main].top[0]) ? ALL[main].top[0] : null;
@@ -385,7 +422,7 @@
       }).sort(function (a, b) { return b.d - a.d; });
       return rec.slice(0, 6).map(function (r) { return r.id; });
     })();
-    var champToggle = document.createElement('button');
+    champToggle = document.createElement('button');
     champToggle.className = 'chip chip-toggle';
     champToggle.type = 'button';
     champToggle.id = 'champ-all';
@@ -396,27 +433,8 @@
       champToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
       champToggle.textContent = 'All ' + CABS.length + ' boards ' + (open ? '▴' : '▾');
     });
-    var champMql = window.matchMedia('(max-width: 700px)');
-    function layoutChips() {
-      var mobile = champMql.matches;
-      champEl.classList.remove('expanded');
-      champToggle.setAttribute('aria-expanded', 'false');
-      champToggle.textContent = 'All ' + CABS.length + ' boards ▾';
-      var lastShown = null;
-      Array.prototype.forEach.call(champEl.querySelectorAll('.chip[data-base]'), function (ch) {
-        var show = !mobile || champTop6.indexOf(ch.getAttribute('data-base')) >= 0;
-        ch.classList.toggle('chip-off', !show);
-        if (show) lastShown = ch;
-      });
-      if (mobile) {
-        if (lastShown) lastShown.after(champToggle); else champEl.prepend(champToggle);
-      } else if (champToggle.parentNode) {
-        champToggle.parentNode.removeChild(champToggle);
-      }
-    }
+    champEl.appendChild(champToggle);
     layoutChips();
-    if (champMql.addEventListener) champMql.addEventListener('change', layoutChips);
-    else if (champMql.addListener) champMql.addListener(layoutChips);
 
     // cards — one per cabinet, hall order
     cardsEl.innerHTML = '';
@@ -491,8 +509,13 @@
       var t = (ALL[main] && ALL[main].top) ? ALL[main].top[0] : null;
       var chip = document.querySelector('.chip[data-base="' + base + '"]');
       if (chip) {
+        // same markup as build(), via the shared helper — the old textContent
+        // write put name+score in .chip-s and wiped the champ name link
+        var inner = chipInner(t);
+        var c = chip.querySelector('.chip-c');
         var s = chip.querySelector('.chip-s');
-        if (s) s.textContent = t ? (t.h || t.n) + ' ' + DSDA.fmt(t.s) : '—';
+        if (c) c.innerHTML = inner.c;
+        if (s) s.textContent = inner.s;
         chip.title = (DSDA.CABINETS[base] || base) + ' champion' + (t ? ' — ' + (t.h || t.n) : ' — none yet');
       }
     });

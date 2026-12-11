@@ -71,7 +71,7 @@
 //      cache key so a returning player's stale old-page + new-worker mix is dropped.
 // v72: legacy checkmate practice board hidden (CHAMP_SKIP) — champ toasts and the
 //      hall ticker skip it; the public board is checkmate_gauntlet.
-const CACHE = 'dsda-arcade-v76';
+const CACHE = 'dsda-arcade-v77';
 const CORE = [
   './',
   './manifest.webmanifest',
