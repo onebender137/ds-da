@@ -847,14 +847,8 @@
     s.onload = finishLoad;
     s.onerror = function () { guideLoading = null; toast('🏠', 'Guide', "Couldn't load the guide", false, 2200); };
     (document.head || document.documentElement).appendChild(s);
-    // challenge-ui.js provides DSDA.challenge.playUrl/gameLabel for the JOIN
-    // button + game labels. Loaded in parallel; the overlay degrades gracefully
-    // (raw game key) if it isn't there yet.
-    if (!(window.DSDA && window.DSDA.challenge)) {
-      var c = document.createElement('script');
-      c.src = '/games/challenge-ui.js?v=2';
-      (document.head || document.documentElement).appendChild(c);
-    }
+    // The JOIN url + game labels come from DSDA.playUrl / DSDA.gameLabel in
+    // arcade-social.js (already on every cabinet) — no lazy-load needed here.
   }
   function openGuideOverlay() {
     var wasRunning = !menuActive() && !board.open;

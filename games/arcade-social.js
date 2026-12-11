@@ -40,6 +40,27 @@
     'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞'
   };
 
+  /* ---- cabinet id helpers (SHARED: Guide overlay JOIN + account frJoin) ----
+     A board/game id may carry a mode suffix (checkmate_gauntlet, popper_master).
+     base = the part before the first '_'; mode = the part after. These are the
+     ONE source of truth for "where does this cabinet live" + "what do we call it",
+     so the Guide overlay, the account card, and the /challenge pages all agree. */
+  function cabBase(id) { id = String(id || ''); var i = id.indexOf('_'); return i < 0 ? id : id.slice(0, i); }
+  function cabMode(id) { id = String(id || ''); var i = id.indexOf('_'); return i < 0 ? '' : id.slice(i + 1); }
+  // Cabinet URL. popper's page is machine-elves.html; everything else is /games/<base>/.
+  function playUrl(id) {
+    var base = cabBase(id);
+    if (base === 'popper') return '/games/popper/machine-elves.html';
+    return '/games/' + encodeURIComponent(base) + '/';
+  }
+  // Label = emoji + name (+ ' · Mode' when the id has a mode suffix).
+  function gameLabel(id) {
+    var base = cabBase(id), mode = cabMode(id);
+    var label = (EMOJI[base] ? EMOJI[base] + ' ' : '') + (CABINETS[base] || base);
+    if (mode) label += ' · ' + mode.charAt(0).toUpperCase() + mode.slice(1);
+    return label;
+  }
+
   /* ---------------- badges ---------------- */
   var N_CABS = Object.keys(CABINETS).length;
   var BADGES = [
@@ -106,7 +127,7 @@
      cabinet names, emoji and badge list from this single source, with none of
      the hooks below (no gtag wrapping, champ polling, toasts or share bar). */
   if (window.DSDA_SOCIAL_DATA_ONLY) {
-    window.DSDA = Object.assign(window.DSDA || {}, { CABINETS: CABINETS, EMOJI: EMOJI, BADGES: BADGES });
+    window.DSDA = Object.assign(window.DSDA || {}, { CABINETS: CABINETS, EMOJI: EMOJI, BADGES: BADGES, playUrl: playUrl, gameLabel: gameLabel, cabBase: cabBase, cabMode: cabMode });
     return;
   }
 
@@ -621,6 +642,7 @@
   window.DSDA = Object.assign(window.DSDA || {}, {
     champs: champs,
     __social: true, shareToast: { active: barOn, pad: padY }, CABINETS: CABINETS, EMOJI: EMOJI, BADGES: BADGES,
+    playUrl: playUrl, gameLabel: gameLabel, cabBase: cabBase, cabMode: cabMode,
     passport: load, badge: badge, toast: toast, share: share,
     challenge: CH, challengeLink: challengeLink, daily: daily, fmt: fmt,
     member: member, memberInits: memberInits

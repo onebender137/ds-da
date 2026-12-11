@@ -31,6 +31,17 @@
   var CACHE_MS = 30000;
   var QUICK = { gg: 'GG 🤝', rematch: 'Rematch?', beat: 'Beat that 😤', nice: 'Nice run!',
     lol: 'LOL', brb: 'BRB', on: 'Hop on?', ty: 'Thanks for the tip 💸' };
+  // System-message preview text (same shapes as arcade-messages.js msSystemText):
+  // the body is a JSON string {type, from_name, amount, game, ...}. textContent-safe.
+  function sysText(body) {
+    try {
+      var o = JSON.parse(body);
+      if (o && o.type === 'tip') return '💸 ' + (o.from_name || 'A friend') + ' tipped you ' + (o.amount || 0) + ' sats';
+      if (o && o.type === 'challenge') return '🎮 ' + (o.from_name || 'A friend') + ' invited you to ' + (o.game || 'a challenge');
+      if (o && o.type === 'bounty') return '🏆 ' + (o.from_name || 'A friend') + ' won a bounty';
+      return String(body || '');
+    } catch (e) { return String(body || ''); }
+  }
   var PRESETS = { frog: '🐸', dragon: '🐉', cat: '🐱', beaver: '🦫', elf: '🧝', bomb: '💣', ghost: '👻', robot: '🤖',
     fox: '🦊', alien: '👽', wrench: '🔧', star: '🌟', coin: '🪙', map: '🗺️', joystick: '🕹️', crown: '👑', runner: '🏃',
     hundred: '💯', diver: '🤿', fire: '🔥', comet: '☄️' };
@@ -213,7 +224,7 @@
         row.appendChild(el('span', 'nm', f.handle));
         var game = f.presence.game;
         // Shared label (🧱 DropBlock) so the panel shows the game name, not the key.
-        var label = (window.DSDA && window.DSDA.challenge) ? window.DSDA.challenge.gameLabel(game) : game;
+        var label = (window.DSDA && window.DSDA.gameLabel) ? window.DSDA.gameLabel(game) : game;
         row.appendChild(el('span', 'pl', game ? '▶ ' + label : 'in menus'));
         var jb = el('button', 'gd-btn join', 'JOIN');
         jb.setAttribute('data-gd', 'join');
@@ -238,7 +249,14 @@
       top.appendChild(el('span', 'nm', latest.handle));
       if (un > 0) top.appendChild(el('span', 'un', String(un) + ' new'));
       th.appendChild(top);
-      if (latest.last && latest.last.body != null) th.appendChild(el('div', 'msg', latest.last.body));
+      if (latest.last && latest.last.body != null) {
+        var L = latest.last;
+        // kind 'quick' → the chip label; 'system' → the 💸/🎮/🏆 summary; else the text.
+        // Prefix "You: " when it's our own last message. textContent only (XSS-safe).
+        var ptxt = L.kind === 'quick' ? (QUICK[L.body] || L.body) : (L.kind === 'system' ? sysText(L.body) : String(L.body));
+        if (L.mine) ptxt = 'You: ' + ptxt;
+        th.appendChild(el('div', 'msg', ptxt));
+      }
       msec.appendChild(th);
       // quick-chat chips -> reply to the latest thread
       var chips = el('div', 'gd-chips');
@@ -272,11 +290,11 @@
       else if (lv.kind === 'hall') { location.href = '/games/'; }
       else if (lv.kind === 'join') {
         // Shared helper so non-standard cabinet paths (popper → machine-elves.html)
-        // land correctly. Falls back to the generic /games/<key>/ if challenge-ui
-        // hasn't loaded yet.
-        var url = (window.DSDA && window.DSDA.challenge && lv.game)
-          ? window.DSDA.challenge.playUrl(lv.game)
-          : (lv.game ? '/games/' + encodeURIComponent(lv.game) + '/' : '/games/');
+        // and mode-suffixed ids (checkmate_gauntlet → checkmate) land correctly.
+        // Falls back to the base /games/<key>/ if arcade-social.js isn't loaded yet.
+        var url = (window.DSDA && window.DSDA.playUrl && lv.game)
+          ? window.DSDA.playUrl(lv.game)
+          : (lv.game ? '/games/' + encodeURIComponent(String(lv.game).split('_')[0]) + '/' : '/games/');
         location.href = url;
       }
     }, false); // leaving the run — do not resume the paused game
