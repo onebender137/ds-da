@@ -356,5 +356,28 @@ ds-da page links `h && a` rows and degrades gracefully to bold text until this s
 
 ---
 
+## Build log (2026-12-11, Danny)
+
+- Credential audit PASS → `a` field approved (route table above).
+- Built on branch `leaderboards-page` (worktree `/tmp/ds-da-leaderboards-page`
+  from origin/main bfa81fa). Files: `games/leaderboards/index.html` (new),
+  `games/arcade-social.js` (+`skip` export), 21 cabinet pages + hall
+  (`?v=29→30`), `games/sw.js` (v72→73), `games/index.html` (🏆 link),
+  `account/index.html` (FULL → link + `.global-board .k a` style),
+  `sitemap.xml`.
+- Headless test (dev-server.py → prod API, isolated browser session): 20 cards
+  hall order, 20 chips (pipebombs chip "—" — main board empty; checkmate chip
+  shows Gauntlet #1), Popper 3 tabs w/ real Initiates data, Pipebombs Classic
+  first + "No scores yet. Be the first!" + Play, Checkmate card tabless
+  (Gauntlet), Links 6 tabs, DS Classic/Journey, Chicken Classic/Story,
+  member handles bold (0 name links until Worker ships `a`), own-row "you"
+  highlight via `dsda-initials`, tab switch / expand-collapse counts, chip
+  scroll+flash+tab activation, mobile 390px one column top-3 + "7 more".
+- Bugs caught + fixed in testing: (1) `arcade-social.js` src needed `../`
+  (page is one level deep); (2) `mainBoardOf` read `state[base]` before the
+  cards loop seeded it → pre-seed state before the chip loop.
+
+---
+
 **Branch `leaderboards-page` carries both this plan and the build. Review before main;
 Bender's go for the merge.**

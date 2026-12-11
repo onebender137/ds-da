@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-M9D0GNYMWJ"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-M9D0GNYMWJ', { page_title: 'Leaderboards', page_path: '/games/leaderboards/' });
+    </script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DSDA Leaderboards — every cabinet's high scores · ds-da.ca</title>
+    <meta name="description" content="The full DSDA arcade leaderboard — champions for every cabinet, top 10 per mode, live from the board API. No account needed.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://ds-da.ca/games/leaderboards/">
+    <meta property="og:title" content="DSDA Leaderboards | DSDA">
+    <meta property="og:description" content="Champions for every cabinet. Top 10 per mode. Live from the board API.">
+    <meta property="og:image" content="https://ds-da.ca/games/og-arcade-v2.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="DSDA Leaderboards">
+    <meta name="twitter:description" content="Champions for every cabinet. Top 10 per mode.">
+    <link rel="canonical" href="https://ds-da.ca/games/leaderboards/">
+    <link rel="icon" type="image/x-icon" href="../favicon.ico">
+    <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
+    <meta name="theme-color" content="#0a1628">
+    <link rel="stylesheet" href="../style.css?v=2.0.7">
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <script>
+      // Apply the saved theme on load (before the page renders, to avoid a flash)
+      (function(){var t=localStorage.getItem('dsda-theme')||'light';
+      if(t==='dark')document.documentElement.classList.add('dark');})();
+    </script>
+    <style>
+      /* ---- DSDA Leaderboards: data page in the arcade's world ---- */
+      body.lb-page { background: var(--bg, #f4f1ea); color: var(--ink, #141a24); font-family: 'Inter', system-ui, sans-serif; }
+      html.dark body.lb-page { background: #0a1628; color: #e8e6df; }
+
+      .lb-wrap { max-width: 1280px; margin: 0 auto; padding: 24px 20px 64px; }
+
+      .lb-hero { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 8px 0 18px; }
+      .lb-hero h1 { font-family: 'Playfair Display', serif; font-size: 34px; font-weight: 700; margin: 0; letter-spacing: 0.5px; }
+      .lb-hero .lb-sub { color: var(--muted, #6b7280); font-size: 14px; }
+      html.dark .lb-hero .lb-sub { color: #93a0b4; }
+      .lb-back { color: var(--gold, #b8860b); text-decoration: none; font-weight: 600; font-size: 14px; }
+      html.dark .lb-back { color: #d4a937; }
+
+      /* ---- champions strip: 20 chips, one per cabinet ---- */
+      .champ-strip { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 14px; scrollbar-width: thin; }
+      .chip { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+        border: 1px solid var(--line, #e2ddd2); border-radius: 999px; background: var(--panel, #fff);
+        color: inherit; font: 500 13px 'Inter', sans-serif; cursor: pointer; white-space: nowrap; }
+      html.dark .chip { background: #101f38; border-color: #1e3050; }
+      .chip:hover { border-color: var(--gold, #b8860b); }
+      .chip .chip-n { font-weight: 600; }
+      .chip .chip-s { color: var(--muted, #6b7280); font-variant-numeric: tabular-nums; }
+      html.dark .chip .chip-s { color: #93a0b4; }
+
+      /* ---- cards grid ---- */
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px; }
+      .cab { border: 1px solid var(--line, #e2ddd2); border-radius: 14px; background: var(--panel, #fff);
+        overflow: hidden; cursor: pointer; transition: border-color 0.15s; }
+      html.dark .cab { background: #101f38; border-color: #1e3050; }
+      .cab:hover { border-color: var(--gold, #b8860b); }
+      .cab.flash { border-color: var(--gold, #b8860b); box-shadow: 0 0 0 3px rgba(212, 169, 55, 0.25); }
+
+      .cab-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; }
+      .cab-name { font-family: 'Playfair Display', serif; font-size: 19px; font-weight: 600; }
+      .play { display: inline-block; padding: 6px 14px; border: 1.5px solid var(--gold, #b8860b); border-radius: 8px;
+        color: var(--gold, #b8860b); font: 700 12px 'Inter', sans-serif; letter-spacing: 1px; text-decoration: none; }
+      html.dark .play { color: #d4a937; border-color: #d4a937; }
+      .play:hover { background: rgba(184, 134, 11, 0.12); }
+
+      .tabs { display: flex; gap: 6px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; }
+      .tabs::-webkit-scrollbar { display: none; }
+      .tab { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--line, #e2ddd2); border-radius: 999px;
+        background: transparent; color: var(--muted, #6b7280); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
+      html.dark .tab { border-color: #1e3050; color: #93a0b4; }
+      .tab:hover { border-color: var(--gold, #b8860b); }
+      .tab.active { background: var(--gold, #b8860b); border-color: var(--gold, #b8860b); color: #fff; }
+      html.dark .tab.active { background: #d4a937; border-color: #d4a937; color: #0a1628; }
+
+      .rows { list-style: none; margin: 0; padding: 4px 8px; }
+      .rows li { display: grid; grid-template-columns: 2.4em 1fr auto auto; align-items: center; gap: 10px;
+        padding: 8px 10px; border-radius: 8px; font-size: 14px; }
+      .rows li + li { border-top: 1px solid var(--line, #eee9de); }
+      html.dark .rows li + li { border-top-color: #1a2c4a; }
+      .rows .rk { font-weight: 700; color: var(--muted, #6b7280); font-variant-numeric: tabular-nums; }
+      html.dark .rows .rk { color: #93a0b4; }
+      .rows .rk.r1 { color: #b8860b; } html.dark .rows .rk.r1 { color: #d4a937; }
+      .rows .rk.r2 { color: #8a8f98; }
+      .rows .rk.r3 { color: #a06a35; } html.dark .rows .rk.r3 { color: #c98d4d; }
+      .rows .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rows .nm-a { color: inherit; text-decoration: none; font-weight: 600; border-bottom: 1px dotted var(--gold, #b8860b); }
+      .rows .nm-a:hover { opacity: 0.75; }
+      .rows .nm-h { font-weight: 600; }
+      .rows .sc { font-variant-numeric: tabular-nums; font-weight: 600; }
+      .rows .ag { color: var(--muted, #6b7280); font-size: 12px; white-space: nowrap; }
+      html.dark .rows .ag { color: #93a0b4; }
+      .rows .row.me { background: rgba(184, 134, 11, 0.10); }
+      html.dark .rows .row.me { background: rgba(212, 169, 55, 0.12); }
+      .rows .you { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px;
+        background: var(--gold, #b8860b); color: #fff; font: 700 10px 'Inter', sans-serif; letter-spacing: 0.5px; }
+      html.dark .rows .you { background: #d4a937; color: #0a1628; }
+      .rows .empty { display: block; padding: 22px 10px; text-align: center; color: var(--muted, #6b7280); font-size: 14px; }
+      html.dark .rows .empty { color: #93a0b4; }
+
+      /* collapsed: top 5 (desktop) / top 3 (mobile); expand shows all 10 */
+      .rows li:nth-child(n+6) { display: none; }
+      .cab.expanded .rows li:nth-child(n+6) { display: grid; }
+      .more { display: block; width: calc(100% - 24px); margin: 2px 12px 8px; padding: 7px; border: none;
+        border-top: 1px dashed var(--line, #e2ddd2); background: transparent; color: var(--muted, #6b7280);
+        font: 500 12px 'Inter', sans-serif; cursor: pointer; }
+      html.dark .more { border-top-color: #1a2c4a; color: #93a0b4; }
+      .more:hover { color: var(--gold, #b8860b); }
+      .more[hidden] { display: none; }
+
+      .cab-f { padding: 8px 16px 12px; color: var(--muted, #6b7280); font-size: 12px; }
+      html.dark .cab-f { color: #93a0b4; }
+
+      .lb-loading, .lb-fail { padding: 48px 16px; text-align: center; color: var(--muted, #6b7280); font-size: 15px; }
+      html.dark .lb-loading, html.dark .lb-fail { color: #93a0b4; }
+      .lb-fail button { margin-left: 8px; padding: 6px 14px; border: 1.5px solid var(--gold, #b8860b); border-radius: 8px;
+        background: transparent; color: var(--gold, #b8860b); font: 700 12px 'Inter', sans-serif; cursor: pointer; }
+
+      .lb-foot { margin-top: 28px; text-align: center; color: var(--muted, #6b7280); font-size: 12px; }
+      html.dark .lb-foot { color: #93a0b4; }
+      .lb-foot a { color: var(--gold, #b8860b); text-decoration: none; }
+      html.dark .lb-foot a { color: #d4a937; }
+
+      @media (max-width: 760px) {
+        .cards { grid-template-columns: 1fr; }
+        .lb-hero h1 { font-size: 27px; }
+        .rows li:nth-child(n+4) { display: none; }
+        .cab.expanded .rows li:nth-child(n+4) { display: grid; }
+      }
+    </style>
+</head>
+<body class="lb-page">
+
+<!-- HEADER (standard site topper) -->
+<header class="header">
+    <div class="header-inner">
+        <a href="../" class="logo">DSDA</a>
+        <nav class="nav">
+            <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme">
+                <span class="theme-icon">☀️</span>
+                <span class="theme-label">Light</span>
+            </button>
+            <a href="../proof/">Proof<span class="nav-wide"> of Creation</span></a>
+            <a href="../games/" style="color: var(--gold); font-weight: 600;">Arcade</a>
+            <a href="../fundy/">Fundy</a>
+            <a href="../radio/stations/" class="nav-radio"><span class="nav-dot" aria-hidden="true"></span><span><span class="nav-wide">DSDA </span>Radio</span></a>
+        </nav>
+    </div>
+</header>
+
+<div class="lb-wrap">
+    <div class="lb-hero">
+        <h1>🏆 LEADERBOARDS</h1>
+        <span class="lb-sub">every cabinet's high scores · live from the board API</span>
+        <a class="lb-back" href="../games/">◀ ARCADE</a>
+    </div>
+
+    <!-- champions strip: 20 chips, one per cabinet, its main board's #1 -->
+    <section id="champions" class="champ-strip" aria-label="Cabinet champions"></section>
+
+    <!-- one card per cabinet, hall order -->
+    <section id="cards" class="cards" aria-label="Cabinet leaderboards">
+        <div class="lb-loading">Loading leaderboards…</div>
+    </section>
+
+    <div id="lb-fail" class="lb-fail" hidden>Leaderboards unavailable. <button id="lb-retry" type="button">Retry</button></div>
+
+    <footer class="lb-foot">
+        data: <a href="https://api.ds-da.ca/api/board/all" target="_blank" rel="noopener">ds-da.ca/api/board/all</a> · edge-cached 20 s ·
+        <a href="../games/">play the arcade</a>
+    </footer>
+</div>
+
+<script src="../theme.js?v=1"></script>
+<script src="../arcade-social.js?v=30"></script>
+<script>
+// XSS note: every dynamic value below passes esc() (or DSDA.fmt/age, which
+// return plain strings); board data is same-origin from the ds-da Worker —
+// the same trust level the hall itself uses when it renders board rows.
+// theme.js / arcade-social.js are same-origin (no SRI needed, per house pattern).
+(function () {
+  'use strict';
+  // Hall order + Play URLs (from the hall GAMES array; Machine Elves is the
+  // exception — its cabinet is popper/machine-elves.html).
+  var CABS = [
+    { id: 'dropblock', url: '/games/dropblock/' },
+    { id: 'shatterblock', url: '/games/shatterblock/' },
+    { id: 'popper', url: '/games/popper/machine-elves.html' },
+    { id: 'slipstream', url: '/games/slipstream/' },
+    { id: 'stunts', url: '/games/stunts/' },
+    { id: 'blockcrush', url: '/games/blockcrush/' },
+    { id: 'plumber-bob', url: '/games/plumber-bob/' },
+    { id: 'dragon-slalom', url: '/games/dragon-slalom/' },
+    { id: 'tappycat', url: '/games/tappycat/' },
+    { id: 'angry-nerds', url: '/games/angry-nerds/' },
+    { id: 'neon-circuit', url: '/games/neon-circuit/' },
+    { id: 'cookie-frog', url: '/games/cookie-frog/' },
+    { id: 'beaverz', url: '/games/beaverz/' },
+    { id: 'poke-it', url: '/games/poke-it/' },
+    { id: 'pipebombs', url: '/games/pipebombs/' },
+    { id: 'links', url: '/games/links/' },
+    { id: 'chicken', url: '/games/chicken/' },
+    { id: 'hustlers', url: '/games/hustlers/' },
+    { id: 'bioblocks', url: '/games/bioblocks/' },
+    { id: 'checkmate', url: '/games/checkmate/' }
+  ];
+
+  var ALL = null;
+  var state = {}; // base -> { boards: [keys], active: key, el: element }
+  var champEl = document.getElementById('champions');
+  var cardsEl = document.getElementById('cards');
+  var failEl = document.getElementById('lb-fail');
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function isMobile() { return window.matchMedia('(max-width: 760px)').matches; }
+  function age(d) {
+    var h = (Date.now() - Number(d)) / 3600e3;
+    if (h < 1) return 'now';
+    if (h < 48) return Math.floor(h) + 'h ago';
+    return Math.floor(h / 24) + 'd ago';
+  }
+  // Tab labels derive from DSDA.champs.boardName (single source of truth):
+  // base -> "Classic"; "Name · Label" -> Label; no-· mode (journey) -> capitalized.
+  function tabLabel(k, base) {
+    if (k === base) return 'Classic';
+    var full = DSDA.champs.boardName(k);
+    var dot = full.indexOf(' · ');
+    if (dot >= 0) return full.slice(dot + 3);
+    var m = k.slice(base.length + 1);
+    return m.charAt(0).toUpperCase() + m.slice(1);
+  }
+  function rowsHtml(board) {
+    var top = (board && board.top) || [];
+    if (!top.length) return '<li class="empty">No scores yet. Be the first!</li>';
+    var html = '';
+    for (var i = 0; i < top.length; i++) {
+      var r = top[i];
+      var me = DSDA.champs.isMe(r) ? ' me' : '';
+      var name;
+      if (r.h && r.a) name = '<a class="nm-a" href="/account/?player=' + encodeURIComponent(r.a) + '">' + esc(r.h) + '</a>';
+      else if (r.h) name = '<span class="nm-h">' + esc(r.h) + '</span>';
+      else name = '<span>' + esc(r.n || '???') + '</span>';
+      html += '<li class="row' + me + '"><span class="rk r' + (i + 1) + '">' + (i + 1) + '</span>' +
+        '<span class="nm">' + name + (me ? '<span class="you">you</span>' : '') + '</span>' +
+        '<span class="sc">' + DSDA.fmt(r.s) + '</span><span class="ag">' + age(r.d) + '</span></li>';
+    }
+    return html;
+  }
+  function refreshMore(base) {
+    var st = state[base];
+    var board = ALL[st.active];
+    var top = (board && board.top) || [];
+    var more = st.el.querySelector('.more');
+    if (!top.length) { more.hidden = true; return; }
+    var visible = st.el.classList.contains('expanded') ? top.length : (isMobile() ? 3 : 5);
+    var n = top.length - Math.min(visible, top.length);
+    more.hidden = n <= 0;
+    more.textContent = '⋯ ' + n + ' more — tap to expand';
+  }
+  function renderBoard(base) {
+    var st = state[base];
+    st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active]);
+    var stats = (ALL[st.active] && ALL[st.active].stats) || {};
+    st.el.querySelector('.cab-f').textContent = (stats.saves || 0) + ' saves · ' + (stats.players || 0) + ' players';
+    refreshMore(base);
+  }
+  function setActive(base, k) {
+    var st = state[base];
+    if (st.boards.indexOf(k) < 0) return;
+    st.active = k;
+    var tabs = st.el.querySelectorAll('.tab');
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-board') === k);
+    renderBoard(base);
+  }
+  function mainBoardOf(base) {
+    var st = state[base];
+    if (DSDA.champs.skip[base] || !ALL[base]) return st.boards.length ? st.boards[0] : base;
+    return base;
+  }
+
+  function build() {
+    // Group /api/board/all keys by base, skipping the SHARED skip list
+    // (DSDA.champs.skip — the same object the champ watch reads).
+    var groups = {};
+    Object.keys(ALL).forEach(function (k) {
+      if (DSDA.champs.skip[k]) return;
+      var i = k.indexOf('_');
+      var base = i < 0 ? k : k.slice(0, i);
+      (groups[base] = groups[base] || []).push(k);
+    });
+    Object.keys(groups).forEach(function (b) {
+      groups[b].sort(function (x, y) {
+        if (x === b) return -1;
+        if (y === b) return 1;
+        return x < y ? -1 : 1;
+      });
+    });
+
+    // Pre-seed per-cabinet state (boards + active tab) — chips and cards both read it.
+    CABS.forEach(function (c) {
+      var boards = groups[c.id] || [];
+      state[c.id] = { boards: boards, active: boards.length ? (DSDA.champs.skip[c.id] ? boards[0] : c.id) : c.id, el: null };
+    });
+
+    // champions strip — 20 chips, one per cabinet, its main board's #1
+    CABS.forEach(function (c) {
+      var st = state[c.id];
+      var main = mainBoardOf(c.id);
+      var t = (ALL[main] && ALL[main].top) ? ALL[main].top[0] : null;
+      var chip = document.createElement('button');
+      chip.className = 'chip';
+      chip.type = 'button';
+      chip.setAttribute('data-base', c.id);
+      chip.innerHTML = '<span aria-hidden="true">👑</span><span aria-hidden="true">' + DSDA.champs.boardEmoji(c.id) + '</span>' +
+        '<span class="chip-n">' + esc(DSDA.CABINETS[c.id] || c.id) + '</span>' +
+        '<span class="chip-s">' + (t ? esc(t.h || t.n) + ' ' + DSDA.fmt(t.s) : '—') + '</span>';
+      chip.title = (DSDA.CABINETS[c.id] || c.id) + ' champion' + (t ? ' — ' + (t.h || t.n) : ' — none yet');
+      chip.addEventListener('click', function () {
+        var card = document.querySelector('.cab[data-base="' + c.id + '"]');
+        if (!card) return;
+        setActive(c.id, main);
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('flash');
+        setTimeout(function () { card.classList.remove('flash'); }, 1200);
+      });
+      champEl.appendChild(chip);
+    });
+
+    // cards — one per cabinet, hall order
+    cardsEl.innerHTML = '';
+    CABS.forEach(function (c) {
+      var boards = groups[c.id] || [];
+      var el = document.createElement('article');
+      el.className = 'cab';
+      el.setAttribute('data-base', c.id);
+      var html = '<header class="cab-h"><span class="cab-name">' + DSDA.champs.boardEmoji(c.id) + ' ' +
+        esc(DSDA.CABINETS[c.id] || c.id) + '</span><a class="play" href="' + c.url + '">▶ PLAY</a></header>';
+      if (boards.length > 1) {
+        html += '<nav class="tabs" role="tablist">';
+        boards.forEach(function (k) {
+          html += '<button class="tab" role="tab" type="button" data-board="' + k + '">' + esc(tabLabel(k, c.id)) + '</button>';
+        });
+        html += '</nav>';
+      }
+      html += '<ol class="rows"></ol><button class="more" type="button"></button><footer class="cab-f"></footer>';
+      el.innerHTML = html;
+      cardsEl.appendChild(el);
+      state[c.id].el = el;
+      // mark the active tab
+      var tabs = el.querySelectorAll('.tab');
+      for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-board') === state[c.id].active);
+      renderBoard(c.id);
+    });
+
+    // tab switching (delegated)
+    cardsEl.addEventListener('click', function (e) {
+      var tab = e.target.closest('.tab');
+      if (tab) {
+        var card = tab.closest('.cab');
+        setActive(card.getAttribute('data-base'), tab.getAttribute('data-board'));
+        return;
+      }
+      if (e.target.closest('a')) return; // play button / name links
+      var card2 = e.target.closest('.cab');
+      if (!card2) return;
+      var base = card2.getAttribute('data-base');
+      card2.classList.toggle('expanded');
+      refreshMore(base);
+    });
+
+    // keep the "N more" count right when the viewport crosses the mobile break
+    var onResize;
+    window.addEventListener('resize', function () {
+      clearTimeout(onResize);
+      onResize = setTimeout(function () {
+        Object.keys(state).forEach(refreshMore);
+      }, 150);
+    });
+  }
+
+  function load() {
+    failEl.hidden = true;
+    cardsEl.innerHTML = '<div class="lb-loading">Loading leaderboards…</div>';
+    fetch('/api/board/all', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (data) {
+        ALL = data || {};
+        state = {};
+        champEl.innerHTML = '';
+        build();
+      })
+      .catch(function () { failEl.hidden = false; });
+  }
+
+  document.getElementById('lb-retry').addEventListener('click', load);
+  load();
+})();
+</script>
+</body>
+</html>
