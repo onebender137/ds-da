@@ -1,5 +1,5 @@
 /* DSDA Arcade — social layer (games/arcade-social.js)
-   One drop-in for every cabinet: <script src="../arcade-social.js?v=30"></script>
+   One drop-in for every cabinet: <script src="../arcade-social.js?v=31"></script>
    Zero per-game wiring needed for the basics, because it listens to the
    gtag('event','game_start'|'game_over',…) calls every cabinet already makes:
 
