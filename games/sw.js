@@ -81,7 +81,7 @@
 //      machine-elves.html), friends show the game LABEL not the key, sendQuick
 //      toasts on 429/fail. gamepad.js v28 + guide-overlay.js v2 +
 //      challenge-ui.js v2 (lazy-loaded alongside the overlay).
-const CACHE = 'dsda-arcade-v80';
+const CACHE = 'dsda-arcade-v81';
 const CORE = [
   './',
   './manifest.webmanifest',
