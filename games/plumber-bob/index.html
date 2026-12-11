@@ -1736,7 +1736,7 @@ function bindInput() {
   };
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('pointermove', e => {
-    if (inputFrozen) return;
+    if (inputFrozen || paused) return;
     if (state === 'aim' || state === 'charging') {
       let dx = e.movementX || 0, dy = e.movementY || 0, k = 0.0021;
       if (e.pointerType === 'touch') {
@@ -1751,17 +1751,17 @@ function bindInput() {
     }
   });
   el.addEventListener('pointerdown', e => {
-    if (inputFrozen || e.button !== 0) return;
+    if (inputFrozen || paused || e.button !== 0) return;
     Sfx.init();
     if (e.pointerType === 'touch') { touchId = e.pointerId; tx = e.clientX; ty = e.clientY; }
     else lock();
     if (state === 'aim') { state = 'charging'; power = 0; creakT = 0; }
   });
   window.addEventListener('pointerup', e => {
-    if (inputFrozen || e.button !== 0) return;
+    if (inputFrozen || paused || e.button !== 0) return;
     if (state === 'charging') fire();
   });
-  window.addEventListener('pointercancel', () => { if (state === 'charging') { state = 'aim'; power = 0; updateBowDraw(); } });
+  window.addEventListener('pointercancel', () => { if (paused) return; if (state === 'charging') { state = 'aim'; power = 0; updateBowDraw(); } });
   // pause: P / Esc (keyboard + pad START via gamepad CABS START:'p')
   window.addEventListener('keydown', e => {
     if ((e.code === 'KeyP' || e.code === 'Escape') && isPlaying()) { e.preventDefault(); togglePause(); }
