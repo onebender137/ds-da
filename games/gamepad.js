@@ -858,8 +858,8 @@
     var wasRunning = !menuActive() && !board.open;
     var wePaused = false;
     if (wasRunning) {
-      var pb = cab.pause && visible(document.querySelector(cab.pause));
-      if (pb) { pb.click(); wePaused = true; }
+      var pb = cab.pause && document.querySelector(cab.pause);   // the element, not visible()'s boolean
+      if (pb && visible(pb)) { pb.click(); wePaused = true; }
       else if (typeof cab.START === 'string') { tap(cab.START); wePaused = true; }
       // No-pause fallback: a running cabinet we CAN'T pause (no cab.pause, no
       // string cab.START) must not open the overlay — the panel would float
@@ -925,7 +925,13 @@
     if (cab.page && (name === 'X' || name === 'Y')) { if (down) pageSecondary(name); return; }
     var inMenu = menuActive();
     // ☰ Menu on any menu / pause / game-over screen = live leaderboards
-    if (name === 'START' && inMenu) { if (down && !cab.page) openBoard(); return; }
+    if (name === 'START' && inMenu) {
+      // START on a PAUSE screen resumes (console convention: START toggles pause);
+      // on any other menu (title / game over) it opens the live leaderboards.
+      var st = menuTop();
+      if (st && /pause/i.test((st.id || '') + ' ' + (typeof st.className === 'string' ? st.className : ''))) { if (down) resumeFrom(st); return; }
+      if (down && !cab.page) openBoard(); return;
+    }
     if (name === 'B' && inMenu) {
       var mt = menuTop();
       if (/pause/i.test((mt.id || '') + ' ' + (typeof mt.className === 'string' ? mt.className : ''))) { if (down) resumeFrom(mt); return; }
