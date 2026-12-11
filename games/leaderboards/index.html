@@ -48,18 +48,32 @@
       .lb-back { color: var(--gold, #b8860b); text-decoration: none; font-weight: 600; font-size: 14px; }
       html.dark .lb-back { color: #d4a937; }
 
-      /* ---- champions strip: 20 chips, one per cabinet ---- */
-      .champ-strip { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 14px; scrollbar-width: thin; }
+      /* ---- champions strip: 20 chips, one per cabinet (wraps on desktop, no sideways scroll) ---- */
+      .champ-strip { display: flex; flex-wrap: wrap; gap: 10px; padding: 4px 2px 14px; }
       .chip { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 14px;
         border: 1px solid var(--line, #e2ddd2); border-radius: 999px; background: var(--panel, #fff);
         color: inherit; font: 500 13px 'Inter', sans-serif; cursor: pointer; white-space: nowrap; }
       html.dark .chip { background: #101f38; border-color: #1e3050; }
       .chip:hover { border-color: var(--gold, #b8860b); }
+      .chip .chip-ic { flex: 0 0 auto; }
       .chip .chip-n { font-weight: 600; }
+      .chip .chip-c { font-weight: 600; }
       .chip .chip-s { color: var(--muted, #6b7280); font-variant-numeric: tabular-nums; }
       .chip .chip-a { color: inherit; text-decoration: none; font-weight: 600; border-bottom: 1px dotted var(--gold, #b8860b); }
       .chip .chip-a:hover { opacity: 0.75; }
       html.dark .chip .chip-s { color: #93a0b4; }
+      /* "All N boards" toggle — phone only; A-pressable (button) in pad page mode */
+      .chip-toggle { display: none; justify-content: center; font-weight: 600; }
+      .chip-off { display: none; }
+      @media (max-width: 700px) {
+        #champions { gap: 8px; }
+        #champions .chip { flex: 0 0 calc(50% - 4px); flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 8px 12px; border-radius: 12px; white-space: normal; }
+        #champions .chip-n { display: none; }            /* line 1: emoji + 👑 + champ name */
+        #champions .chip-s { flex-basis: 100%; }          /* line 2: score */
+        #champions .chip-off { display: none; }
+        #champions.expanded .chip-off { display: flex; }
+        #champions .chip-toggle { display: flex; flex: 0 0 100%; border-radius: 12px; }
+      }
 
       /* ---- cards grid ---- */
       .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 18px; }
@@ -341,9 +355,12 @@
       chip.className = 'chip';
       chip.type = 'button';
       chip.setAttribute('data-base', esc(c.id));
-      chip.innerHTML = '<span aria-hidden="true">👑</span><span aria-hidden="true">' + DSDA.champs.boardEmoji(c.id) + '</span>' +
+      // chip-ic (👑 + board emoji) · chip-n (cabinet) · chip-c (champ name link) · chip-s (score)
+      // desktop = one inline row; phone (≤700px) = chip-n hidden, chip-c on line 1, chip-s line 2
+      chip.innerHTML = '<span class="chip-ic" aria-hidden="true">👑 ' + DSDA.champs.boardEmoji(c.id) + '</span>' +
         '<span class="chip-n">' + esc(DSDA.CABINETS[c.id] || c.id) + '</span>' +
-        '<span class="chip-s">' + (t ? ((t.a) ? '<a class="chip-a" href="/account/?player=' + encodeURIComponent(t.a) + '">' + esc(t.h || t.n) + '</a>' : esc(t.h || t.n)) + ' ' + DSDA.fmt(t.s) : '—') + '</span>';
+        '<span class="chip-c">' + (t ? ((t.a) ? '<a class="chip-a" href="/account/?player=' + encodeURIComponent(t.a) + '">' + esc(t.h || t.n) + '</a>' : esc(t.h || t.n)) : '—') + '</span>' +
+        '<span class="chip-s">' + (t ? DSDA.fmt(t.s) : '') + '</span>';
       chip.title = (DSDA.CABINETS[c.id] || c.id) + ' champion' + (t ? ' — ' + (t.h || t.n) : ' — none yet');
       chip.addEventListener('click', function (e) {
         if (e.target && e.target.closest && e.target.closest('a')) return; // name link → player card
@@ -356,6 +373,50 @@
       });
       champEl.appendChild(chip);
     });
+
+    // phone (≤700px): show the 6 boards whose champ changed most recently, then an
+    // "All N boards" toggle (a <button> — pad page mode reaches it with the D-pad
+    // and presses it with A). Desktop: everything visible, no toggle.
+    var champTop6 = (function () {
+      var rec = CABS.map(function (c) {
+        var main = mainBoardOf(c.id);
+        var t = (ALL[main] && ALL[main].top && ALL[main].top[0]) ? ALL[main].top[0] : null;
+        return { id: c.id, d: t ? (t.d || 0) : 0 };
+      }).sort(function (a, b) { return b.d - a.d; });
+      return rec.slice(0, 6).map(function (r) { return r.id; });
+    })();
+    var champToggle = document.createElement('button');
+    champToggle.className = 'chip chip-toggle';
+    champToggle.type = 'button';
+    champToggle.id = 'champ-all';
+    champToggle.setAttribute('aria-expanded', 'false');
+    champToggle.textContent = 'All ' + CABS.length + ' boards ▾';
+    champToggle.addEventListener('click', function () {
+      var open = champEl.classList.toggle('expanded');
+      champToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      champToggle.textContent = 'All ' + CABS.length + ' boards ' + (open ? '▴' : '▾');
+    });
+    var champMql = window.matchMedia('(max-width: 700px)');
+    function layoutChips() {
+      var mobile = champMql.matches;
+      champEl.classList.remove('expanded');
+      champToggle.setAttribute('aria-expanded', 'false');
+      champToggle.textContent = 'All ' + CABS.length + ' boards ▾';
+      var lastShown = null;
+      Array.prototype.forEach.call(champEl.querySelectorAll('.chip[data-base]'), function (ch) {
+        var show = !mobile || champTop6.indexOf(ch.getAttribute('data-base')) >= 0;
+        ch.classList.toggle('chip-off', !show);
+        if (show) lastShown = ch;
+      });
+      if (mobile) {
+        if (lastShown) lastShown.after(champToggle); else champEl.prepend(champToggle);
+      } else if (champToggle.parentNode) {
+        champToggle.parentNode.removeChild(champToggle);
+      }
+    }
+    layoutChips();
+    if (champMql.addEventListener) champMql.addEventListener('change', layoutChips);
+    else if (champMql.addListener) champMql.addListener(layoutChips);
 
     // cards — one per cabinet, hall order
     cardsEl.innerHTML = '';
