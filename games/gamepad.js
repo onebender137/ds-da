@@ -835,19 +835,50 @@
   // 🏠 Guide (Xbox / PS button) → your gamer profile. R3 does the same from menus,
   // because Windows Game Bar / Steam / Android often grab the Guide button first.
   // Mid-run the first press pauses (where the game can) and a second press goes.
-  var guideArm = 0;
+  var guideArm = 0, guideLoading = null;
   function goProfile() { releaseAll(); location.href = '/account/'; }
+  function loadGuideScript(cb) {
+    if (window.DSDAGuide) { cb(); return; }
+    if (guideLoading) { guideLoading.push(cb); return; }
+    guideLoading = [cb];
+    var s = document.createElement('script');
+    s.src = '/games/guide-overlay.js?v=1';
+    s.onload = function () { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); };
+    s.onerror = function () { guideLoading = null; toast('🏠', 'Guide', "Couldn't load the guide", false, 2200); };
+    (document.head || document.documentElement).appendChild(s);
+  }
+  function openGuideOverlay() {
+    var wasRunning = !menuActive() && !board.open;
+    var wePaused = false;
+    if (wasRunning) {
+      var pb = cab.pause && visible(document.querySelector(cab.pause));
+      if (pb) { pb.click(); wePaused = true; }
+      else if (typeof cab.START === 'string') { tap(cab.START); wePaused = true; }
+    }
+    var ctx = {
+      wePaused: wePaused,
+      resume: function () {
+        if (!wePaused) return;
+        var top = menuTop();
+        if (top) { resumeFrom(top); return; }
+        if (typeof cab.START === 'string') tap(cab.START);
+      },
+      goProfile: goProfile
+    };
+    loadGuideScript(function () { window.DSDAGuide.open(ctx); });
+  }
   function onGuide(name, inMenu) {
     if (cab.page) { if (name === 'GUIDE') { releaseAll(); location.href = m[1] === 'account' ? '/games/' : '/account/'; } return; }
     if (inMenu || board.open) { goProfile(); return; }
-    if (name === 'R3') return;                       // R3 never leaves a live run
-    if (performance.now() - guideArm < 4000) { goProfile(); return; }
+    if (name === 'R3') return;                       // R3 doesn't leave a live run
+    if (window.__bbVs && window.__bbVs.active) { toast('🏠', 'Guide', 'Off during versus', true, 1800); return; }
+    if (performance.now() - guideArm < 4000) { goProfile(); return; }  // 2nd press in 4s = /account/ (today's behavior)
     guideArm = performance.now();
-    if (cab.pause) { var pb = document.querySelector(cab.pause); if (pb && visible(pb)) pb.click(); }
-    else if (typeof cab.START === 'string') tap(cab.START);
-    toast('🏠 Press again for your profile');
+    openGuideOverlay();                              // 1st press = pause (if running) + slide in the panel
   }
   function onButton(name, down) {
+    // 🏠 Guide overlay: while it's open it eats the pad (page-mode style focus)
+    if (window.DSDAGuide && window.DSDAGuide.isOpen()) { if (window.DSDAGuide.pad(name, down)) return; }
     // versus: while a match is live, send only the raw game-action keys
     // (rotate CW/CCW, soft drop, hard drop) so they reach the sim through the
     // cabinet's normal keyboard path. P/Esc/R/Enter are routed through the DO by
