@@ -662,7 +662,10 @@
   }
   function openBoard() {
     boardCss();
-    if (!board.el) { board.el = document.createElement('div'); board.el.id = 'dsda-lb'; board.el.setAttribute('role', 'dialog'); board.el.setAttribute('aria-label', 'Live leaderboards'); document.body.appendChild(board.el); }
+    if (!board.el) {
+      board.el = document.createElement('div'); board.el.id = 'dsda-lb'; board.el.setAttribute('role', 'dialog'); board.el.setAttribute('aria-label', 'Live leaderboards'); document.body.appendChild(board.el);
+      board.el.addEventListener('click', function () { if (board.open) closeBoard(); });   // mouse/touch can close it too (it's read-only)
+    }
     board.open = true; board.tabs = board.tabs.length ? board.tabs : [m[1]];
     renderBoard();
     requestAnimationFrame(function () { board.el.classList.add('open'); });
@@ -847,7 +850,7 @@
     guideLoading = [cb];
     function finishLoad() { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); }
     var s = document.createElement('script');
-    s.src = '/games/guide-overlay.js?v=4';
+    s.src = '/games/guide-overlay.js?v=5';
     s.onload = finishLoad;
     s.onerror = function () { guideLoading = null; guideArm = performance.now(); toast('🏠', 'Guide', "Couldn't load the guide — press again for your profile", false, 2200); };
     (document.head || document.documentElement).appendChild(s);
@@ -877,7 +880,8 @@
           if (top) { resumeFrom(top); return; }
           if (typeof cab.START === 'string') tap(cab.START);
         },
-        goProfile: goProfile
+        goProfile: goProfile,
+        openBoard: function () { if (!board.open) openBoard(); }
       };
       loadGuideScript(function () { if (!window.DSDAGuide.isOpen()) window.DSDAGuide.open(ctx); });
     }

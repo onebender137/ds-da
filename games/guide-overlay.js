@@ -177,14 +177,17 @@
     var act = el('div', 'gd-actions');
     var bProfile = el('button', 'gd-btn sec', '👤 Profile');
     bProfile.setAttribute('data-gd', 'profile');
+    var bBoards = el('button', 'gd-btn sec', '🏆 Leaderboards');
+    bBoards.setAttribute('data-gd', 'boards');
     var bHall = el('button', 'gd-btn sec', '🕹️ Arcade hall');
     bHall.setAttribute('data-gd', 'hall');
     var bResume = el('button', 'gd-btn', '▶ Resume');
     bResume.setAttribute('data-gd', 'resume');
-    act.appendChild(bProfile); act.appendChild(bHall); act.appendChild(bResume);
+    act.appendChild(bBoards); act.appendChild(bProfile); act.appendChild(bHall); act.appendChild(bResume);
     body.appendChild(act);
 
     // click wiring (mouse/touch parity) — leave actions confirm first, like the pad
+    bBoards.addEventListener('click', function () { openBoards(); });
     bProfile.addEventListener('click', function () { askLeave('profile'); });
     bHall.addEventListener('click', function () { askLeave('hall'); });
     bResume.addEventListener('click', function () { close(); });
@@ -384,6 +387,7 @@
     var f = state.focusEl; if (!f) return;
     var gd = f.getAttribute('data-gd');
     if (gd === 'resume') { close(); return; }
+    if (gd === 'boards') { openBoards(); return; }
     if (gd === 'profile') { askLeave('profile'); return; }
     if (gd === 'hall') { askLeave('hall'); return; }
     if (gd === 'join') { askLeave('join', f.getAttribute('data-game')); return; }
@@ -428,6 +432,14 @@
     state.panel.classList.add('open');
     ensureFocus();
     loadData();
+  }
+  // 🏆 the live leaderboards (gamepad.js's board): the panel steps aside WITHOUT
+  // resuming, so the game stays paused behind the board; closing the board
+  // (B / START / Y, or a click) lands back on the game's pause screen.
+  function openBoards() {
+    var ob = state.ctx && state.ctx.openBoard;
+    if (!ob) return;
+    close(function () { try { ob(); } catch (e) {} }, false);
   }
   function close(after, doResume) {
     if (doResume === undefined) doResume = true;
