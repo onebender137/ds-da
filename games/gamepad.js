@@ -67,9 +67,10 @@
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
     tappycat: {
-      menus: ['#start-screen', '#gameover-screen'],
-      stick: 'none', A: 'space', RT: 'space',
-      confirm: ['#restart-btn', '#start-btn']
+      menus: ['#start-screen', '#gameover-screen', '#pause-screen'],
+      stick: 'none', A: 'space', RT: 'space', START: 'p',
+      pause: '#pauseBtn',
+      confirm: ['#restart-btn', '#start-btn', '#pause-resume']
     },
     'cookie-frog': {
       menus: ['#titleScreen', '#cardScreen', '#overScreen', '#pauseScreen', '#scoresOv'],

@@ -682,6 +682,8 @@ let worldSpeed = 0;         // how fast the scenery is passing (0 on menus)
 let simState = null, simPrev = null;
 let pendingFlap = false;    // consumed by the FIRST sim step after press
 let simAcc = 0;
+let paused = false;         // page-loop pause: sim stands still (no step/clock/log tick)
+let cdTimer = null;         // the 3-2-1 resume countdown interval
 // Phase 1 challenges: the shared arcade-challenge.js reads the current sim
 // tick to timestamp the [tick,bits] input log (deterministic, replayable).
 window.__dsdaTick = () => (simState && simState.tick != null) ? simState.tick : 0;
@@ -703,6 +705,11 @@ const bannerEl       = document.getElementById('banner');
 const hud            = document.getElementById('hud');
 const startScreen    = document.getElementById('start-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
+const pauseScreen    = document.getElementById('pause-screen');
+const pauseResumeBtn = document.getElementById('pause-resume');
+const pauseBtn       = document.getElementById('pauseBtn');
+const countdownEl    = document.getElementById('countdown');
+const countdownNum   = document.getElementById('countdownNum');
 const finalScoreEl   = document.getElementById('final-score');
 const finalBestEl    = document.getElementById('final-best');
 const newRecordEl    = document.getElementById('new-record');
@@ -1143,6 +1150,8 @@ function init() {
     document.getElementById('restart-btn').addEventListener('click', startGame);
     document.getElementById('save-score-btn').addEventListener('click', saveScore);
     shareBtn.addEventListener('click', shareScore);
+    if (pauseBtn) pauseBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePause(); });
+    if (pauseResumeBtn) pauseResumeBtn.addEventListener('click', function (e) { e.stopPropagation(); resumeGame(); });
     nameInput.addEventListener('input', () => {
         nameInput.value = nameInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
         setSaveEnabled();
@@ -3605,6 +3614,8 @@ async function startGame() {
     hud.classList.add('visible');
     startScreen.classList.add('hidden');
     gameoverScreen.classList.add('hidden');
+    clearPauseState();
+    if (pauseBtn) pauseBtn.style.display = 'block';
 
     showBanner('STAGE ' + s0.n, STAGES[s0.idx].name);
     showMockery();
@@ -3613,6 +3624,8 @@ async function startGame() {
 function gameOver(reason) {
     if (gameState !== 'PLAYING') return;
     gameState = 'GAMEOVER';
+    clearPauseState();
+    if (pauseBtn) pauseBtn.style.display = 'none';
     track('game_over', { final_score: score });
 
     if (reason === 'dog') {
@@ -3713,14 +3726,72 @@ let lastTouchTime = 0;
 
 function flap() {
     if (gameState !== 'PLAYING') return;
+    if (paused) { pendingFlap = false; return; }   // drop taps while paused / during the 3-2-1
     pendingFlap = true;    // the sim consumes it on its next tick
     squashY = 1.25;
     playJumpSound();
     spawnParticles(new THREE.Vector3(cat.position.x - 0.3, cat.position.y - 0.5, 0), 0xf3ead8, 4, 0.55);
 }
 
+// ---- pause (page-loop gate; the sim stands still, 3-2-1 on resume) ----
+// Every resume path (P/Esc, pad START, the pause button, RESUME, Guide-overlay
+// close) funnels through resumeGame() -> the 3-2-1 countdown, so the sim never
+// steps again (no step / no simAcc / no log tick) until the countdown lands.
+function pauseGame() {
+    if (gameState !== 'PLAYING') return;
+    paused = true;
+    pendingFlap = false;                 // drop any buffered tap
+    pauseScreen.classList.remove('hidden');
+    if (pauseBtn) pauseBtn.style.display = 'none';
+}
+function resumeGame() {
+    if (!paused) return;
+    pauseScreen.classList.add('hidden');
+    if (cdTimer) return;                 // a 3-2-1 is already running — don't restart it
+    startCountdown();
+}
+function togglePause() {
+    if (paused) resumeGame(); else pauseGame();
+}
+function startCountdown() {
+    var n = 3;
+    countdownEl.style.display = 'block';
+    countdownNum.textContent = n;
+    countdownEl.classList.add('pop');
+    if (cdTimer) clearInterval(cdTimer);
+    cdTimer = setInterval(function () {
+        n--;
+        if (n <= 0) {
+            clearInterval(cdTimer); cdTimer = null;
+            countdownEl.style.display = 'none';
+            countdownEl.classList.remove('pop');
+            paused = false;              // the sim moves again
+            clock.getDelta();            // flush any paused delta (no backlog jump)
+            if (pauseBtn) pauseBtn.style.display = 'block';
+            return;
+        }
+        countdownNum.textContent = n;
+        countdownEl.classList.remove('pop');
+        void countdownEl.offsetWidth;    // reflow to restart the pop animation
+        countdownEl.classList.add('pop');
+    }, 700);
+}
+function clearPauseState() {             // called from startGame + gameOver
+    if (cdTimer) { clearInterval(cdTimer); cdTimer = null; }
+    paused = false;
+    pendingFlap = false;
+    countdownEl.style.display = 'none';
+    countdownEl.classList.remove('pop');
+    pauseScreen.classList.add('hidden');
+}
+
 function onKey(e) {
     if (document.activeElement === nameInput) return;
+    if ((e.code === 'KeyP' || e.code === 'Escape') && gameState === 'PLAYING') {
+        e.preventDefault();
+        togglePause();
+        return;
+    }
     if (e.code === 'Space' || e.code === 'ArrowUp') {
         e.preventDefault();
         flap();
@@ -4033,7 +4104,7 @@ function animate() {
     const delta = Math.min(clock.getDelta(), 0.1);
     const t = clock.getElapsedTime();
 
-    if (gameState === 'PLAYING' && simState) {
+    if (gameState === 'PLAYING' && simState && !paused) {
         // Fixed 60 Hz sim — one rate on every device (log, sim and
         // replayd all agree). Paused while the tab is hidden; the old
         // 0.1 s dt clamp is now a 6-step backlog cap.
