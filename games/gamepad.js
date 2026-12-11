@@ -165,6 +165,8 @@
   if (!cab && /^\/account\/?(index\.html)?$/.test(location.pathname)) { cab = { menus: ['body'], page: true }; m = ['', 'account']; }
   // challenge pages (view + create): same pad-driven page mode — D-pad between buttons, A = press, B = back
   if (!cab && /^\/challenge\/(index\.html|new\.html)?$/.test(location.pathname)) { cab = { menus: ['body'], page: true }; m = ['', 'challenge']; }
+  // leaderboards page: pad-driven page mode — D-pad between chips/cards/tabs, A = select/expand, B = back to the hall
+  if (!cab && /^\/games\/leaderboards\/?(index\.html)?$/.test(location.pathname)) { cab = { menus: ['body'], page: true }; m = ['', 'leaderboards']; }
   if (!cab) return;   // cabinet not mapped yet (phase 2) — do nothing
 
   // ---- helpers ----

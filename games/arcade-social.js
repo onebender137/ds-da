@@ -1,5 +1,5 @@
 /* DSDA Arcade — social layer (games/arcade-social.js)
-   One drop-in for every cabinet: <script src="../arcade-social.js?v=29"></script>
+   One drop-in for every cabinet: <script src="../arcade-social.js?v=30"></script>
    Zero per-game wiring needed for the basics, because it listens to the
    gtag('event','game_start'|'game_over',…) calls every cabinet already makes:
 
@@ -611,6 +611,7 @@
     });
   }
   var champs = {
+    skip: CHAMP_SKIP, // SHARED skip list — the leaderboards page and the champ watch read the same object
     poll: champPoll, last: function () { return champLast; }, boardName: boardName, boardEmoji: boardEmoji, isMe: isMe,
     skipped: function (id) { return !!CHAMP_SKIP[id]; }, // legacy / hidden boards — the hall ticker skips them too
     muted: champMuted,
