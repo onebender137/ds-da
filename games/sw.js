@@ -75,7 +75,13 @@
 //      gamepad.js v27 (first Guide press pauses + slides in the panel; 2nd press
 //      in 4s = /account/ as before; bioblocks versus = toast only). Bump the
 //      cache key so a returning player's stale gamepad.js is dropped.
-const CACHE = 'dsda-arcade-v78';
+// v79: guide overlay fixes — no-pause fallback (a running cabinet we can't pause
+//      toasts "press again" instead of floating the panel over a live sim),
+//      JOIN uses the shared DSDA.challenge.playUrl (popper lands on
+//      machine-elves.html), friends show the game LABEL not the key, sendQuick
+//      toasts on 429/fail. gamepad.js v28 + guide-overlay.js v2 +
+//      challenge-ui.js v2 (lazy-loaded alongside the overlay).
+const CACHE = 'dsda-arcade-v79';
 const CORE = [
   './',
   './manifest.webmanifest',

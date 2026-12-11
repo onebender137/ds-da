@@ -841,11 +841,20 @@
     if (window.DSDAGuide) { cb(); return; }
     if (guideLoading) { guideLoading.push(cb); return; }
     guideLoading = [cb];
+    function finishLoad() { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); }
     var s = document.createElement('script');
-    s.src = '/games/guide-overlay.js?v=1';
-    s.onload = function () { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); };
+    s.src = '/games/guide-overlay.js?v=2';
+    s.onload = finishLoad;
     s.onerror = function () { guideLoading = null; toast('🏠', 'Guide', "Couldn't load the guide", false, 2200); };
     (document.head || document.documentElement).appendChild(s);
+    // challenge-ui.js provides DSDA.challenge.playUrl/gameLabel for the JOIN
+    // button + game labels. Loaded in parallel; the overlay degrades gracefully
+    // (raw game key) if it isn't there yet.
+    if (!(window.DSDA && window.DSDA.challenge)) {
+      var c = document.createElement('script');
+      c.src = '/games/challenge-ui.js?v=2';
+      (document.head || document.documentElement).appendChild(c);
+    }
   }
   function openGuideOverlay() {
     var wasRunning = !menuActive() && !board.open;
@@ -854,6 +863,12 @@
       var pb = cab.pause && visible(document.querySelector(cab.pause));
       if (pb) { pb.click(); wePaused = true; }
       else if (typeof cab.START === 'string') { tap(cab.START); wePaused = true; }
+      // No-pause fallback: a running cabinet we CAN'T pause (no cab.pause, no
+      // string cab.START) must not open the overlay — the panel would float
+      // over a live, unpausable sim. Toast the second-press hint; the 4s
+      // guideArm in onGuide() already routes the next press to /account/.
+      // Guards future cabinets that add a sim without a pause key.
+      if (!wePaused) { toast('🏠', 'Guide', 'Press again for your profile', true, 1800); return; }
     }
     var ctx = {
       wePaused: wePaused,
@@ -874,7 +889,7 @@
     if (window.__bbVs && window.__bbVs.active) { toast('🏠', 'Guide', 'Off during versus', true, 1800); return; }
     if (performance.now() - guideArm < 4000) { goProfile(); return; }  // 2nd press in 4s = /account/ (today's behavior)
     guideArm = performance.now();
-    openGuideOverlay();                              // 1st press = pause (if running) + slide in the panel
+    openGuideOverlay();                              // 1st press = pause + slide in the panel (a running cabinet we CAN'T pause toasts "press again" and stays put — see openGuideOverlay)
   }
   function onButton(name, down) {
     // 🏠 Guide overlay: while it's open it eats the pad (page-mode style focus)

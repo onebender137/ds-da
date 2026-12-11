@@ -212,7 +212,9 @@
         row.appendChild(avatarEl({ id: f.id, handle: f.handle, avatar: f.avatar }, 'sm'));
         row.appendChild(el('span', 'nm', f.handle));
         var game = f.presence.game;
-        row.appendChild(el('span', 'pl', game ? '▶ ' + game : 'in menus'));
+        // Shared label (🧱 DropBlock) so the panel shows the game name, not the key.
+        var label = (window.DSDA && window.DSDA.challenge) ? window.DSDA.challenge.gameLabel(game) : game;
+        row.appendChild(el('span', 'pl', game ? '▶ ' + label : 'in menus'));
         var jb = el('button', 'gd-btn join', 'JOIN');
         jb.setAttribute('data-gd', 'join');
         jb.setAttribute('data-game', game || '');
@@ -253,10 +255,13 @@
   }
 
   function sendQuick(key, toId) {
+    function t(emoji, title, msg, dur) { try { if (window.DSDA && window.DSDA.toast) window.DSDA.toast(emoji, title, msg, true, dur); } catch (e) {} }
     api('/messages/' + encodeURIComponent(toId), 'POST', { kind: 'quick', body: key })
       .then(function (r) {
-        if (r.ok) { try { if (window.DSDA && window.DSDA.toast) window.DSDA.toast('💬', 'SENT', QUICK[key], true, 2600); } catch (e) {} }
-      }).catch(function () {});
+        if (r.ok) t('💬', 'SENT', QUICK[key], 2600);
+        else if (r.status === 429) t('💬', 'Slow down', 'Rate limited — try again in a sec', 3000);
+        else t('💬', "Couldn't send", (r.j && r.j.error) || 'Message failed', 3000);
+      }).catch(function () { t('💬', "Couldn't send", 'Network error', 3000); });
   }
   function doLeave() {
     var lv = state.leave; state.leave = null;
@@ -265,7 +270,15 @@
       if (!lv) return;
       if (lv.kind === 'profile') { state.ctx && state.ctx.goProfile && state.ctx.goProfile(); }
       else if (lv.kind === 'hall') { location.href = '/games/'; }
-      else if (lv.kind === 'join') { location.href = lv.game ? '/games/' + encodeURIComponent(lv.game) + '/' : '/games/'; }
+      else if (lv.kind === 'join') {
+        // Shared helper so non-standard cabinet paths (popper → machine-elves.html)
+        // land correctly. Falls back to the generic /games/<key>/ if challenge-ui
+        // hasn't loaded yet.
+        var url = (window.DSDA && window.DSDA.challenge && lv.game)
+          ? window.DSDA.challenge.playUrl(lv.game)
+          : (lv.game ? '/games/' + encodeURIComponent(lv.game) + '/' : '/games/');
+        location.href = url;
+      }
     }, false); // leaving the run — do not resume the paused game
   }
   // ---- leave confirmation (JOIN / Profile / hall all leave the run) ----
