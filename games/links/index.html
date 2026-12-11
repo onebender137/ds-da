@@ -1966,13 +1966,31 @@ function buildHole(course,idx){
     sh.uniforms.uMistAmt={value:envOf(course).mist};
     sh.uniforms.uMistCol={value:new THREE.Color(course.fog.col).lerp(new THREE.Color(0xFFFFFF),.35)};
     sh.uniforms.uDry={value:new THREE.Color(envOf(course).dry)};
+    /* the green is painted per-pixel (the terrain grid is ~3 m, far too coarse for a crisp edge):
+       a punchier emerald than the fairway, mowing stripes down the approach, a darker collar */
+    const pop=(c,k,l)=>{const L=.3*c[0]+.59*c[1]+.11*c[2];return new THREE.Color(...c.map(v=>Math.max(0,(L+(v-L)*k)*l)));};
+    const gp=pts[pts.length-1],ga=pts[pts.length-2],gdx=gp.x-ga.x,gdz=gp.y-ga.y,gdl=Math.hypot(gdx,gdz)||1;
+    sh.uniforms.uGC={value:new THREE.Vector2(green.x,green.y)};
+    sh.uniforms.uGR={value:cfg.gR};
+    sh.uniforms.uGDir={value:new THREE.Vector2(-gdz/gdl,gdx/gdl)};
+    sh.uniforms.uGCol={value:pop(G.green,1.45,1.07)};
+    sh.uniforms.uFCol={value:pop(G.fringe,1.15,.86)};
     sh.vertexShader='attribute float aRough;varying float vRough;varying vec3 vWPos;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWPos=(modelMatrix*vec4(position,1.0)).xyz;vRough=aRough;');
-    sh.fragmentShader='varying vec3 vWPos;varying float vRough;\nuniform vec3 uMistCol,uDry;\nuniform float uMistAmt;\nfloat lk_h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat lk_n(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.0-2.0*f);return mix(mix(lk_h2(i),lk_h2(i+vec2(1,0)),u.x),mix(lk_h2(i+vec2(0,1)),lk_h2(i+vec2(1,1)),u.x),u.y);}\n'+
+    sh.fragmentShader='varying vec3 vWPos;varying float vRough;\nuniform vec3 uMistCol,uDry,uGCol,uFCol;\nuniform vec2 uGC,uGDir;\nuniform float uMistAmt,uGR;\nfloat lk_h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat lk_n(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.0-2.0*f);return mix(mix(lk_h2(i),lk_h2(i+vec2(1,0)),u.x),mix(lk_h2(i+vec2(0,1)),lk_h2(i+vec2(1,1)),u.x),u.y);}\n'+
       sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n{float dn=lk_n(vWPos.xz*0.9)*0.6+lk_n(vWPos.xz*3.1)*0.4;float sp=lk_h2(floor(vWPos.xz*4.0));diffuseColor.rgb*=0.88+0.20*dn+0.06*sp;'+
       /* big soft colour drifts across the whole property + sun-dried patches and seed heads in the rough */
       'float lk_m=lk_n(vWPos.xz*0.018)*0.6+lk_n(vWPos.xz*0.06)*0.4;diffuseColor.rgb*=0.9+0.2*lk_m;'+
       'float lk_dry=smoothstep(0.52,0.78,lk_n(vWPos.xz*0.045+3.1)*0.7+lk_n(vWPos.xz*0.21)*0.3)*vRough;'+
       'diffuseColor.rgb=mix(diffuseColor.rgb,uDry*(0.85+0.3*dn),lk_dry*0.55);'+
+      /* green + collar: crisp edges, smooth putting surface, soft 1.6 m mowing stripes */
+      'float lk_gd=length(vWPos.xz-uGC);float lk_aa=max(fwidth(lk_gd),0.06);'+
+      'float lk_gIn=1.0-smoothstep(uGR-lk_aa,uGR+lk_aa,lk_gd);'+
+      'float lk_fIn=(1.0-smoothstep(uGR+2.6-lk_aa,uGR+2.6+lk_aa,lk_gd))*(1.0-lk_gIn);'+
+      'float lk_st=smoothstep(-0.35,0.35,sin(dot(vWPos.xz,uGDir)*1.9635));'+
+      'vec3 lk_gc=uGCol*(0.93+0.11*lk_st)*(0.96+0.06*dn);'+
+      'lk_gc*=1.0-0.10*smoothstep(uGR-0.9,uGR,lk_gd);'+   /* a hair darker right at the edge so it reads as a cut line */
+      'diffuseColor.rgb=mix(diffuseColor.rgb,lk_gc,lk_gIn);'+
+      'diffuseColor.rgb=mix(diffuseColor.rgb,uFCol*(0.9+0.14*dn),lk_fIn);'+
       /* ground-hugging mist: fades low terrain toward the fog color, so mist sits in the hollows between the pines */
       'diffuseColor.rgb=mix(diffuseColor.rgb,uMistCol,uMistAmt*(1.0-smoothstep(-4.0,3.0,vWPos.y))*(0.45+0.55*lk_n(vWPos.xz*0.22+7.7)));}');};
   const terrain=new THREE.Mesh(tGeo,tMat);terrain.position.set(cx,0,cz);terrain.receiveShadow=true;
