@@ -115,7 +115,9 @@
     'poke-it': {
       menus: ['#menu', '#pause', '#roundend', '#board'], cursor: true, dpad: 'cursor', pause: '#btn-pause' },
     'plumber-bob': {
-      menus: ['#menu', '#over'], cursor: true, dpad: 'cursor' },
+      menus: ['#menu', '#over', '#pause'], cursor: true, dpad: 'cursor', START: 'p',
+      pause: '#pauseBtn',
+      confirm: ['#pause-resume'] },
     // Machine Elves (popper/machine-elves.html): NOT a cursor game — a cursor you point at
     // the target is an aimbot (Angel137, Dec 3). Stick / D-pad ← → turn the wand like the
     // keyboard (held = auto-repeat; slight tilt = slow fine aim), hold A = charge,
