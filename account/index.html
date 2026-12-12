@@ -574,6 +574,31 @@
   .tc-pending { font-size:12px; color:var(--muted); font-style:italic; opacity:.85; }
   /* settings sheet (START / ☰) — solid overlay, no backdrop blur */
   .sheet { position:fixed; inset:0; z-index:2147482000; visibility:hidden; }
+  /* Phase 4 showcase (card) + editor */
+  .pf-show { margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+  .pf-show[hidden], .ps-edit[hidden], .ps-cab[hidden] { display:none; }
+  .ps-status { font-size:clamp(13px,1vw,15px); color:var(--ink); font-style:italic; opacity:.92; overflow-wrap:anywhere; }
+  .ps-status:empty { display:none; }
+  .ps-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .ps-badge { display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; font-size:12px; font-weight:700;
+    background:rgba(201,162,39,.12); border:1px solid rgba(201,162,39,.35); color:var(--gold-bright, #e8c65a); }
+  .ps-cab { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700;
+    background:rgba(53,224,255,.08); border:1px solid rgba(53,224,255,.35); color:#9fe9ff; text-decoration:none; }
+  .ps-cab:hover, .ps-cab:focus-visible { border-color:#35e0ff; color:#fff; }
+  .ps-edit { margin-top:8px; align-self:flex-start; padding:5px 12px; border-radius:999px; border:1px dashed rgba(201,162,39,.5); background:transparent;
+    color:var(--gold-bright, #e8c65a); font:700 11px/1 ui-monospace,monospace; letter-spacing:1.5px; cursor:pointer; }
+  .ps-edit:hover, .ps-edit:focus-visible, .ps-edit.dsda-pad-focus { background:rgba(201,162,39,.14); }
+  .ps-ed { padding:6px 20px 24px; display:flex; flex-direction:column; gap:10px; overflow-y:auto; }
+  .ps-k { display:flex; justify-content:space-between; font:700 11px/1 ui-monospace,monospace; letter-spacing:2px; color:var(--muted); margin-top:6px; }
+  .ps-in { width:100%; box-sizing:border-box; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.04); color:var(--ink); font-size:14px; }
+  .ps-pick { display:flex; flex-wrap:wrap; gap:6px; }
+  .ps-pk { all:unset; cursor:pointer; padding:6px 10px; border-radius:999px; font-size:12.5px; border:1px solid rgba(255,255,255,.14); color:var(--ink); }
+  .ps-pk.on { background:rgba(201,162,39,.18); border-color:var(--gold, #c9a227); color:var(--gold-bright, #e8c65a); }
+  .ps-pk:focus-visible, .ps-pk.dsda-pad-focus { outline:2px solid #35e0ff; }
+  .ps-msg { min-height:16px; font-size:12.5px; color:var(--muted); }
+  .ps-msg.err { color:#ff6b6b; }
+  .ps-save { justify-content:center; margin-top:4px; }
+  html[data-theme="light"] .ps-cab { background:rgba(0,120,150,.07); color:#0b6b86; border-color:rgba(0,120,150,.3); }
   .sheet.on { visibility:visible; }
   .sheet::before { content:""; position:absolute; inset:0; background:rgba(3,6,12,.6); opacity:0; transition:opacity .18s ease; }
   .sheet.on::before { opacity:1; }
@@ -1267,6 +1292,13 @@
   .nt-hd { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px 8px;
     font: 700 clamp(11px, .85vw, 13px)/1 var(--mono, ui-monospace, monospace); letter-spacing: 2.5px; color: #e8c65a; }
   .nt-n { color: #94a3b8; letter-spacing: 1px; }
+  /* Phase 4: RECENT | FRIENDS (friends feed) switch in the card header */
+  .nt-tabs { display: inline-flex; gap: 4px; }
+  .nt-tab { all: unset; cursor: pointer; padding: 5px 9px; border-radius: 8px; color: #94a3b8; font: inherit; letter-spacing: inherit; }
+  .nt-tab.on { color: #e8c65a; background: rgba(201,162,39,.14); }
+  .nt-tab:hover, .nt-tab:focus-visible, .nt-tab.dsda-pad-focus { color: #fff; background: rgba(201,162,39,.2); }
+  html[data-theme="light"] .nt-tab { color: #6b6350; }
+  html[data-theme="light"] .nt-tab.on { color: #7a5c14; background: rgba(154,123,26,.12); }
   .nt-list { overflow-y: auto; padding: 0 8px 8px; scrollbar-width: thin; }
   .nt-item { all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: center; width: 100%; padding: 10px 10px;
     border-radius: 10px; cursor: pointer; color: #e6edf2; }
@@ -1398,7 +1430,7 @@
           </div>
           <!-- RECENT: your own notifications (owner only; never on someone else's card) -->
           <aside class="nt-card" id="c-notif" hidden aria-label="Recent notifications">
-            <div class="nt-hd"><span>🔔 RECENT</span><span class="nt-n" id="c-notif-n"></span></div>
+            <div class="nt-hd"><span class="nt-tabs" role="tablist"><button type="button" class="nt-tab on" data-m="recent" role="tab" aria-selected="true">🔔 RECENT</button><button type="button" class="nt-tab" data-m="friends" role="tab" aria-selected="false">👥 FRIENDS</button></span><span class="nt-n" id="c-notif-n"></span></div>
             <div class="nt-list" id="c-notif-list"></div>
           </aside>
           <div class="rail" id="c-rail">
@@ -1422,6 +1454,12 @@
               <div class="pf-id-info">
                 <div class="handle"><span class="name" id="c-name">—</span><span class="verified" id="c-verified" style="display:none">✓</span><span class="fr-chip" id="c-fr-chip" hidden></span></div>
                 <div class="addr" id="c-addr">—</div>
+                <!-- Phase 4 showcase: status line, 3 pinned badges, favourite cabinet (public) -->
+                <div class="pf-show" id="c-show" hidden>
+                  <div class="ps-status" id="c-show-status"></div>
+                  <div class="ps-row"><span class="ps-badges" id="c-show-badges"></span><a class="ps-cab" id="c-show-cab" hidden></a></div>
+                </div>
+                <button type="button" class="ps-edit" id="c-show-edit" hidden>✎ SHOWCASE</button>
               </div>
             </div>
           </div>
@@ -1594,6 +1632,22 @@
       </div>
     </div><!-- /console-body -->
     </div>
+    <!-- Phase 4: showcase editor (owner only) -->
+    <div class="sheet" id="c-show-sheet" role="dialog" aria-modal="true" aria-label="Edit showcase">
+      <div class="sheet-panel">
+        <div class="sheet-hd"><span>✎ SHOWCASE</span><button type="button" class="sheet-x" id="c-show-close" aria-label="Close">✕</button></div>
+        <div class="ps-ed">
+          <label class="ps-k" for="c-show-in">STATUS <small id="c-show-left">60</small></label>
+          <input id="c-show-in" class="ps-in" type="text" maxlength="60" placeholder="grinding Bioblocks 🧬" autocomplete="off">
+          <div class="ps-k">PIN UP TO 3 BADGES <small id="c-show-pick-n">0 / 3</small></div>
+          <div class="ps-pick" id="c-show-pick"></div>
+          <label class="ps-k" for="c-show-cabsel">FAVOURITE CABINET</label>
+          <select id="c-show-cabsel" class="ps-in"></select>
+          <div class="ps-msg" id="c-show-msg"></div>
+          <button type="button" class="ha ha-play ps-save" id="c-show-save">SAVE SHOWCASE</button>
+        </div>
+      </div>
+    </div>
     <div class="sheet" id="c-settings" role="dialog" aria-modal="true" aria-label="Settings">
       <div class="sheet-panel">
         <div class="sheet-hd"><span>⚙ SETTINGS</span><button type="button" class="sheet-x" id="c-settings-close" aria-label="Close">✕</button></div>
@@ -1686,7 +1740,7 @@
 <script src="/games/arcade-account.js?v=18"></script>
 <script src="/games/arcade-tips.js?v=16"></script>
 <script src="/games/arcade-notify.js?v=6" defer></script>
-<script src="/games/gamepad.js?v=34" defer></script><!-- controller: pad-drivable profile, B = back to the arcade -->
+<script src="/games/gamepad.js?v=35" defer></script><!-- controller: pad-drivable profile, B = back to the arcade -->
 <script src="/radio/radio.js?v=13"></script><!-- DSDA Radio: now-playing chip in the system bar -->
 <!-- Cabinet names, emoji and badges come from the arcade's own list (data-only:
      no champ polling, toasts or game hooks on this page). -->
@@ -2243,6 +2297,7 @@
     box.title = isOwner ? 'Change your avatar' : '';
     $('c-name').textContent = handle;
     $('c-verified').style.display = account.address ? 'flex' : 'none';
+    if (window.__dsdaShowcase) window.__dsdaShowcase.render(profile, !!isOwner);
     // v11: "Change name" — owner view only (a public card has no session).
     // Console hub (phase 1): it lives in the settings sheet, not the handle row.
     var renameRow = $('c-set-rename');
@@ -3864,6 +3919,94 @@
     }
   }
 
+  // ===== Phase 4 showcase: status + 3 pinned badges + favourite cabinet (public on the card) =====
+  (function () {
+    var API = function () { return window.DSDA_API_BASE || 'https://api.ds-da.ca'; };
+    function tok() { try { return window.DSDA.account.getToken() || ''; } catch (e) { return ''; } }
+    function badgeDef(id) { var B = (window.DSDA && DSDA.BADGES) || []; for (var i = 0; i < B.length; i++) if (B[i].id === id) return B[i]; return null; }
+    function lbl(g) { try { return DSDA.gameLabel(g); } catch (e) { return g; } }
+    var cur = null, earned = [], picked = [];
+    function paint(sc) {
+      var box = $('c-show'), st = $('c-show-status'), bx = $('c-show-badges'), cab = $('c-show-cab');
+      if (!box) return;
+      sc = sc || null;
+      st.textContent = (sc && sc.status) || '';                       // textContent only: status is player-written
+      bx.innerHTML = '';
+      ((sc && sc.badges) || []).forEach(function (id) {
+        var d = badgeDef(id), b = document.createElement('span');
+        b.className = 'ps-badge'; b.title = (d && d.desc) || '';
+        b.textContent = ((d && d.icon) || '🏅') + ' ' + ((d && d.name) || id);
+        bx.appendChild(b);
+      });
+      if (sc && sc.cabinet) {
+        cab.hidden = false; cab.textContent = '★ ' + lbl(sc.cabinet);
+        try { cab.href = DSDA.playUrl(sc.cabinet); } catch (e) { cab.href = '/games/'; }
+      } else { cab.hidden = true; cab.removeAttribute('href'); }
+      box.hidden = !(sc && (sc.status || (sc.badges && sc.badges.length) || sc.cabinet));
+    }
+    function fillEditor() {
+      var sc = cur || {};
+      $('c-show-in').value = sc.status || ''; left();
+      picked = (sc.badges || []).filter(function (b) { return earned.indexOf(b) >= 0; }).slice(0, 3);
+      var pk = $('c-show-pick'); pk.innerHTML = '';
+      if (!earned.length) { var e = document.createElement('div'); e.className = 'ps-msg'; e.textContent = 'Earn badges in the cabinets to pin them here.'; pk.appendChild(e); }
+      earned.forEach(function (id) {
+        var d = badgeDef(id), b = document.createElement('button');
+        b.type = 'button'; b.className = 'ps-pk' + (picked.indexOf(id) >= 0 ? ' on' : '');
+        b.textContent = ((d && d.icon) || '🏅') + ' ' + ((d && d.name) || id);
+        b.onclick = function () {
+          var i = picked.indexOf(id);
+          if (i >= 0) picked.splice(i, 1);
+          else if (picked.length < 3) picked.push(id);
+          else { msg('Pick up to 3 — tap one to unpin it first', true); return; }
+          b.classList.toggle('on', picked.indexOf(id) >= 0); count(); msg('');
+        };
+        pk.appendChild(b);
+      });
+      count();
+      var sel = $('c-show-cabsel'); sel.innerHTML = '';
+      var none = document.createElement('option'); none.value = ''; none.textContent = '— none —'; sel.appendChild(none);
+      var cabs = Object.keys((window.DSDA && DSDA.CABINETS) || {});
+      cabs.forEach(function (k) { if (k.indexOf('_') >= 0) return; var o = document.createElement('option'); o.value = k; o.textContent = lbl(k); sel.appendChild(o); });
+      sel.value = sc.cabinet || '';
+      msg('');
+    }
+    function count() { $('c-show-pick-n').textContent = picked.length + ' / 3'; }
+    function left() { $('c-show-left').textContent = String(60 - $('c-show-in').value.length); }
+    function msg(t, err) { var m = $('c-show-msg'); m.textContent = t || ''; m.classList.toggle('err', !!err); }
+    function open() { fillEditor(); $('c-show-sheet').classList.add('on'); setTimeout(function () { try { $('c-show-in').focus(); } catch (e) {} }, 60); }
+    function close() { $('c-show-sheet').classList.remove('on'); }
+    function save() {
+      var t = tok(); if (!t) { msg('Sign in again to save', true); return; }
+      var btn = $('c-show-save'); btn.disabled = true; msg('Saving…');
+      var body = { status: $('c-show-in').value, badges: picked.slice(0, 3), cabinet: $('c-show-cabsel').value || null };
+      fetch(API() + '/api/account/showcase', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (x) {
+          btn.disabled = false;
+          if (!x.ok) { msg((x.j && x.j.error) || 'Save failed', true); return; }
+          cur = x.j.showcase || null; paint(cur); msg('Saved ✓'); setTimeout(close, 500);
+        })
+        .catch(function () { btn.disabled = false; msg('Network error — try again', true); });
+    }
+    if ($('c-show-close')) {
+      $('c-show-close').onclick = close;
+      $('c-show-sheet').addEventListener('click', function (e) { if (e.target === this) close(); });
+      $('c-show-in').addEventListener('input', left);
+      $('c-show-save').onclick = save;
+      $('c-show-edit').onclick = open;
+    }
+    window.__dsdaShowcase = {
+      render: function (profile, isOwner) {
+        cur = (profile && profile.showcase) || null;
+        earned = ((profile && profile.badges) || []).slice();
+        paint(cur);
+        var ed = $('c-show-edit'); if (ed) ed.hidden = !isOwner;
+      },
+      open: open
+    };
+  })();
+
   // ===== RECENT notifications card — owner's HOME only; built from live data each time =====
   (function () {
     var API = function () { return window.DSDA_API_BASE || 'https://api.ds-da.ca'; };
@@ -3899,7 +4042,49 @@
       if (n.act) b.onclick = function (e) { e.preventDefault(); n.act(); };
       return b;
     }
+    // Phase 4: the card has two modes — RECENT (your own notifications) and FRIENDS (friends' activity feed).
+    var mode = 'recent';
+    try { if (localStorage.getItem('dsda-nt-mode') === 'friends') mode = 'friends'; } catch (e) {}
+    function setMode(m) {
+      mode = m === 'friends' ? 'friends' : 'recent';
+      try { localStorage.setItem('dsda-nt-mode', mode); } catch (e) {}
+      Array.prototype.forEach.call(document.querySelectorAll('#c-notif .nt-tab'), function (t) {
+        var on = t.getAttribute('data-m') === mode; t.classList.toggle('on', on); t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      render();
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('#c-notif .nt-tab'), function (t) {
+      t.addEventListener('click', function () { setMode(t.getAttribute('data-m')); });
+    });
+    function lbl(g) { try { return (window.DSDA && DSDA.gameLabel) ? DSDA.gameLabel(g) : (GAME[g] || g); } catch (e) { return g; } }
+    function play(g) { try { return (window.DSDA && DSDA.playUrl) ? DSDA.playUrl(g) : '/games/' + encodeURIComponent(g) + '/'; } catch (e) { return '/games/'; } }
+    function badgeDef(id) { var B = (window.DSDA && DSDA.BADGES) || []; for (var i = 0; i < B.length; i++) if (B[i].id === id) return B[i]; return null; }
+    function card_(n) { return '/account/?player=' + encodeURIComponent(n); }
+    function renderFeed() {
+      var card = $('c-notif'); if (!card || !me) return;
+      get('/api/feed').then(function (j) {
+        if (mode !== 'friends') return;                     // switched back while loading
+        var list = $('c-notif-list'); list.innerHTML = '';
+        var items = (j && j.items) || [];
+        items.forEach(function (e) {
+          var who = (e.player && e.player.handle) || 'A friend', n = null;
+          if (e.type === 'champ') n = { icon: '👑', text: 'took #1 on ' + lbl(e.game), sub: Number(e.score || 0).toLocaleString() + ' · ' + ago(e.t), go: 'BEAT IT', href: play(e.game) };
+          else if (e.type === 'badge') { var d = badgeDef(e.badge); n = { icon: (d && d.icon) || '🏅', text: 'earned ' + ((d && d.name) || e.badge), sub: ((d && d.desc) ? d.desc + ' · ' : '') + ago(e.t), go: 'VIEW', href: card_(e.who) }; }
+          else if (e.type === 'bounty') n = { icon: '💰', text: 'won the ' + lbl(e.game) + ' bounty', sub: Number(e.sats || 0).toLocaleString() + ' sats · ' + ago(e.t), go: 'VIEW', href: card_(e.who) };
+          else if (e.type === 'challenge') n = { icon: '🏆', text: 'won a challenge', sub: (e.games || []).map(lbl).join(' + ') + ' · ' + ago(e.t), go: 'SEE', href: '/challenge/?c=' + encodeURIComponent(e.ref || '') };
+          if (n) { n.who = who; list.appendChild(item(n)); }
+        });
+        if (!items.length) {
+          var em = document.createElement('div'); em.className = 'nt-empty';
+          em.textContent = j ? 'No friend activity in the last 2 weeks. Add friends on the FRIENDS tab ↑' : "Couldn't load the friends feed";
+          list.appendChild(em);
+        }
+        $('c-notif-n').textContent = items.length ? String(items.length) : '';
+        card.hidden = false;
+      });
+    }
     function render() {
+      if (mode === 'friends') return renderFeed();
       var card = $('c-notif'); if (!card || !me) return;
       Promise.all([get('/api/friends'), get('/api/messages'), get('/api/challenge/mine'), get('/api/tips/pending')]).then(function (r) {
         var out = [];
@@ -3937,6 +4122,7 @@
                      sub: 'Ready to collect · ' + ago(t.create), go: 'COLLECT', act: function () { goTab('wallet'); } });
         });
         out.sort(function (a, b) { return b.ts - a.ts; });
+        if (mode !== 'recent') return;                      // switched to FRIENDS while loading
         var list = $('c-notif-list'); list.innerHTML = '';
         out.slice(0, 12).forEach(function (n) { list.appendChild(item(n)); });
         if (!out.length) { var e = document.createElement('div'); e.className = 'nt-empty'; e.textContent = "You're all caught up ✓"; list.appendChild(e); }
@@ -3949,7 +4135,7 @@
         var card = $('c-notif'); if (!card) return;
         if (timer) { clearInterval(timer); timer = null; }
         if (!isOwner || !account) { card.hidden = true; $('c-notif-list').innerHTML = ''; me = null; return; }   // never on someone else's card
-        me = account; render();
+        me = account; setMode(mode);
         timer = setInterval(function () { if (!document.hidden) render(); }, 90000);
       },
       refresh: render

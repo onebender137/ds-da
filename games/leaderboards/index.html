@@ -44,6 +44,12 @@
       .lb-hero { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 8px 0 18px; }
       .lb-hero h1 { font-family: 'Playfair Display', serif; font-size: 34px; font-weight: 700; margin: 0; letter-spacing: 0.5px; }
       .lb-hero .lb-sub { color: var(--muted, #6b7280); font-size: 14px; }
+      /* Phase 4: ALL PLAYERS | FRIENDS scope switch (signed-in only) */
+      .lb-scope { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; border: 1px solid rgba(201,162,39,.35); align-self: center; }
+      .lb-scope[hidden] { display: none; }
+      .lb-scope button { all: unset; cursor: pointer; padding: 5px 12px; border-radius: 999px; font: 700 11px/1 ui-monospace, monospace; letter-spacing: 1.5px; color: var(--muted, #6b7280); }
+      .lb-scope button.on { background: rgba(201,162,39,.18); color: #c9a227; }
+      .lb-scope button:focus-visible, .lb-scope button.dsda-pad-focus { outline: 2px solid #35e0ff; }
       html.dark .lb-hero .lb-sub { color: #93a0b4; }
       .lb-back { color: var(--gold, #b8860b); text-decoration: none; font-weight: 600; font-size: 14px; }
       html.dark .lb-back { color: #d4a937; }
@@ -188,6 +194,7 @@
     <div class="lb-hero">
         <h1>🏆 LEADERBOARDS</h1>
         <span class="lb-sub">every cabinet's high scores · live from the board API</span>
+        <span class="lb-scope" id="lb-scope" role="tablist" aria-label="Board scope" hidden><button type="button" class="on" data-s="all" role="tab" aria-selected="true">ALL PLAYERS</button><button type="button" data-s="friends" role="tab" aria-selected="false">👥 FRIENDS</button></span>
         <a class="lb-back" href="/games/">◀ ARCADE</a>
     </div>
 
@@ -209,7 +216,7 @@
 
 <script src="/theme.js?v=1"></script>
 <script src="/games/arcade-social.js?v=31"></script>
-<script src="/games/gamepad.js?v=34" defer></script><!-- controller: pad-driven page — D-pad chips/cards/tabs, A = select/expand, B = back to the hall -->
+<script src="/games/gamepad.js?v=35" defer></script><!-- controller: pad-driven page — D-pad chips/cards/tabs, A = select/expand, B = back to the hall -->
 <script>
 // XSS note: every dynamic value below passes esc() (or DSDA.fmt/age, which
 // return plain strings); board data is same-origin from the ds-da Worker —
@@ -277,6 +284,7 @@
   function refreshMore(base) {
     var st = state[base];
     var board = ALL[st.active];
+    if (SCOPE === 'friends') { var fc = FCACHE[st.active]; board = fc && fc.data; }
     var top = (board && board.top) || [];
     var more = st.el.querySelector('.more');
     if (!top.length) { more.hidden = true; return; }
@@ -285,8 +293,34 @@
     more.hidden = n <= 0;
     more.textContent = '⋯ ' + n + ' more — tap to expand';
   }
+  // ---- Phase 4: friends-only boards (signed in). ?scope=friends returns me + accepted friends,
+  //      best run per player, same row shape as /api/board/all's top. Cached 60 s per board key. ----
+  var SCOPE = 'all', FCACHE = {};
+  function token() { try { return localStorage.getItem('dsda-token') || ''; } catch (e) { return ''; } }
+  function friendsBoard(key, cb) {
+    var c = FCACHE[key];
+    if (c && Date.now() - c.at < 60000) return cb(c.data);
+    var t = token(); if (!t) return cb(null);
+    fetch('/api/board/leaderboard?game=' + encodeURIComponent(key) + '&scope=friends', { cache: 'no-store', headers: { 'Authorization': 'Bearer ' + t } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { FCACHE[key] = { at: Date.now(), data: j }; cb(j); })
+      .catch(function () { cb(null); });
+  }
   function renderBoard(base) {
     var st = state[base];
+    if (SCOPE === 'friends') {
+      var key = st.active;
+      st.el.querySelector('.cab-f').textContent = 'friends board';
+      friendsBoard(key, function (j) {
+        if (SCOPE !== 'friends' || st.active !== key) return;     // switched away while loading
+        var rows = st.el.querySelector('.rows');
+        if (!j) { rows.innerHTML = '<li class="empty">Couldn\'t load your friends board.</li>'; return; }
+        rows.innerHTML = (j.top && j.top.length) ? rowsHtml(j) : '<li class="empty">None of your friends have a score here yet.</li>';
+        st.el.querySelector('.cab-f').textContent = 'friends board · ' + ((j.top || []).length) + ' players';
+        refreshMore(base);
+      });
+      return;
+    }
     st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active]);
     var stats = (ALL[st.active] && ALL[st.active].stats) || {};
     st.el.querySelector('.cab-f').textContent = (stats.saves || 0) + ' saves · ' + (stats.players || 0) + ' players';
@@ -489,6 +523,20 @@
       Object.keys(state).forEach(refreshMore);
     }, 150);
   });
+  // Phase 4 scope switch: only shown when signed in (friends boards need a session)
+  (function () {
+    var sw = document.getElementById('lb-scope'); if (!sw || !token()) return;
+    sw.hidden = false;
+    Array.prototype.forEach.call(sw.querySelectorAll('button'), function (b) {
+      b.addEventListener('click', function () {
+        SCOPE = b.getAttribute('data-s') === 'friends' ? 'friends' : 'all';
+        Array.prototype.forEach.call(sw.querySelectorAll('button'), function (x) {
+          var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        Object.keys(state).forEach(renderBoard);
+      });
+    });
+  })();
   // live refresh: arcade-social.js dispatches DSDA:boards with the full
   // /api/board/all object on its 60 s poll — no extra fetch. If the cabinet
   // set changed (new cabinet in DSDA.CABINETS), rebuild; otherwise update
@@ -501,10 +549,13 @@
     if (cabsChanged) { build(); return; }
     Object.keys(state).forEach(function (base) {
       var st = state[base];
-      st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active]);
-      var stats = (ALL[st.active] && ALL[st.active].stats) || {};
-      st.el.querySelector('.cab-f').textContent = (stats.saves || 0) + ' saves · ' + (stats.players || 0) + ' players';
-      refreshMore(base);
+      if (SCOPE === 'friends') renderBoard(base);       // friends rows come from their own (cached) fetch
+      else {
+        st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active]);
+        var stats = (ALL[st.active] && ALL[st.active].stats) || {};
+        st.el.querySelector('.cab-f').textContent = (stats.saves || 0) + ' saves · ' + (stats.players || 0) + ' players';
+        refreshMore(base);
+      }
       var main = mainBoardOf(base);
       var t = (ALL[main] && ALL[main].top) ? ALL[main].top[0] : null;
       var chip = document.querySelector('.chip[data-base="' + base + '"]');

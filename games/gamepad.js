@@ -630,6 +630,21 @@
         '<div class="sc">' + fmtN(e.s) + '</div></div>';
     }).join('');
   }
+  // friends board cache: key -> {at, top}; fetched lazily for the tab being shown
+  var friendsCache = {}, friendsBusy = {};
+  function boardFriends(key) {
+    var t = ''; try { t = localStorage.getItem('dsda-token') || ''; } catch (e) {}
+    if (!t) return null;
+    var c = friendsCache[key];
+    if ((!c || performance.now() - c.at > 60000) && !friendsBusy[key]) {
+      friendsBusy[key] = true;
+      fetch('/api/board/leaderboard?game=' + encodeURIComponent(key) + '&scope=friends', { cache: 'no-store', headers: { 'Authorization': 'Bearer ' + t } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { friendsBusy[key] = false; friendsCache[key] = { at: performance.now(), top: (j && j.top) || [] }; if (board.open) renderBoard(); })
+        .catch(function () { friendsBusy[key] = false; friendsCache[key] = { at: performance.now(), top: [] }; });
+    }
+    return c || null;
+  }
   function renderBoard() {
     if (!board.el) return;
     var base = m[1], name = NAMES[base] || base;
@@ -642,6 +657,11 @@
     else html += rowsHtml(cur && board.all[cur] ? board.all[cur].top : [], 10);
     if (board.daily && board.daily.top && board.daily.top.length) {
       html += '<div class="sec">📅 TODAY’S DAILY' + (board.daily.n ? ' · #' + board.daily.n : '') + '</div>' + rowsHtml(board.daily.top, 5);
+    }
+    // Phase 4: friends-only board for the current tab (signed in; me + accepted friends, best run each)
+    if (cur) {
+      var fb = boardFriends(cur);
+      if (fb && fb.top && fb.top.length > 1) html += '<div class="sec">👥 FRIENDS</div>' + rowsHtml(fb.top, 5);
     }
     html += '</div><div class="ft">' + (tabs.length > 1 ? '<span><b>◀ ▶</b> switch board</span>' : '') +
       '<span><b>↑ ↓</b> scroll</span><span><b>B</b> or <b>☰</b> close</span></div>';
