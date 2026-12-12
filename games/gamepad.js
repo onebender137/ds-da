@@ -62,8 +62,9 @@
     },
     slipstream: {
       // title + scores keep Slipstream's own ↑↓/Enter nav; the finish card has none, so the pad drives it
-      menus: ['#menu', '#scores', '#overlay'], keyMenus: ['#menu', '#scores'],
-      stick: 'lr', A: 'space', B: 'esc', START: 'enter',
+      // #pause is the real mid-run pause (P / Esc in the game); START = p so Guide can verify the pause
+      menus: ['#menu', '#scores', '#overlay', '#pause'], keyMenus: ['#menu', '#scores'],
+      stick: 'lr', A: 'space', B: 'esc', START: 'p',
       confirm: [{ sel: '#scores', key: 'esc' }, { sel: '#menu', key: 'enter' }]
     },
     tappycat: {
@@ -78,13 +79,15 @@
       confirm: ['#btnResume', '#btnAgain', '#btnPlay']
     },
     chicken: {
-      menus: ['[id^="scr-"]:not(#scr-loading)'],
+      menus: ['[id^="scr-"]:not(#scr-loading)', '#scr-pause'],
       stick: 'all', A: 'enter', B: 'esc', START: 'p', BACK: 'm',
+      pause: '#btn-pause',
       confirm: ['#btn-resume', '#btn-next', '#btn-retry', '#btn-replay', '#btn-win-again', '#btn-play']
     },
     pipebombs: {
-      menus: ['[id^="ov"]'],
+      menus: ['[id^="ov"]', '#ovPause'],
       stick: 'all', A: 'space', X: 'x', B: 'esc', START: 'p', BACK: 'm',
+      pause: '#btnPause',
       confirm: ['#btnResume', '#btnNext', '#btnRetry', '#btnEndless', '#btnStart']
     },
     'dragon-slalom': {
@@ -93,10 +96,11 @@
       confirm: ['#resumeBtn', '#againBtn', '#startBtn']
     },
     'neon-circuit': {
-      menus: ['.screen.show'],
+      menus: ['.screen.show', '#pauseScreen'],
       // KEY_ALIAS: up=gas, down=brake, space/shift=drift, e/t=turbo, f/x=fire, q=oil
       stick: 'all', A: 'up', RT: 'up', LT: 'down', B: 'space', X: 'e', Y: 'f', RB: 'q',
       START: 'p', BACK: 'm', LB: 'bl',
+      pause: '#pauseBtn',
       confirm: ['#resumeBtn', '#raceBtn', '#nextBtn', '#ngBtn', '#contBtn', '#startBtn']
     },
 
@@ -128,7 +132,9 @@
     popper: {
       menus: ['#menu', '#scores', '#help', '#pause', '#overlay'], keyMenus: true, stick: 'lr', A: 'space', B: 'esc', START: 'enter', BACK: 'm', repeat: ['left', 'right'] },
     blockcrush: {
-      menus: ['[id$="Ov"]'], cursor: true, dpad: 'cursor', B: 'esc', START: 'esc', BACK: 'm' },
+      menus: ['[id$="Ov"]', '#pauseOv'], cursor: true, dpad: 'cursor', B: 'esc', START: 'esc', BACK: 'm',
+      pause: '#pauseBtn',
+      confirm: ['#resumeBtn'] },
     hustlers: {
       menus: ['#menuOverlay', '#pauseOverlay', '#endOverlay', '#boardOverlay', '#helpOverlay'],
       // D-pad ←→ nudge aim, ↑↓ power; X = hold to charge the shot; LB/RB = fine aim (Shift)
@@ -185,7 +191,12 @@
     if (r.width < 2 || r.height < 2) return false;
     for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
       var cs = getComputedStyle(n);
-      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) return false;
+      // An interactive node (pointer-events:auto) counts as visible even when its
+      // computed opacity reads low: some cabinets (pipebombs) show/hide overlays by
+      // class with an opacity transition that getComputedStyle can report as 0 while
+      // the panel is clearly on screen — the Guide's pause check must still see it.
+      if (cs.display === 'none' || cs.visibility === 'hidden' ||
+          (parseFloat(cs.opacity) < 0.05 && cs.pointerEvents !== 'auto')) return false;
     }
     return true;
   }
@@ -887,8 +898,10 @@
     }
     if (!wasRunning) { show(false); return true; }
     if (!tryPause()) { toast('🏠', 'Guide', 'Press again for your profile', true, 1800); return false; }
-    // Only cabinets with a registered pause screen can be verified; for the rest
-    // (slipstream, chicken, pipebombs, neon-circuit, blockcrush) trust the key.
+    // Only cabinets with a registered pause screen can be verified; any cabinet
+    // without a "paus" selector in menus falls back to trusting the key.
+    // (Dec 12: slipstream, chicken, pipebombs, neon-circuit and blockcrush now
+    // all register a real pause screen, so they verify like the rest.)
     var canVerify = (cab.menus || []).some(function (m) { return /paus/i.test(m); });
     if (!canVerify) { show(true); return true; }
     guidePending = true;

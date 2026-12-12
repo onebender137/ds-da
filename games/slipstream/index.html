@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=32" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gamepad.js?v=33" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Slipstream — Burnout-Style Highway Draft Racer</title>
 <!-- link-share card (iMessage/Telegram/X) -->
@@ -437,6 +437,14 @@
     <button id="toMenu">Main Menu</button>
   </div>
 </div>
+<div id="pause" class="hidden">
+  <div class="card">
+    <h2 style="color: var(--accent);">PAUSED</h2>
+    <p class="menu-hint">slipstream is on ice</p>
+    <button id="pauseResume" class="primary">RESUME</button>
+    <button id="pauseMenu">BACK TO MENU</button>
+  </div>
+</div>
 <div id="booterr" class="hidden"></div>
 <noscript><p style="position:fixed;top:40%;width:100%;text-align:center">JavaScript is required.</p></noscript>
 <script>
@@ -569,6 +577,7 @@ elInitials.addEventListener('input', () => { elInitials.value = elInitials.value
 const elShare = $('shareBtn'), elShareMsg = $('shareMsg');
 const elTopList = $('topList'), elPlayAgain = $('playAgain'), elNewHigh = $('newHigh');
 const elMenu = $('menu'), elScores = $('scores');
+const elPause = $('pause');
 const elGlobalTop = $('globalTop'), elLocalTop = $('localTop'), elGlobalNote = $('globalNote');
 const elScoresBack = $('scoresBack'), elToMenu = $('toMenu');
 const elSound = $('soundBtn'), elBootErr = $('booterr');
@@ -901,6 +910,7 @@ const sfx = {
 document.addEventListener('visibilitychange', () => {
   if (!sfx.ctx) return;
   try { if (document.hidden) sfx.ctx.suspend(); else sfx.ctx.resume(); } catch (e) {}
+  if (document.hidden && phase === 'play') openPause();   // auto-pause a live run when the tab hides
 });
 
 // ---------------- game state ----------------
@@ -914,6 +924,7 @@ let roll = 0, rollTarget = 0;
 let elapsed = 0;         // run time (s)
 let countdown = 0;
 let lastCount = -1;
+let resumeCd = 0;                             // 3-2-1 countdown after a pause before the sim resumes
 let menuScroll = 0;
 let drafting = false;
 let draftPull = 0;                           // 0..1 how much of the tow we're actually getting
@@ -2266,6 +2277,11 @@ function onKey(e) {
     }
     return;
   }
+  if (phase === 'pause') {
+    if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); resumeFromPause(); }
+    return;
+  }
+  if (phase === 'play' && (e.code === 'KeyP' || e.code === 'Escape')) { e.preventDefault(); openPause(); return; }
   if (phase === 'menu' && !elMenu.classList.contains('hidden')) {
     if (e.code === 'ArrowUp') { setMenuSel(menuSel - 1); return; }
     if (e.code === 'ArrowDown') { setMenuSel(menuSel + 1); return; }
@@ -2332,6 +2348,7 @@ async function startRace() {
   lastSeed = seed;
   simState = SlipSim.init(seed, { mode });
   simAcc = 0; touchHeld = false; pendDrag = 0;
+  elPause.classList.add('hidden'); resumeCd = 0;   // a fresh run starts unpaused
   simState.events.length = 0;
   cleanRun = true;
   // reset world
@@ -2488,13 +2505,34 @@ function playTitleIntro() {
 function backToMenu() {
   elOverlay.classList.add('hidden');
   elScores.classList.add('hidden');
+  elPause.classList.add('hidden');
   document.body.classList.add('menu-mode');
   sfx.stopEngine();
   phase = 'menu';
+  resumeCd = 0;
   hideBanner();
   setMenuSel(0);
   elMenu.classList.remove('hidden');
   playTitleIntro();
+}
+// ---------------- pause (P / Esc mid-run; Guide verifies through #pause) ----------------
+// The sim is frozen while paused (stepSim isn't called), so a pause never adds
+// ticks — challenge replays stay valid. Resume plays a 3-2-1 before the sim moves.
+function openPause() {
+  if (phase !== 'play') return;
+  phase = 'pause'; resumeCd = 0;
+  keys.left = keys.right = false; touchHeld = false; pendDrag = 0;   // drop held input
+  elPause.classList.remove('hidden');
+  hideBanner();
+}
+function resumeFromPause() {
+  if (phase !== 'pause') return;
+  elPause.classList.add('hidden');
+  resumeCd = 3.0; lastCount = 4;   // 3-2-1, then GO
+}
+function pauseToMenu() {
+  elPause.classList.add('hidden');
+  backToMenu();
 }
 
 // ---------------- menu & high scores ----------------
@@ -2999,6 +3037,18 @@ function update(dt) {
     updateOncoming(dt, menuScroll, 12);
     updateBody(dt, true);
     updateCameraMenu(dt);
+    return;
+  }
+
+  if (phase === 'pause') {
+    // World + camera + sim frozen; only the 3-2-1 resume banner advances.
+    if (resumeCd > 0) {
+      resumeCd -= dt;
+      const n = Math.ceil(resumeCd);
+      if (n !== lastCount && n > 0 && n <= 3) { showBanner(String(n)); sfx.count(); lastCount = n; drive.blip = 2600 + (3 - n) * 900; }
+      if (resumeCd <= 0) { phase = 'play'; goT = 0; showBanner('GO!'); sfx.go(); lastCount = 0; drive.gear = 1; pitchV += 1.2; }
+    }
+    updateHud();
     return;
   }
 
@@ -3639,6 +3689,8 @@ function boot() {
   elSave.addEventListener('click', saveScore);
   elShare.addEventListener('click', shareScore);
   elPlayAgain.addEventListener('click', () => { elOverlay.classList.add('hidden'); elPlayAgain.blur(); startRace(); });
+  $('pauseResume').addEventListener('click', () => { $('pauseResume').blur(); resumeFromPause(); });
+  $('pauseMenu').addEventListener('click', () => { $('pauseMenu').blur(); pauseToMenu(); });
   elInitials.addEventListener('keydown', e => { if (e.key === 'Enter') saveScore(); e.stopPropagation(); });
   elSound.addEventListener('click', e => {
     sfx.ensure();
