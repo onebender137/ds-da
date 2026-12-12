@@ -130,3 +130,35 @@ Staging's `workers.dev` routes everything, so a missing route only 404s on **pro
 5. **System posts** — can a mod delete an auto post? (suggest yes)
 6. **Report reasons** — free text, or a fixed set (spam / rude / other)?
 7. **Placement** — hall-only, or also surfaced on the profile/leaderboards?
+
+---
+
+## Claude review (Dec 12) — mark-up + recommended answers
+
+Good plan: polling over a DO is the right call, the send_log trap is covered, the routes lesson is baked in. Changes before build:
+
+### Must change
+1. **Mod auth = session + `ADMIN_ACCOUNT_IDS`, not `ADMIN_SECRET`.** Bender moderates from the browser (his account page / the hall), so the admin routes must authenticate exactly like `/api/bounties/admin/pending|paid`: `requireAccount` → `ADMIN_ACCOUNT_IDS.includes(account.id)` → else 403. Never put `ADMIN_SECRET` in a browser request or a body field. (`ADMIN_SECRET` stays for scripts on bigboy only, if at all.) Drop `secret` from every admin body in the table above.
+2. **Names resolve at read time.** Store `account_id` only; `GET` joins `players` for the current handle + avatar (renames update old posts, same as boards). Names link to `/account/?player=<id>`. System posts store their own text but also `ref_account_id` + `game` so the name in "★ X took #1" can link too.
+3. **Edge cache vs moderation.** If `GET` is edge-cached, keep the TTL ≤ 5 s and have mod delete/mute purge the cache key (same `caches.default` key pattern as `/api/board/all`), so a deleted post is gone on the next poll. `POST` returns the fresh latest page, so the poster sees their own post instantly, uncached.
+4. **Champ auto-posts need a throttle.** 30+ boards × every #1 swap can flood the room. Rule: max one ★ NEW CHAMP per board per 30 min (newest wins; skip the rest, the feed still has them). Bounty-won and new-cabinet posts are never throttled.
+5. **Bounty hook point.** Post "★ X won the Y bounty" when the winner is determined/claimed (the moment the bounty becomes `claimed`), not at payout — payout can lag hours behind Bender's manual release. Check which of the two `handleBountyPayout` (index.js:894) actually is, and hook the claim if they differ.
+6. **Auto-post failures never break the caller.** Wrap every system-post insert in try/catch like `logChamp` does (a shoutbox hiccup must not fail a score post or a bounty claim).
+
+### Should add
+7. **Controller typing:** reuse `games/osk.js` (the Phase 3 on-screen keyboard) when the input gets pad focus, plus a quick-chat chip row (GG 🤝 / Nice! / Rematch? / LOL / 🔥) so most pad posts need no typing — same server whitelist idea as messages' quick keys.
+8. **Unread dot** on the SHOUT pill (last-seen post id in localStorage); never a sound/toast for player posts. ★ system posts may toast in the hall only.
+9. **Mod actions in the UI, admin only:** a `⋯` on each post (visible only when `/api/account` says you're in `ADMIN_ACCOUNT_IDS`; add an `is_admin` flag to the existing account response) → Delete / Mute 1h / Mute 24h / Mute forever. Reports land as a 🚩 section on Bender's own account page (he doesn't use Telegram/ntfy/CEO bot for alerts), next to the bounty payout list.
+10. **Anti-farm floor:** wallet-linked AND at least 1 game played (`players.plays >= 1`) to post. Cheap, stops drive-by fresh accounts.
+11. **Muted players:** a permanent mute also hides that player's existing posts from reads (`deleted_at` stays NULL; filter by mute at read time) so lifting the mute restores them.
+
+### Recommended answers to the open questions (Bender can override)
+1. **Retention:** keep the latest 500 visible; drop older (no archive — it's a chat, and reports keep a copy of the reported text). → store `post_text` on the report row so deletes/prunes don't lose evidence.
+2. **Rate limits:** 6/min + 200/day per account; slow mode off by default.
+3. **New cabinet:** admin-announce, fired from a 📣 ANNOUNCE box in Bender's admin section (no deploy hook — Pages has nothing reliable to call).
+4. **Mute scope:** shoutbox only. Friends/messages already have block.
+5. **System posts:** yes, mods can delete them.
+6. **Report reasons:** fixed set — spam / rude / cheating / other (+ optional 120-char note). One open report per reporter per post; 20 reports/day per reporter.
+7. **Placement:** hall only for v1 (the Guide panel can show the last 3 posts read-only later).
+
+Build order once Bender okays: Worker (migration + shoutbox.js + routes + is_admin flag) → staging smoke → prod on his go → frontend (hall pill + room + admin section) on a branch for his phone/Claw playtest.
