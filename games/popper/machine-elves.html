@@ -2558,8 +2558,7 @@ function gameOver() {
   track('game_over', { final_score: score, level_reached: level });
   phase = 'over';
   sfx.over();
-  // the match is over: stop the radio so the menu is quiet again
-  if (typeof DSDARadio !== 'undefined') { try { DSDARadio.pause(); } catch (e) {} }
+  // radio keeps playing (Dec 12): only the player's radio buttons stop it
   shake(0.55);
   setDanger(false);
   elFinal.textContent = score;
@@ -2695,12 +2694,13 @@ function showHelp(returnTo) {
   if (helpReturnTo === 'pause') $('pause').classList.add('hidden');
   elHelpBack.textContent = (helpReturnTo === 'pause') ? 'Back' : 'Back to Menu';
 }
-// DSDA Radio: every NEW GAME tunes to a random station AND a random track on it (the
-// START / Play Again click is a real user gesture, so autoplay is allowed). The match
-// ending stops it again — see gameOver().
+// DSDA Radio: a NEW GAME tunes a random station + track only when nothing is playing
+// (the START / Play Again click is a real user gesture, so autoplay is allowed). If the
+// radio is already going it keeps going — arcade-wide rule since Dec 12 2026.
 function startRadioForMatch() {
   if (typeof DSDARadio === 'undefined') return;
   try {
+    if (DSDARadio.playing) return;
     const stations = (DSDARadio.manifest && DSDARadio.manifest.stations) || [];
     if (!stations.length) return;
     const si = Math.floor(Math.random() * stations.length);
@@ -2731,11 +2731,7 @@ function backToMenu() {
   setMenuSel(1);   // cursor lands on START GAME; ↑ reaches the difficulty row
   overButtons.forEach(b => { if (b) b.classList.remove('sel'); });
   elMenu.classList.remove('hidden');
-  // the menu is quiet: quitting out mid-match (pause -> Main Menu) ends the radio the
-  // same way a finished match does, and clears the pause bookmark so a stale
-  // "was playing" can't resurrect it on a later resume.
-  radioWasPlaying = false;
-  if (typeof DSDARadio !== 'undefined') { try { DSDARadio.pause(); } catch (e) {} }
+  radioWasPlaying = false;   // radio keeps playing (Dec 12): only the player's radio buttons stop it
 }
 function togglePause() {
   if (phase === 'paused') {
@@ -2751,9 +2747,6 @@ function togglePause() {
     $('pause').classList.remove('hidden');
     sfx.pause();
     AudioEngine.duck(0.6, 0.2);
-    // pause the radio too (remember its state so we can resume it)
-    radioWasPlaying = (typeof DSDARadio !== 'undefined') && DSDARadio.playing;
-    if (radioWasPlaying) { try { DSDARadio.pause(); } catch (e) {} }
   }
 }
 
