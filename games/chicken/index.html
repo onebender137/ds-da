@@ -874,7 +874,7 @@ init(){
 },
 unlock(){this.init();if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{});},
 setMuted(m){SAVE.muted=m;persist();if(this.ctx)this.master.gain.setTargetAtTime(m?0:.9,this.ctx.currentTime,.03);},
-duck(d){if(this.ctx)this.musicG.gain.setTargetAtTime(d?.05:.16,this.ctx.currentTime,.15);},
+duck(d){},  // DSDA Radio is the music: the chiptune bus stays at 0 (this used to raise it to .16 on every setState)
 setTheme(th){this.musicCfg=th.music;this.amb=th.amb;if(this.ctx)this.rainG.gain.setTargetAtTime(th.rain?.5:0,this.ctx.currentTime,.8);},
 /* every AudioParam value is finite-checked; curve-only voices are legal */
 tone(o){
@@ -915,6 +915,7 @@ noise(o){
   }catch(e){}
 },
 schedule(){
+  return;  // the original chiptune is retired (DSDA Radio is the music); kept below for reference only
   if(!this.ctx||this.ctx.state!=='running')return;
   const cfg=this.musicCfg,stepDur=60/cfg.tempo/2;
   const MEL=[72,null,76,null,79,null,76,null,81,null,79,null,76,74,72,null,72,null,76,null,79,null,81,null,84,null,81,null,79,76,74,null];
@@ -2629,14 +2630,14 @@ function loop(now){
   perfTick(now-lastFrame);lastFrame=now;
   try{
     if(rowMap){
-      streamRows();
-      updateEntities(dt,globalT);
+      // Paused (pause menu or the Guide over it): the world freezes — cars, logs, trains,
+      // foxes and the hawk all hold. Everything moves by dt, so resume picks up exactly.
+      const frozen=state==='paused';
+      if(!frozen){streamRows();updateEntities(dt,globalT);}
       if(state==='playing'){levelTime+=rawDt;heldKeys();checkHazards();}
       updateChicken(dt,globalT,rawDt);
-      updateHawk(rawDt);
+      if(!frozen){updateHawk(rawDt);updateParticles(dt);if(vane)vane.rotation.y+=dt*.7;}   // updateHawk would cancel a diving hawk on pause
       updateWeather(dt,globalT);
-      updateParticles(dt);
-      if(vane)vane.rotation.y+=dt*.7;
       updateCamera(rawDt,globalT);
       updateHUDFrame();updateHints();updateWarn();
     }
