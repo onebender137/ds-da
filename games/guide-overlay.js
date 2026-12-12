@@ -92,7 +92,10 @@
       '.gd-panel.open{transform:translateX(0)}' +
       '.gd-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid rgba(108,255,178,.2)}' +
       '.gd-head .t{font-weight:800;letter-spacing:.08em;color:#ffd54a;font-size:13px}' +
-      '.gd-head .h{font-size:11px;color:#9fb3ad}' +
+      '.gd-head .h{font-size:11px;color:#9fb3ad;display:none;margin-left:auto}' +
+      'html.dsda-pad .gd-head .h{display:inline}html.dsda-pad .gd-head .gd-x{display:none}' +
+      '.gd-head .gd-x{margin-left:auto;width:34px;height:34px;border-radius:50%;border:1px solid rgba(108,255,178,.35);background:rgba(255,255,255,.04);color:#cfe;font-size:16px;line-height:1;cursor:pointer}' +
+      '.gd-head .gd-x:hover{border-color:#35e0ff;color:#fff}' +
       '.gd-body{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:14px}' +
       '.gd-sec{display:flex;flex-direction:column;gap:8px}' +
       '.gd-sec .lbl{font-weight:800;font-size:10px;letter-spacing:.1em;color:#6cffb2;text-transform:uppercase}' +
@@ -142,6 +145,11 @@
     var head = el('div', 'gd-head');
     head.appendChild(el('span', 't', '🏠 GUIDE'));
     head.appendChild(el('span', 'h', 'B = close'));
+    // touch / mouse: a real close button (the "B = close" hint only shows with a controller)
+    var bx = el('button', 'gd-x', '✕');
+    bx.setAttribute('aria-label', 'Close guide');
+    bx.addEventListener('click', function () { close(); });
+    head.appendChild(bx);
     p.appendChild(head);
 
     var body = el('div', 'gd-body');
@@ -458,6 +466,22 @@
     }
     if (after) setTimeout(after, 60);
   }
+
+  // ---- keyboard: while the panel is open it owns the keys (same as the pad) ----
+  // arrows = move, Enter/Space = select, Esc/Backspace = back/close, ` = close.
+  // Capture phase + stopImmediatePropagation so the paused game never sees them
+  // (an Esc reaching the cabinet would unpause it behind the panel).
+  var KEYMAP = { ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Enter: 'A', Space: 'A',
+    NumpadEnter: 'A', Escape: 'B', Backspace: 'B', Backquote: 'GUIDE', PageUp: 'LT', PageDown: 'RT' };
+  function onKey(e) {
+    if (!state.open || !e.isTrusted) return;
+    var n = KEYMAP[e.code];
+    if (!n) { e.stopImmediatePropagation(); return; }   // eat the rest too: the game is paused
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.type === 'keydown' && !e.repeat) pad(n, true);
+  }
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', function (e) { if (state.open && e.isTrusted) e.stopImmediatePropagation(); }, true);
 
   window.DSDAGuide = { open: open, close: close, isOpen: function () { return state.open; }, pad: pad, _state: state };
 })();

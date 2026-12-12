@@ -850,7 +850,7 @@
     guideLoading = [cb];
     function finishLoad() { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); }
     var s = document.createElement('script');
-    s.src = '/games/guide-overlay.js?v=5';
+    s.src = '/games/guide-overlay.js?v=6';
     s.onload = finishLoad;
     s.onerror = function () { guideLoading = null; guideArm = performance.now(); toast('🏠', 'Guide', "Couldn't load the guide — press again for your profile", false, 2200); };
     (document.head || document.documentElement).appendChild(s);
@@ -1239,9 +1239,48 @@
     diag.el.textContent = out.join('\n');
   }
 
+  // ---- 🏠 Guide for keyboard / mouse / touch (no controller needed) ----
+  // Keyboard: ` (Backquote) or Home opens it from anywhere, through the same
+  // pause-verified path as the pad's Guide button (G is taken by Hustlers).
+  // Touch / mouse: a small 🏠 GUIDE pill shows only while a menu, pause or
+  // game-over screen is up, so it never covers a live run's HUD: pause first,
+  // then Guide, like a console. Hidden on hub pages, in versus, with a pad in
+  // use (the pad has its own button), and while the panel/boards are open.
+  if (!cab.page) {
+    window.addEventListener('keydown', function (e) {
+      if (!e.isTrusted || e.repeat || (e.code !== 'Backquote' && e.code !== 'Home')) return;
+      if (window.DSDAGuide && window.DSDAGuide.isOpen()) return;          // the panel handles its own keys
+      var t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      onGuide('GUIDE', menuActive());
+    }, true);
+    var pill = null;
+    var pillTick = function () {
+      var show = document.body && !document.hidden && menuActive() && !board.open && !guideLoading && !guidePending &&
+        !(window.DSDAGuide && window.DSDAGuide.isOpen()) && !(window.__bbVs && window.__bbVs.active) &&
+        !document.documentElement.classList.contains('dsda-pad');
+      if (show && !pill) {
+        pill = document.createElement('button');
+        pill.id = 'dsda-guide-pill'; pill.type = 'button'; pill.textContent = '🏠 GUIDE';
+        pill.setAttribute('aria-label', 'Open the Guide (profile, friends, leaderboards)');
+        pill.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));z-index:2147482500;' +
+          'padding:7px 14px;border-radius:999px;border:1px solid rgba(108,255,178,.45);background:rgba(6,14,20,.82);color:#ffd54a;' +
+          'font:800 12px/1 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:.08em;cursor:pointer;' +
+          '-webkit-tap-highlight-color:transparent;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 18px rgba(0,0,0,.35)';
+        // pointerdown, not click: some cabinets eat clicks on their menu layer
+        pill.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); onGuide('GUIDE', true); });
+        pill.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); });
+        document.body.appendChild(pill);
+      }
+      if (pill) pill.style.display = show ? '' : 'none';
+    };
+    setInterval(pillTick, 400);
+  }
+
   window.DSDAGamepad = { cabinet: m[1], layout: cab, releaseAll: releaseAll, padMode: padMode, cursor: function () { return { x: cur.x, y: cur.y, on: cur.on, down: !!cur.down }; },
     cursorTo: function (x, y) { if (cab.cursor) cursorMove(x - cur.x, y - cur.y); },
     menu: function () { var t = menuTop(); return t ? { top: t.id || t.className, focus: focusEl ? (focusEl.id || (focusEl.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24)) : null } : null; },
     boards: function () { return { open: board.open, tabs: board.tabs.slice(), tab: board.tab, rows: board.el ? board.el.querySelectorAll('.row').length : 0 }; },
-    spatialNext: spatialNext, rumble: pageRumble, tabSwitched: pageTabSwitched };
+    spatialNext: spatialNext, rumble: pageRumble, tabSwitched: pageTabSwitched,
+    guide: function () { onGuide('GUIDE', menuActive()); } };
 })();
