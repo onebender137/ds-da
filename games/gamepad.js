@@ -130,7 +130,9 @@
     // Start = Enter: confirms the selected item on every menu (menu, scores,
     // help, pause, game over) — the game's own keydown handler drives all of them.
     popper: {
-      menus: ['#menu', '#scores', '#help', '#pause', '#overlay'], keyMenus: true, stick: 'lr', A: 'space', B: 'esc', START: 'enter', BACK: 'm', repeat: ['left', 'right'] },
+      menus: ['#menu', '#scores', '#help', '#pause', '#overlay'], keyMenus: true, stick: 'lr', A: 'space', B: 'esc', START: 'enter', BACK: 'm', repeat: ['left', 'right'],
+      // mid-run the game pauses on P/Esc, not Enter: Start + the Guide click its own pause button (Dec 12 fix)
+      pause: '#pauseBtn' },
     blockcrush: {
       menus: ['[id$="Ov"]', '#pauseOv'], cursor: true, dpad: 'cursor', B: 'esc', START: 'esc', BACK: 'm',
       pause: '#pauseBtn',
