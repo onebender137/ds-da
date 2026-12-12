@@ -1628,6 +1628,23 @@
             <div id="c-admin-payout-list" style="margin-top:10px;max-width:100%;box-sizing:border-box"></div>
             <div style="margin-top:8px;font-size:0.8em;color:var(--dim)">Pay from: DSDA Bounties wallet</div>
           </div>
+          <!-- Admin: Hall Shoutbox — reports queue, announce, slow mode (server-gated: session + ADMIN_ACCOUNT_IDS) -->
+          <div class="onchain" id="c-admin-shout" style="display:none;max-width:100%;box-sizing:border-box;overflow-x:hidden;flex-wrap:wrap">
+            <span class="ic">📣</span>
+            <div class="t" style="max-width:100%;overflow:hidden"><b>Admin: Hall Shoutbox</b><span id="c-admin-shout-s" style="margin-left:8px;font-size:0.85em;color:var(--dim)"></span></div>
+            <div style="flex-basis:100%;margin-top:10px">
+              <div style="font-size:0.8em;letter-spacing:1.5px;color:var(--dim);margin-bottom:6px">🚩 OPEN REPORTS</div>
+              <div id="c-admin-shout-reports"></div>
+              <div style="font-size:0.8em;letter-spacing:1.5px;color:var(--dim);margin:12px 0 6px">📣 ANNOUNCE (posts as ★ the hall)</div>
+              <div style="display:flex;gap:8px"><input id="c-admin-shout-ann" type="text" maxlength="280" placeholder="NEW CABINET — Links is live ⛳" style="flex:1;min-width:0;padding:9px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.04);color:inherit">
+                <button class="btn btn-sm" id="c-admin-shout-ann-go" type="button">POST</button></div>
+              <div style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:0.9em">🐢 Slow mode
+                <select id="c-admin-shout-slow" style="padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);color:inherit;border:1px solid rgba(255,255,255,.15)">
+                  <option value="0">off</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option></select>
+                <a href="/games/?shout=1" style="margin-left:auto;font-size:0.85em">open the room →</a></div>
+              <div id="c-admin-shout-msg" style="margin-top:8px;font-size:0.85em;color:var(--dim);min-height:1em"></div>
+            </div>
+          </div>
         </div>
       </div>
     </div><!-- /console-body -->
@@ -2562,6 +2579,7 @@
     // Bounty Collect pre-check (owner + wallet-linked only).
     loadBountyCollect(account, isOwner);
     loadAdminPayout(account, isOwner);
+    loadAdminShout(account, isOwner);
     loadTips(profile.id, isOwner);
     // Console hub: header strip, jump tiles, tabs, action row, settings.
     buildHub(account, profile, sync, isOwner);
@@ -2632,6 +2650,70 @@
       });
       return chain;
     }).catch(function () {});
+  }
+
+  // Admin: Hall Shoutbox — reports queue + announce + slow mode. Shown only when the server says
+  // this account is admin (is_admin on /api/account/me; every admin route is re-checked server-side).
+  function loadAdminShout(account, isOwner) {
+    var panel = $('c-admin-shout'); if (!panel) return;
+    panel.style.display = 'none';
+    if (!isOwner) return;
+    var t = window.DSDA.account.getToken(); if (!t) return;
+    var API = (window.DSDA_API_BASE || '');
+    function call(method, path, body) {
+      return fetch(API + path, { method: method, headers: { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.__s = r.status; return j; }); })
+        .catch(function () { return { __s: 0 }; });
+    }
+    function msg(x, err) { var m = $('c-admin-shout-msg'); m.textContent = x || ''; m.style.color = err ? '#ff8a8a' : ''; }
+    function reports() {
+      call('GET', '/api/shoutbox/admin/reports').then(function (j) {
+        var box = $('c-admin-shout-reports'); box.innerHTML = '';
+        var list = (j && j.reports) || [];
+        $('c-admin-shout-s').textContent = list.length ? list.length + ' open report' + (list.length > 1 ? 's' : '') : 'no open reports';
+        if (!list.length) { var e = document.createElement('div'); e.style.cssText = 'font-size:0.85em;color:var(--dim)'; e.textContent = 'All clear ✓'; box.appendChild(e); return; }
+        list.forEach(function (r) {
+          var d = document.createElement('div');
+          d.style.cssText = 'background:rgba(255,90,90,.06);border:1px solid rgba(255,90,90,.25);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:0.9em';
+          var top = document.createElement('div'); top.style.cssText = 'font-size:0.82em;color:var(--dim);margin-bottom:4px';
+          top.textContent = '🚩 ' + r.reason + ' · by ' + ((r.reporter && r.reporter.handle) || '?') + (r.note ? ' — "' + r.note + '"' : '');
+          var body = document.createElement('div'); body.style.cssText = 'overflow-wrap:anywhere';
+          var who = document.createElement('b'); who.textContent = ((r.post && r.post.handle) || (r.post && r.post.is_system ? '★ system' : 'player')) + ': ';
+          body.appendChild(who); body.appendChild(document.createTextNode((r.post && r.post.text) || ''));
+          if (r.post && r.post.deleted) { var dl = document.createElement('i'); dl.textContent = '  (already deleted)'; dl.style.color = 'var(--dim)'; body.appendChild(dl); }
+          var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:7px';
+          function btn(label, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = label; b.onclick = fn; row.appendChild(b); }
+          if (r.post && !r.post.deleted) btn('🗑 Delete post', function () {
+            call('POST', '/api/shoutbox/admin/delete', { post_id: r.post.id }).then(function () {
+              call('POST', '/api/shoutbox/admin/reports/' + r.id + '/resolve', { status: 'resolved' }).then(function () { msg('Post deleted, report resolved ✓'); reports(); });
+            });
+          });
+          if (r.post && r.post.account_id) btn('🔇 Mute 24h', function () {
+            call('POST', '/api/shoutbox/admin/mute', { account_id: r.post.account_id, until_at: Date.now() + 864e5, reason: r.reason }).then(function (x) { msg(x.__s === 200 ? 'Muted 24h ✓' : (x.error || 'Mute failed'), x.__s !== 200); });
+          });
+          btn('Dismiss', function () { call('POST', '/api/shoutbox/admin/reports/' + r.id + '/resolve', { status: 'dismissed' }).then(function () { reports(); }); });
+          d.appendChild(top); d.appendChild(body); d.appendChild(row); box.appendChild(d);
+        });
+      });
+    }
+    // only reveal for admins; is_admin comes from the server, every route re-checks it anyway
+    call('GET', '/api/account/me').then(function (j) {
+      if (!j || !j.account || !j.account.is_admin) return;
+      panel.style.display = 'flex';
+      reports();
+      fetch(API + '/api/shoutbox', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (x) {
+        if (x && x.slow_mode_sec != null) $('c-admin-shout-slow').value = String(x.slow_mode_sec);
+      }).catch(function () {});
+      $('c-admin-shout-ann-go').onclick = function () {
+        var v = $('c-admin-shout-ann').value.trim(); if (!v) return;
+        call('POST', '/api/shoutbox/admin/announce', { text: v }).then(function (x) {
+          if (x.__s === 200) { $('c-admin-shout-ann').value = ''; msg('Announced ✓'); } else msg(x.error || 'Announce failed', true);
+        });
+      };
+      $('c-admin-shout-slow').onchange = function () {
+        call('POST', '/api/shoutbox/admin/slowmode', { seconds: +this.value }).then(function (x) { msg(x.__s === 200 ? 'Slow mode ' + (x.slow_mode_sec ? x.slow_mode_sec + 's' : 'off') + ' ✓' : (x.error || 'Failed'), x.__s !== 200); });
+      };
+    });
   }
 
   // Admin Payout Panel — visible only to admin accounts (server-gated via ADMIN_ACCOUNT_IDS).
