@@ -650,7 +650,18 @@
           }
         }
         if (settled) html += '<div class="gg-public" id="gg-public" style="display:none"></div>';
-        html += '<a class="btn gold" href="/challenge/new.html' + (ps.length === 2 && isMember ? '?invite=' + encodeURIComponent((ps[0].handle === myHandle ? ps[1] : ps[0]).handle) : '') + '">⚔ ' + (ps.length === 2 && isMember ? 'REMATCH' : 'NEW CHALLENGE') + '</a>';
+        // ⚔ REMATCH: members of an ended (non-bounty) challenge get the same games, tries and window,
+        // with everyone else who played re-invited. new.html prefills from these params and the
+        // player still taps CREATE (nothing is created from here).
+        var rivals = ps.filter(function (p) { return p.handle && p.handle !== myHandle && (p.status === 'accepted' || p.played); }).map(function (p) { return p.handle; });
+        if (isMember && !d.bounty && rivals.length) {
+          var span = d.closes_at && (d.opens_at || d.created_at) ? Math.round((d.closes_at - (d.opens_at || d.created_at)) / 60000) : 0;
+          var q = 'rematch=1&invite=' + encodeURIComponent(rivals.slice(0, 7).join(',')) + '&games=' + encodeURIComponent(games.join(',')) +
+            '&tries=' + (d.attempts || 1) + (span > 0 ? '&win=' + span : '');
+          html += '<a class="btn gold" id="b-rematch" href="/challenge/new.html?' + q + '">⚔ REMATCH' + (rivals.length === 1 ? ' ' + esc(rivals[0]) : '') + '</a>';
+        } else {
+          html += '<a class="btn gold" href="/challenge/new.html">⚔ NEW CHALLENGE</a>';
+        }
       } else if (!isMember) {
         if (myHandle) html += '<button class="btn gold big" id="b-join">⚔ JOIN THE FIGHT</button>';
         else html += '<a class="btn gold big" href="/games/challenge-login.html?next=' + encodeURIComponent(location.pathname + location.search) + '">LOG IN TO JOIN</a>';

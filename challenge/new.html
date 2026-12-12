@@ -228,14 +228,27 @@
         .filter(function (s) { return /^[a-z0-9_-]{2,16}$/.test(s) && !(me && me.handle && me.handle.toLowerCase() === s); })
         .filter(function (s, i, a) { return a.indexOf(s) === i; }).slice(0, 7);
     }
-    var pick = { attempts: 1, window: DEFAULT_WINDOW };
+    var pick = { attempts: 1, window: DEFAULT_WINDOW, games: null };
+    // ⚔ REMATCH (from an ended challenge): ?rematch=1&invite=a,b&games=g1,g2&tries=N&win=MIN
+    // Only values the form can offer are taken: known games (max 2), 1-3 tries, the nearest window.
+    var REMATCH = false;
+    try {
+      var qp = new URLSearchParams(location.search);
+      REMATCH = qp.get('rematch') === '1';
+      var gq = (qp.get('games') || '').split(',').filter(function (k) { return GAMES.some(function (g) { return g.key === k; }); }).slice(0, 2);
+      if (gq.length) pick.games = gq;
+      var tq = +qp.get('tries'); if (tq >= 1 && tq <= 3) pick.attempts = Math.round(tq);
+      var wq = +qp.get('win');
+      if (wq > 0) pick.window = WINDOWS.reduce(function (b, w) { return Math.abs(w.min - wq) < Math.abs(b.min - wq) ? w : b; }).min;
+    } catch (e) {}
 
     function form() {
       var gh = '';
       GAMES.forEach(function (g, i) {
         var a = art(g);
-        gh += '<label class="game-pick' + (i === 0 ? ' on' : '') + '" data-g="' + g.key + '" style="--ac:' + a.accent + '">' +
-          '<input type="checkbox" value="' + g.key + '"' + (i === 0 ? ' checked' : '') + '>' +
+        var on = pick.games ? pick.games.indexOf(g.key) >= 0 : i === 0;
+        gh += '<label class="game-pick' + (on ? ' on' : '') + '" data-g="' + g.key + '" style="--ac:' + a.accent + '">' +
+          '<input type="checkbox" value="' + g.key + '"' + (on ? ' checked' : '') + '>' +
           '<span class="art" style="background-image:url(/challenge/img/' + g.key + '.webp)"></span>' +
           '<span class="tick">✓</span>' +
           '<span class="cap"><span class="nm">' + a.em + ' ' + CH.esc(a.name) + '</span>' + (a.blurb ? '<span class="bl">' + CH.esc(a.blurb) + '</span>' : '') + (a.mode ? '<span class="bl gmode">🎯 ' + CH.esc(a.mode) + ' mode only</span>' : '') + '</span></label>';
@@ -244,8 +257,8 @@
       var win = WINDOWS.map(function (w) { return '<button type="button" class="seg' + (w.min === pick.window ? ' on' : '') + '" data-win="' + w.min + '">' + w.label.replace(' hours', 'h').replace(' hour', 'h').replace(' days', 'd') + '</button>'; }).join('');
       stage.innerHTML =
         '<div class="card">' +
-        '<p class="eyebrow">NEW CHALLENGE</p>' +
-        '<h1>Set the terms</h1>' +
+        '<p class="eyebrow">' + (REMATCH ? '⚔ REMATCH' : 'NEW CHALLENGE') + '</p>' +
+        '<h1>' + (REMATCH ? 'Run it back' : 'Set the terms') + '</h1>' +
         '<div class="arena" id="arena">' + arena([]) + '</div>' +
         '<label class="f">1 · PICK UP TO 2 GAMES</label>' +
         '<div class="games">' + gh + '</div>' +
@@ -254,7 +267,7 @@
         '<label class="f">4 · CALL SOMEONE OUT <span class="opt">optional</span></label>' +
         '<div class="invites"><input type="text" id="invites" placeholder="handles, comma-separated — e.g. angel137, irn" autocomplete="off" autocapitalize="none" spellcheck="false">' +
         '<div class="hint">Leave it blank for an open link anyone can join. Up to 8 players.</div></div>' +
-        '<button class="btn gold" id="b-create">⚔ CREATE CHALLENGE</button>' +
+        '<button class="btn gold" id="b-create">' + (REMATCH ? '⚔ SEND REMATCH' : '⚔ CREATE CHALLENGE') + '</button>' +
         '<div class="summary" id="summary"></div>' +
         '<div class="msg" id="msg"></div>' +
         '</div>';
@@ -298,8 +311,9 @@
       // "Challenge me" from a player card: pre-fill that handle (validated —
       // handles are [a-z0-9_-]{2,16}; anything else is ignored). Not yourself.
       try {
-        var inv = (new URLSearchParams(location.search).get('invite') || '').trim().toLowerCase();
-        if (/^[a-z0-9_-]{2,16}$/.test(inv) && !(me && me.handle && me.handle.toLowerCase() === inv)) inp.value = inv;
+        // A rematch can carry several handles (comma-separated); invitesFrom() validates, dedupes, drops self, caps at 7.
+        var inv = invitesFrom(new URLSearchParams(location.search).get('invite') || '');
+        if (inv.length) inp.value = inv.join(', ');
       } catch (e) {}
       redraw();
       summary();
@@ -317,7 +331,7 @@
       btn.disabled = true; btn.textContent = 'CREATING…';
       CH.api('', 'POST', { games: games, attempts: attempts, window_min: window_min, invites: invites }).then(function (r) {
         if (r.ok && r.j.id) { done(r.j.id, games, window_min, invites); return; }
-        btn.disabled = false; btn.textContent = '⚔ CREATE CHALLENGE';
+        btn.disabled = false; btn.textContent = REMATCH ? '⚔ SEND REMATCH' : '⚔ CREATE CHALLENGE';
         msg((r.j && r.j.error) || 'Could not create the challenge.', 'err');
       });
     }
@@ -343,7 +357,7 @@
       };
       var sh = document.getElementById('b-share');
       if (sh) sh.onclick = function () { navigator.share({ title: 'DSDA challenge', text: 'Think you can beat me? ⚔', url: url }).catch(function () {}); };
-      document.getElementById('b-again').onclick = function () { form(); };
+      document.getElementById('b-again').onclick = function () { if (REMATCH) { location.href = '/challenge/new.html'; return; } form(); };
     }
 
     form();
