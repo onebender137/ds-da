@@ -191,12 +191,10 @@
     if (r.width < 2 || r.height < 2) return false;
     for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
       var cs = getComputedStyle(n);
-      // An interactive node (pointer-events:auto) counts as visible even when its
-      // computed opacity reads low: some cabinets (pipebombs) show/hide overlays by
-      // class with an opacity transition that getComputedStyle can report as 0 while
-      // the panel is clearly on screen — the Guide's pause check must still see it.
-      if (cs.display === 'none' || cs.visibility === 'hidden' ||
-          (parseFloat(cs.opacity) < 0.05 && cs.pointerEvents !== 'auto')) return false;
+      // Opacity counts: pointer-events is 'auto' by default on nearly every node, so it
+      // can't stand in for "shown". Fade-in overlays (pipebombs' .ov, 0.25s) are handled
+      // by the Guide's pause check polling until the screen settles, not here.
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) return false;
     }
     return true;
   }
@@ -906,16 +904,28 @@
     if (!canVerify) { show(true); return true; }
     guidePending = true;
     loadGuideScript(function () {});                  // warm the script while we verify
-    setTimeout(function () {
-      if (menuActive()) { guidePending = false; show(true); return; }
+    // Poll for the pause screen instead of one fixed look: fade-in overlays (pipebombs'
+    // .ov is 0.25s) read opacity ~0 for the first frames. Only after ~450ms with no menu
+    // do we press pause again; pressing again while a pause is still fading in would
+    // toggle the game straight back to running.
+    var waitMenu = function (ms, done) {
+      var t0 = performance.now();
+      (function poll() {
+        if (menuActive()) return done(true);
+        if (performance.now() - t0 >= ms) return done(false);
+        setTimeout(poll, 50);
+      })();
+    };
+    waitMenu(450, function (ok) {
+      if (ok) { guidePending = false; show(true); return; }
       tryPause();                                      // the first press didn't take (e.g. a phase that ignores P)
-      setTimeout(function () {
+      waitMenu(450, function (ok2) {
         guidePending = false;
-        if (menuActive()) { show(true); return; }
+        if (ok2) { show(true); return; }
         guideArm = performance.now();
         toast('🏠', 'Guide', "Couldn't pause here — press again for your profile", true, 2000);
-      }, 180);
-    }, 180);
+      });
+    });
     return true;
   }
   // Guide = the panel, everywhere (console convention). Profile / Arcade hall
