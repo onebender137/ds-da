@@ -106,7 +106,7 @@
       /* phones: the pills drop below the cabinets (JS moves the node to <body>), strip stays one line */
       body > .arcade-pass { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(62px + env(safe-area-inset-bottom));
         z-index: 7; width: max-content; max-width: 96vw; transition: opacity 0.45s ease; gap: 6px; }
-      body > .arcade-pass button, body > .arcade-pass a { background: rgba(10, 22, 40, 0.82); padding: 8px 10px; font-size: 0.66rem;
+      body > .arcade-pass button, body > .arcade-pass a { background: rgba(10, 22, 40, 0.94); padding: 8px 10px; font-size: 0.66rem;
         letter-spacing: 1px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
       #zooming .arcade-pass, body.zooming .arcade-pass { opacity: 0; pointer-events: none; }
       @media (max-width: 640px) {
@@ -258,6 +258,9 @@
         .arcade-stats .arcade-pass > .champ-ticker { flex: 0 1 360px; width: 360px; }
       }
       @media (max-width: 640px) { .gfx-pill { display: none !important; } }
+      /* phones: the header GFX pill is hidden, so the pill row carries its own GFX entry */
+      #gfxPass { display: none; }
+      @media (max-width: 640px) { #gfxPass { display: inline-flex; } }
       /* hero slot: the live bounty, else the featured cabinet */
       .hero { display: flex; align-items: center; gap: 14px; text-decoration: none; cursor: pointer;
         padding: 9px 10px 9px 18px; border-radius: 999px; font-family: 'Inter', system-ui, sans-serif; color: #fafaf8;
@@ -306,7 +309,8 @@
       .gt .stats b { color: #fafaf8; }
       .gt .gp { margin-top: auto; padding-top: 10px; font-size: 0.66rem; font-weight: 700; letter-spacing: 3px; color: #c9a227; }
       @media (max-width: 640px) {
-        #grid { padding: 6px 10px 120px; }
+        /* bottom padding clears the measured bar AND the folded radio dock (42px + slack), so the last row's PLAY is tappable */
+        #grid { padding: 6px 10px calc(var(--hallbar, 169px) + 54px + env(safe-area-inset-bottom, 0px)); }
         .grid-in { grid-template-columns: repeat(2, 1fr); gap: 10px; }
         .gt .gd { display: none; }
         .gt .gn { font-size: 0.92rem; }
@@ -360,7 +364,7 @@
         .arcade-pass { gap: 6px; }
         .arcade-pass button, .arcade-pass a { padding: 4px 9px; font-size: 0.58rem; letter-spacing: 1px; }
         /* grid: more, tighter cards — art, name, tagline, PLAY; no dead space */
-        #grid { padding: 14px 14px 24px; }
+        #grid { padding: 14px 14px calc(64px + env(safe-area-inset-bottom, 0px)); }
         .grid-in { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
         .gt .gi { aspect-ratio: 16 / 9; }
         .gt .gb { padding: 6px 9px 8px; gap: 1px; }
@@ -395,7 +399,8 @@
         display:flex;flex-direction:column;gap:5px;box-shadow:0 5px 18px rgba(0,0,0,0.42);
         color:#e8e8f5;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}
       #radioBox.dsda-radio .radio-np-trk{color:#6ea8ff;}
-      @media (max-width: 700px) { #radioBox.dsda-radio { bottom: calc(106px + env(safe-area-inset-bottom)); } }
+      /* the dock rides above the measured bottom bar (--hallbar), never on top of the pills */
+      @media (max-width: 700px) { #radioBox.dsda-radio { bottom: calc(var(--hallbar, 169px) + 8px + env(safe-area-inset-bottom, 0px)); } }
       body.zooming #radioBox { opacity: 0; pointer-events: none; transition: opacity .3s; }
     </style>
     <div id="grid" aria-label="All arcade games"><div class="grid-in" id="gridIn"></div></div>
@@ -442,6 +447,7 @@
                 <a id="cardLink" href="../account/">🎴 Your Card</a>
                 <button id="viewBtn" class="view-pill" title="Switch between the 3D hall and a plain grid"><span class="vi">▦</span> <span class="vl">Grid</span></button>
                 <button id="gfxBtn" class="gfx-pill" title="Graphics quality: Auto / High / Low">GFX</button>
+                <button id="gfxPass" title="Graphics quality: Auto / High / Low">GFX</button>
             </div>
         </div>
         </div>
@@ -515,7 +521,7 @@
     <script src="arcade-social.js?v=31"></script>
     <script src="arcade-notify.js?v=6" defer></script>
     <script src="osk.js?v=1" defer></script><!-- on-screen keyboard: shoutbox typing with a pad -->
-    <script src="shoutbox.js?v=1" defer></script><!-- 📣 hall shoutbox (pill + room) -->
+    <script src="shoutbox.js?v=2" defer></script><!-- 📣 hall shoutbox (pill + room) -->
     <script>
     /* Live score ticker: fed by the champ watch in arcade-social.js (DSDA:boards). */
     (function () {
@@ -1927,5 +1933,29 @@
   <div id="radioBox"></div>
   <script src="../radio/radio.js?v=13"></script>
   <script>try { DSDARadio.init({ mount: 'radioBox', manifest: '../radio/stations.json' }); } catch (e) {}</script>
+  <script>
+  /* The hall's bottom bar (ticker + pills) changes height with its content, so measure it and
+     publish --hallbar. #grid's scroll padding and the radio dock's bottom both read it, so the
+     last card row and the dock never sit under the bar (62px = the pill row's fixed bottom offset). */
+  (function () {
+    function measure() {
+      var pass = document.querySelector('body > .arcade-pass');
+      if (!pass || !pass.offsetHeight) return;
+      document.documentElement.style.setProperty('--hallbar', (pass.offsetHeight + 62) + 'px');
+    }
+    window.addEventListener('resize', measure);
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(measure), seen = null;
+      setInterval(function () {
+        var pass = document.querySelector('body > .arcade-pass');
+        if (pass && pass !== seen) { seen = pass; ro.observe(pass); }   /* the node moves to <body> on phones after boot */
+      }, 2000);
+    }
+    setTimeout(measure, 400); setTimeout(measure, 1500);
+  })();
+  /* Phone GFX pill: cycles the shared graphics setting (works in the grid fallback too —
+     the 3D wiring only runs when WebGL boots; the live scene listens via onChange). */
+  try { DSDAGfx.button(document.getElementById('gfxPass'), 'arcade'); } catch (e) {}
+  </script>
 </body>
 </html>
