@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=37" defer></script><!-- shared controller support (games/gamepad.js) -->
-<script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Dragon Slalom — DSDA Games</title>
 <meta name="description" content="Dragon Slalom: fly a jade dragon through six realms — Jade Valley, Bamboo Gorge, Storm Peaks, Lantern Night, Ember Volcano and the Celestial Gate. Thread sky-rings to keep your ki alive, dodge lightning and fireballs, chase the longest journey. Free in the DSDA Arcade."/>
@@ -1020,13 +1020,13 @@ function startGame(){
   resetRun();S.mode="count";S.count=3;lastCount=4;showPanel(null);document.body.classList.add("playing");$("hint").style.opacity="";
   announce("3","#ffcb63");Sfx.beep(false);
 }
-function pauseGame(){if(!["play","count"].includes(S.mode))return;S.prev=S.mode;S.mode="paused";Sfx.windLevel(.004);document.body.classList.remove("playing");showPanel("pausePanel");}
+function pauseGame(){if(S.mode==="paused"&&window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showPanel("pausePanel");return;}if(!["play","count"].includes(S.mode))return;S.prev=S.mode;S.mode="paused";Sfx.windLevel(.004);document.body.classList.remove("playing");showPanel("pausePanel");}
 function resumeGame(){if(S.mode!=="paused")return;
   // countdown running: cancel it back to the pause panel (the sim is still frozen)
   if(window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showPanel("pausePanel");return;}
   const doResume=()=>{S.mode=S.prev;Sfx.click();document.body.classList.add("playing");showPanel(null);};
   showPanel(null);
-  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume});else doResume();   // 3-2-1: the sim stays "paused" until the last light turns
+  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>showPanel("pausePanel")});else doResume();   // 3-2-1: the sim stays "paused" until the last light turns
 }
 function quitToMenu(){S.mode="menu";Sfx.click();document.body.classList.remove("playing");attract();showPanel("menu");best();}
 function attract(){ /* menu background: the dragon flies the course on autopilot */
@@ -1465,6 +1465,7 @@ function applyQuality(){
 // own QUALITY ladder (2 = shadows + full bloom, 1 = half, 0 = none).
 if(window.DSDAGfx){
   const gfxToQuality=(P)=>{QUALITY=P.tier==='low'?0:P.tier==='mid'?1:(isMobile?1:2);applyQuality();};
+  gfxToQuality(DSDAGfx.profile('dragon-slalom'));   // honor the saved setting on load — the choice should stick across reloads
   DSDAGfx.watch({game:'dragon-slalom',onLow:gfxToQuality});
   DSDAGfx.onChange(gfxToQuality);
   DSDAGfx.button(document.getElementById('gfxBtn'),'dragon-slalom');

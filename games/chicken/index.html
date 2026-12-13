@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=37" defer></script><!-- shared controller support (games/gamepad.js) -->
-<script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2a1a12">
 <meta name="description" content="CHICKEN — a pixel-voxel farm crossing from the DS-DA.CA arcade. One life on the endless Long Road, a Daily Road, unlockable birds and six story farms.">
@@ -2507,13 +2507,13 @@ for(const b of document.querySelectorAll('#dpad button')){
 document.querySelector('#dpad .mid').innerHTML=ic('CHICK','chick',22);
 
 /* ---------------- buttons ---------------- */
-function pauseGame(){if(state!=='playing')return;$('btn-pause-map').textContent=MODE==='story'?'MAP':'MENU';setState('paused','scr-pause');}
+function pauseGame(){if(state==='paused'&&window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();$('scr-pause').classList.add('active');return;}if(state!=='playing')return;$('btn-pause-map').textContent=MODE==='story'?'MAP':'MENU';setState('paused','scr-pause');}
 function resumeGame(){if(state!=='paused')return;
   // countdown running: cancel it back to the pause screen (the sim is still frozen)
   if(window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();$('scr-pause').classList.add('active');return;}
   const doResume=()=>{inv=Math.max(inv,killT>0?999:.6);setState('playing',null);if(radioWasPlaying&&typeof DSDARadio!=='undefined'){DSDARadio.play();radioWasPlaying=false;}};
   $('scr-pause').classList.remove('active');
-  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume});else doResume();   // 3-2-1: the .6s of invulnerability starts when play actually resumes
+  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>$('scr-pause').classList.add('active')});else doResume();   // 3-2-1: the .6s of invulnerability starts when play actually resumes
 }
 function toggleMute(){Audio.unlock();Audio.setMuted(!SAVE.muted);renderMute();}
 function renderMute(){

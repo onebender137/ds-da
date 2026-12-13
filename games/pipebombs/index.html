@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=37" defer></script><!-- shared controller support (games/gamepad.js) -->
-<script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#04101a">
 <meta name="description" content="PIPEBOMBS — a neon pipe-yard bomber from the DS-DA.CA arcade. Light the fuse, purge the leaks, ride the pressure out.">
@@ -2587,6 +2587,7 @@ function refreshBestLine(){
   $('bestLine').textContent=best.score>0?('BEST '+fmt(best.score)+' · SECTOR '+String(best.sector).padStart(2,'0')):'NO RUNS ON RECORD — THE PIPES AWAIT';
 }
 function pauseGame(){
+  if(state==='paused'&&window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showOv('ovPause');return;}
   if(state!=='playing')return;
   setState('paused');resetStick();
   $('pauseStats').textContent='S'+String(sectorIndex+1).padStart(2,'0')+' · '+fmt(score)+' PTS · '+lives+' LIVES';
@@ -2604,7 +2605,7 @@ function resumeGame(){
   if(window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showOv('ovPause');return;}
   const doResume=()=>{setState('playing');showOv(null);sfx.ui();};
   showOv(null);
-  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume});else doResume();   // 3-2-1: the 60 Hz stepper stays parked until the last light turns
+  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>showOv('ovPause')});else doResume();   // 3-2-1: the 60 Hz stepper stays parked until the last light turns
 }
 function restartSector(){
   if(challengeOn()||!simState)return;              // a challenge run has no do-overs

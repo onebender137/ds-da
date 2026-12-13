@@ -13,10 +13,15 @@
  * light, and calls onDone when the last light turns. The cabinet's onDone does
  * the actual state flip, so the sim resumes exactly one frame later.
  * stop() cancels (re-pause mid-count) — the cabinet re-shows its pause card.
+ * While the count is active, a hidden tab or a blurred window cancels it on
+ * its own via opts.onCancel (the cabinet re-shows the pause card the same way
+ * as a manual cancel), so a player can't come back to an already-running sim
+ * with no pause card — rAF is frozen while the tab is hidden, and a t0-based
+ * count would otherwise fire onDone on the first frame back.
  * The radio is untouched: this overlay is display + blips only. */
 window.DSDACountdown = (function () {
   let el = null, numEl = null, raf = 0, active = false;
-  let t0 = 0, secs = 3, last = 4, onDone = null, onTick = null, actx = null;
+  let t0 = 0, secs = 3, last = 4, onDone = null, onTick = null, onCancel = null, actx = null;
 
   function beep(f) {
     try {
@@ -40,6 +45,8 @@ window.DSDACountdown = (function () {
     numEl.style.cssText = 'font:800 96px/1 "Segoe UI",system-ui,sans-serif;color:#fff;text-shadow:0 0 24px rgba(201,162,39,.9),0 4px 18px rgba(0,0,0,.6);opacity:0;';
     el.appendChild(numEl);
     document.body.appendChild(el);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('blur', onBlur);
     if (!document.getElementById('dsda-cd-css')) {
       const st = document.createElement('style'); st.id = 'dsda-cd-css';
       st.textContent = '@keyframes dsda-cd-pop{0%{transform:scale(1.6);opacity:0}18%{transform:scale(1);opacity:1}80%{opacity:1}100%{opacity:.15}}';
@@ -53,6 +60,17 @@ window.DSDACountdown = (function () {
     numEl.style.animation = 'dsda-cd-pop .95s ease-out';
   }
   function hide() { if (el) el.style.display = 'none'; }
+  function cancel() {
+    if (!active) return;
+    active = false;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    const c = onCancel; onDone = null; onTick = null; onCancel = null;
+    hide();
+    if (c) c();
+  }
+  function onVis() { if (active && document.hidden) cancel(); }
+  function onBlur() { if (active) cancel(); }
   function frame(ts) {
     if (!active) return;
     const left = secs - (ts - t0) / 1000;
@@ -71,7 +89,7 @@ window.DSDACountdown = (function () {
       opts = opts || {};
       this.stop();
       ensure();
-      secs = opts.seconds || 3; onDone = opts.onDone || null; onTick = opts.onTick || null;
+      secs = opts.seconds || 3; onDone = opts.onDone || null; onTick = opts.onTick || null; onCancel = opts.onCancel || null;
       el.style.display = 'flex';
       active = true; last = 4; t0 = performance.now();
       raf = requestAnimationFrame(frame);
