@@ -983,9 +983,10 @@ function renderBoardList(el,top,me){
 async function submitScore(initials,sc){
   if(!sc||sc<=0)return 'local';
   if(sc<=(lastPosted||0))return 'ok';
-  const inits=cleanInits(initials||getInits());
-  if(!inits){setInits('YOU');}
-  saveLocal(inits,sc);
+  const member=memberHandle();
+  const inits=cleanInits(member?DSDA.memberInits():(initials||getInits()));
+  saveLocal(inits||'???',sc);
+  if(!inits)return 'local';  // signed-out with no initials: keep it local, never post as 'YOU'
   try{
     const r=await fetchTimeout(BOARD_API+'/score',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({initials:inits,score:Math.round(sc),secret:SCORE_SECRET,game:GAME_ID})},5000);
