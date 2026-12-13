@@ -1331,7 +1331,9 @@
       if (!rightHit) return { side: 'right', top: 10 };
       if (!leftHit) return { side: 'left', top: 10 };
       var h = Math.max(rightHit.getBoundingClientRect().bottom, leftHit.getBoundingClientRect().bottom);
-      return { side: 'right', top: h + 8 };
+      var top = h + 8;
+      if (top > window.innerHeight * 0.4) top = 10;  // clamp: never bury the pill mid-screen — fall back to top-right
+      return { side: 'right', top: top };
     };
     var pillTick = function () {
       var show = document.body && !document.hidden && menuActive() && !board.open && !guideLoading && !guidePending &&
