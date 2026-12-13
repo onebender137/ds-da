@@ -473,7 +473,7 @@
 <noscript><p style="position:fixed;top:40%;width:100%;text-align:center">JavaScript is required.</p></noscript>
 
 <script src="sim.js?v=1"></script>
-<script src="../gfx.js?v=2"></script>
+<script src="../gfx.js?v=3"></script>
 <script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
 <script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 
@@ -2842,8 +2842,20 @@ try {
   boot();
 } catch (err) {
   window.__bootErr = (err && err.stack) || String(err);
-  elBootErr.classList.remove('hidden');
-  elBootErr.textContent = window.__bootErr;
+  var bootMsg = String((err && err.message) || err);
+  if (/webgl|context|three/i.test(bootMsg) && window.DSDAGfx) {
+    // gfx.js shows the shared "3D graphics are paused" overlay for WebGL
+    // failures — only flash the raw box if that overlay never appears.
+    setTimeout(function () {
+      if (!document.getElementById('dsda-gl-paused')) {
+        elBootErr.classList.remove('hidden');
+        elBootErr.textContent = window.__bootErr;
+      }
+    }, 1600);
+  } else {
+    elBootErr.classList.remove('hidden');
+    elBootErr.textContent = window.__bootErr;
+  }
 }
 </script>
 <script src="../arcade-social.js?v=31"></script>

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2b1b5e">
@@ -1602,7 +1602,14 @@ setTimeout(()=>loaderEl.classList.add('hidden'),350);
 }catch(err){
   console.error(err);
   const msg=(err&&err.message)||'Unknown error';
-  window.__nerdsFail('😢 The nerds couldn’t boot.<br><span style="font-family:Nunito;font-size:14px;color:#fff4e0">'+msg.replace(/</g,'&lt;')+'</span>');
+  if(/webgl|context/i.test(msg)&&window.DSDAGfx){
+    // gfx.js owns the shared "3D graphics are paused" screen for WebGL
+    // failures — don't stack the loader fault on top of it (the CDN hint
+    // is only right for library-load failures, checked the other path).
+    setTimeout(()=>{ if(!document.getElementById('dsda-gl-paused')) window.__nerdsFail('😢 The nerds couldn’t boot.<br><span style="font-family:Nunito;font-size:14px;color:#fff4e0">'+msg.replace(/</g,'&lt;')+'</span>'); },1600);
+  } else {
+    window.__nerdsFail('😢 The nerds couldn’t boot.<br><span style="font-family:Nunito;font-size:14px;color:#fff4e0">'+msg.replace(/</g,'&lt;')+'</span>');
+  }
 }
 </script>
 

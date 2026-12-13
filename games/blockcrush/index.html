@@ -10,7 +10,7 @@ DEPLOYMENT:
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0620">
@@ -499,7 +499,7 @@ details[open] summary::after{transform:rotate(180deg)}
     <div id="veilErr"></div>
     <div id="veilActions">
       <button class="btn ghost" onclick="location.reload()">RETRY</button>
-      <a class="btn ghost" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" target="_blank" rel="noopener">GET three.module.js ↗</a>
+      <a class="btn ghost" href="/games/">BACK TO ARCADE</a>
     </div>
   </div>
 </div>
@@ -546,14 +546,16 @@ loadEngine().then(mod=>{
   try{ launch(mod); window.__bcReady=true; }
   catch(e){
     console.error(e);
-    bootFail('The engine loaded, but WebGL could not start.<br><br>Enable hardware acceleration, update the browser, or try a different device.');
+    // gfx.js shows the shared "3D graphics are paused" overlay for WebGL
+    // failures — only keep the cabinet veil if that overlay never appears.
+    const fail=()=>bootFail('The engine loaded, but WebGL could not start.<br><br>Enable hardware acceleration, update the browser, or try a different device.');
+    if(window.DSDAGfx){ setTimeout(()=>{ if(!document.getElementById('dsda-gl-paused')) fail(); },1600); }
+    else fail();
   }
 }).catch(err=>{
   if(err&&err.message==='no-webgl') bootFail('This browser does not support WebGL, which Block Crush needs to render its 3D board.');
   else bootFail(`The 3D engine could not be loaded.<br><br>
-    <b>Best fix for your website:</b> download <code>three.module.js</code> using the button below and upload it <b>next to this HTML file</b>. The game will then use your local copy — no CDN needed.<br><br>
-    <b>Preview boxes</b> often block external scripts. Test on your live HTTPS site for the real result.<br><br>
-    <b>Strict CSP:</b> allow <code>cdn.jsdelivr.net</code>, <code>unpkg.com</code> and <code>esm.sh</code>, or self-host the engine file.`);
+    Check your connection and try again. If it keeps happening, a strict ad blocker or content filter may be stopping the game's libraries.`);
 });
 
 /* ======================================================================
