@@ -141,7 +141,7 @@
     var me = S.me;
     if (!tok() || !me) {
       var g = el('div', 'gate'); g.appendChild(document.createTextNode('Reading is free. '));
-      var a = el('a', null, 'Sign in on your card'); a.href = '/account/'; g.appendChild(a); g.appendChild(document.createTextNode(' to shout.'));
+      var a = el('a', null, 'Sign in'); a.href = '/account/'; g.appendChild(a); g.appendChild(document.createTextNode(' to shout.'));
       ft.appendChild(g); R.in = null; return;
     }
     if (!me.wallet_linked) {
