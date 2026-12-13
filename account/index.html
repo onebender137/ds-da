@@ -3217,12 +3217,16 @@
 
   // ---- load the card (owner view) ----
   function loadCard() {
-    // signed in via a ?next=… return link (e.g. ADD FRIEND / TIP on someone's card
-    // while signed out): go back to where the player was headed. Same-origin
-    // paths only — must start with "/" and not "//" (protocol-relative escape).
+    // signed in via a ?next=… return link (e.g. ADD FRIEND / TIP on someone's
+    // card while signed out): go back to where the player was headed. Resolve
+    // against the origin and require the SAME origin — this rejects "//host",
+    // "/\host" (browsers fold "\" to "/"), and absolute "https://…" escapes.
     try {
       var nx = new URLSearchParams(location.search).get('next');
-      if (nx && nx.charAt(0) === '/' && nx.indexOf('//') !== 1) { location.replace(nx); return; }
+      if (nx) {
+        var u = new URL(nx, location.origin);
+        if (u.origin === location.origin) { location.replace(u.pathname + u.search + u.hash); return; }
+      }
     } catch (e) {}
     show('loading');
     window.DSDA.account.pull().then(function (sync) {
