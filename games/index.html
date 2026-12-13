@@ -106,7 +106,7 @@
       /* phones: the pills drop below the cabinets (JS moves the node to <body>), strip stays one line */
       body > .arcade-pass { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(62px + env(safe-area-inset-bottom));
         z-index: 7; width: max-content; max-width: 96vw; transition: opacity 0.45s ease; gap: 6px; }
-      body > .arcade-pass button, body > .arcade-pass a { background: rgba(10, 22, 40, 0.82); padding: 8px 10px; font-size: 0.66rem;
+      body > .arcade-pass button, body > .arcade-pass a { background: rgba(10, 22, 40, 0.94); padding: 8px 10px; font-size: 0.66rem;
         letter-spacing: 1px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
       #zooming .arcade-pass, body.zooming .arcade-pass { opacity: 0; pointer-events: none; }
       @media (max-width: 640px) {
@@ -231,6 +231,10 @@
       }
       @media (max-width: 640px) {
         .card { width: min(280px, 86vw); padding: 14px 14px 16px; }
+        /* long tags (MYCO's "PHYSICS MERGE PUZZLE · DAILY JAR") must not wrap to two
+           lines on phones — a taller card dips into the bottom pill bar; shrink +
+           truncate to one line instead */
+        .card .tag { font-size: 0.58rem; letter-spacing: 1.6px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .card .desc { display: none; }
         .arcade-stats { gap: 16px; padding: 10px 18px; }
         .arcade-stat { gap: 8px; }
@@ -258,6 +262,9 @@
         .arcade-stats .arcade-pass > .champ-ticker { flex: 0 1 360px; width: 360px; }
       }
       @media (max-width: 640px) { .gfx-pill { display: none !important; } }
+      /* phones: the header GFX pill is hidden, so the pill row carries its own GFX entry */
+      #gfxPass { display: none; }
+      @media (max-width: 640px) { #gfxPass { display: inline-flex; } }
       /* hero slot: the live bounty, else the featured cabinet */
       .hero { display: flex; align-items: center; gap: 14px; text-decoration: none; cursor: pointer;
         padding: 9px 10px 9px 18px; border-radius: 999px; font-family: 'Inter', system-ui, sans-serif; color: #fafaf8;
@@ -306,7 +313,8 @@
       .gt .stats b { color: #fafaf8; }
       .gt .gp { margin-top: auto; padding-top: 10px; font-size: 0.66rem; font-weight: 700; letter-spacing: 3px; color: #c9a227; }
       @media (max-width: 640px) {
-        #grid { padding: 6px 10px 120px; }
+        /* bottom padding clears the measured bar AND the folded radio dock (42px + slack), so the last row's PLAY is tappable */
+        #grid { padding: 6px 10px calc(var(--hallbar, 169px) + 54px + env(safe-area-inset-bottom, 0px)); }
         .grid-in { grid-template-columns: repeat(2, 1fr); gap: 10px; }
         .gt .gd { display: none; }
         .gt .gn { font-size: 0.92rem; }
@@ -360,7 +368,7 @@
         .arcade-pass { gap: 6px; }
         .arcade-pass button, .arcade-pass a { padding: 4px 9px; font-size: 0.58rem; letter-spacing: 1px; }
         /* grid: more, tighter cards — art, name, tagline, PLAY; no dead space */
-        #grid { padding: 14px 14px 24px; }
+        #grid { padding: 14px 14px calc(64px + env(safe-area-inset-bottom, 0px)); }
         .grid-in { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
         .gt .gi { aspect-ratio: 16 / 9; }
         .gt .gb { padding: 6px 9px 8px; gap: 1px; }
@@ -395,7 +403,8 @@
         display:flex;flex-direction:column;gap:5px;box-shadow:0 5px 18px rgba(0,0,0,0.42);
         color:#e8e8f5;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}
       #radioBox.dsda-radio .radio-np-trk{color:#6ea8ff;}
-      @media (max-width: 700px) { #radioBox.dsda-radio { bottom: calc(106px + env(safe-area-inset-bottom)); } }
+      /* the dock rides above the measured bottom bar (--hallbar), never on top of the pills */
+      @media (max-width: 700px) { #radioBox.dsda-radio { bottom: calc(var(--hallbar, 169px) + 8px + env(safe-area-inset-bottom, 0px)); } }
       body.zooming #radioBox { opacity: 0; pointer-events: none; transition: opacity .3s; }
     </style>
     <div id="grid" aria-label="All arcade games"><div class="grid-in" id="gridIn"></div></div>
@@ -442,6 +451,7 @@
                 <a id="cardLink" href="../account/">🎴 Your Card</a>
                 <button id="viewBtn" class="view-pill" title="Switch between the 3D hall and a plain grid"><span class="vi">▦</span> <span class="vl">Grid</span></button>
                 <button id="gfxBtn" class="gfx-pill" title="Graphics quality: Auto / High / Low">GFX</button>
+                <button id="gfxPass" title="Graphics quality: Auto / High / Low">GFX</button>
             </div>
         </div>
         </div>
@@ -512,10 +522,10 @@
     })();
     </script>
     <div id="passOv" role="dialog" aria-modal="true" aria-label="Your arcade passport"><div class="pp" id="passPanel"></div></div>
-    <script src="arcade-social.js?v=31"></script>
+    <script src="arcade-social.js?v=32"></script>
     <script src="arcade-notify.js?v=6" defer></script>
     <script src="osk.js?v=1" defer></script><!-- on-screen keyboard: shoutbox typing with a pad -->
-    <script src="shoutbox.js?v=1" defer></script><!-- 📣 hall shoutbox (pill + room) -->
+    <script src="shoutbox.js?v=3" defer></script><!-- 📣 hall shoutbox (pill + room) -->
     <script>
     /* Live score ticker: fed by the champ watch in arcade-social.js (DSDA:boards). */
     (function () {
@@ -632,7 +642,7 @@
     <script>
       // Live play counters — totals aggregated from each game's leaderboard
       (function () {
-        var boards = ['dropblock/leaderboard.json', 'shatterblock/leaderboard.json', 'popper/leaderboard.json', 'slipstream/leaderboard.json', 'stunts/leaderboard.json', 'blockcrush/leaderboard.json', 'plumber-bob/leaderboard.json', 'dragon-slalom/leaderboard.json', 'tappycat/leaderboard.json', 'angry-nerds/leaderboard.json', 'neon-circuit/leaderboard.json', 'cookie-frog/leaderboard.json', 'beaverz/leaderboard.json', 'poke-it/leaderboard.json', 'pipebombs/leaderboard.json', 'chicken/leaderboard.json', 'links/leaderboard.json', 'hustlers/leaderboard.json', 'bioblocks/leaderboard.json', 'checkmate/leaderboard.json'];
+        var boards = ['dropblock/leaderboard.json', 'shatterblock/leaderboard.json', 'popper/leaderboard.json', 'slipstream/leaderboard.json', 'stunts/leaderboard.json', 'blockcrush/leaderboard.json', 'plumber-bob/leaderboard.json', 'dragon-slalom/leaderboard.json', 'tappycat/leaderboard.json', 'angry-nerds/leaderboard.json', 'neon-circuit/leaderboard.json', 'cookie-frog/leaderboard.json', 'beaverz/leaderboard.json', 'poke-it/leaderboard.json', 'pipebombs/leaderboard.json', 'chicken/leaderboard.json', 'links/leaderboard.json', 'hustlers/leaderboard.json', 'bioblocks/leaderboard.json', 'checkmate/leaderboard.json', 'myco-merge/leaderboard.json'];
         Promise.all(boards.map(function (url) {
           return fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return null; });
         })).then(function (results) {
@@ -705,7 +715,7 @@
       })();
     </script>
 
-    <script src="gfx.js?v=2"></script>
+    <script src="gfx.js?v=3"></script>
     <script type="module">
       import * as THREE from './three.module.js';
       // Disable the bfcache (back/forward cache) so the mobile browser back
@@ -726,13 +736,13 @@
 
       const GAMES = [
         {
-          id: 'dropblock', name: 'DropBlock', tag: 'Tetris \u00d7 Match-3',
+          id: 'dropblock', name: 'DropBlock', tag: 'Falling-Block \u00d7 Match-3',
           desc: 'Candy blocks fall one at a time \u2014 steer, stack, and clear runs of three. Chain reactions multiply your score.',
           shot: 'dropblock/screenshot.png', url: 'dropblock/',
           board: 'dropblock/leaderboard.json', dark: false, accent: 0xff5fa2
         },
         {
-          id: 'shatterblock', name: 'ShatterBlock', tag: 'Breakout, die-hard',
+          id: 'shatterblock', name: 'ShatterBlock', tag: 'Brick Breaker, die-hard',
           desc: 'Twenty levels of bricks and eight power-ups. Levels 11\u201320 are a wall only fast reflexes get through.',
           shot: 'shatterblock/screenshot.png', url: 'shatterblock/',
           board: 'shatterblock/leaderboard.json', dark: false, accent: 0x38bdf8
@@ -744,7 +754,7 @@
           board: 'popper/leaderboard.json', dark: false, accent: 0x00e5ff
         },
         {
-          id: 'slipstream', name: 'Slipstream', tag: 'Burnout-Style Highway Draft',
+          id: 'slipstream', name: 'Slipstream', tag: 'High-Speed Highway Draft',
           desc: 'The car drives itself — steer left and right, tuck in behind traffic to slipstream and surge, dodge construction dirt, barriers and pedestrians. Fastest time to the flag wins. Radio on, windows down.',
           shot: 'slipstream/screenshot.png', url: 'slipstream/',
           board: 'slipstream/leaderboard.json', dark: false, accent: 0xff8a3c
@@ -756,7 +766,7 @@
           board: 'stunts/leaderboard.json', dark: false, accent: 0x4ade80
         },
         {
-          id: 'blockcrush', name: 'BlockCrush', tag: 'Candy-Crush · Neon Match-3',
+          id: 'blockcrush', name: 'BlockCrush', tag: 'Combo Match-3 \u00b7 Neon',
           desc: 'Crush neon blocks — match 3+, forge Blasters, Novas and Prisms, chain mega combos and ride FEVER ×2 through a never-ending level frontier. The classic candy match-3, our take.',
           shot: 'blockcrush/screenshot.png', url: 'blockcrush/',
           board: 'blockcrush/leaderboard.json', dark: false, accent: 0xff4757
@@ -801,7 +811,7 @@
           id: 'beaverz', name: 'Beaverz', tag: 'Dam Warfare \u00b7 Turn-Based Artillery',
           desc: 'Two beaver squads, one river, eleven weapons and a valley you can blow to pieces. Read the wind, charge the shot, and run before the Dam Buster goes. Play the AI or pass the controls for a local duel.',
           shot: 'beaverz/screenshot.png', url: 'beaverz/',
-          board: null, note: 'vs AI \u00b7 local 2-player duel', dark: false, accent: 0xffb020
+          board: 'beaverz/leaderboard.json', dark: false, accent: 0xffb020
         },
         {
           id: 'poke-it', name: 'Poke It', tag: 'Balloon Pop Puzzle \u00b7 Six Skies',
@@ -823,7 +833,7 @@
         },
         {
           id: 'chicken', name: 'Chicken', tag: 'Endless Farm Road · Daily · Coop',
-          desc: 'A Crossy Road take on the farm: one life on the endless Long Road, zones that turn to night and storm, a Daily Road for everyone, corn to unlock rooster, duck, penguin, turkey, Robo-Hen and the Golden Hen — plus six story farms. Keyboard, gamepad or touch.',
+          desc: 'A road-crossing dash across the farm: one life on the endless Long Road, zones that turn to night and storm, a Daily Road for everyone, corn to unlock rooster, duck, penguin, turkey, Robo-Hen and the Golden Hen — plus six story farms. Keyboard, gamepad or touch.',
           shot: 'chicken/screenshot.png', url: 'chicken/',
           board: 'chicken/leaderboard.json', dark: false, accent: 0x8de680
         },
@@ -844,6 +854,12 @@
           desc: 'Beat the AI on your board, in your piece set, against the clock. Pick your aesthetic, unlock rarer boards and pieces with wins, post your score — or take on a friend in online 1v1.',
           shot: 'checkmate/screenshot.png', url: 'checkmate/',
           board: 'checkmate/leaderboard.json', dark: false, accent: 0x8b5cf6
+        },
+        {
+          id: 'myco-merge', name: 'MYCO MERGE', tag: 'Physics Merge Puzzle · Daily Jar',
+          desc: 'Drop spores into a glass jar. Two alike fuse into the next mushroom, from Spore up through eleven tiers to the Great Toadstool. Keep the jar under the line, shake it loose when you\u2019re stuck, and chase the same Daily Jar as everyone else.',
+          shot: 'myco-merge/screenshot.png', url: 'myco-merge/',
+          board: 'myco-merge/leaderboard.json', dark: false, accent: 0x5affc8
         },
         {
           id: 'soon', name: 'Coming Soon', tag: 'Next game in development',
@@ -1866,7 +1882,18 @@
       function projY(x, y, z) { _pv.set(x, y, z).project(camera); return (-_pv.y * 0.5 + 0.5) * window.innerHeight; }
       function setCam(dist, lookY) { camera.position.set(state.camX, 1.42, dist); camera.lookAt(state.camX, lookY, 0); camera.updateMatrixWorld(); }
       function topLimit() { const el = document.getElementById('hallTop'); return el ? el.getBoundingClientRect().bottom + 14 : 80; }
-      function bottomLimit() { return window.innerHeight - (isPhone() ? 132 : 18) - SLIM_H; }
+      // The measured hall bottom bar (pills; published as --hallbar) plus the radio
+      // dock that rides above it. The 3D view's card baseline and camera fit both
+      // clear this — the same clearance the grid view gets via CSS (scroll-padding
+      // + dock bottom), so a selected card never dips under the bar or the dock.
+      function hallClearance() {
+        let bar = 0;
+        try { bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hallbar')) || 0; } catch (e) {}
+        let dock = 0;
+        try { const rb = document.getElementById('radioBox'); dock = rb ? rb.offsetHeight : 0; } catch (e) {}
+        return Math.max(132, bar + 16, bar + 8 + dock + 8);
+      }
+      function bottomLimit() { return window.innerHeight - (isPhone() ? hallClearance() : 18) - SLIM_H; }
       function fitCamera() {
         if (state.phase !== 'hall') return;
         const tl = topLimit(), bl = bottomLimit();
@@ -1908,7 +1935,7 @@
         if (!visible.length) return;
         // one baseline for every visible card: the card's BOTTOM sits there, so an
         // opened card (description) grows upward over its cabinet instead of off-screen
-        let base = h - (isPhone() ? 132 : 18);
+        let base = h - (isPhone() ? hallClearance() : 18);
         visible.forEach(v => { base = Math.min(base, v.y + SLIM_H); });
         visible.forEach(v => {
           v.c.card.style.left = v.x + 'px';
@@ -1927,5 +1954,29 @@
   <div id="radioBox"></div>
   <script src="../radio/radio.js?v=13"></script>
   <script>try { DSDARadio.init({ mount: 'radioBox', manifest: '../radio/stations.json' }); } catch (e) {}</script>
+  <script>
+  /* The hall's bottom bar (ticker + pills) changes height with its content, so measure it and
+     publish --hallbar. #grid's scroll padding and the radio dock's bottom both read it, so the
+     last card row and the dock never sit under the bar (62px = the pill row's fixed bottom offset). */
+  (function () {
+    function measure() {
+      var pass = document.querySelector('body > .arcade-pass');
+      if (!pass || !pass.offsetHeight) return;
+      document.documentElement.style.setProperty('--hallbar', (pass.offsetHeight + 62) + 'px');
+    }
+    window.addEventListener('resize', measure);
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(measure), seen = null;
+      setInterval(function () {
+        var pass = document.querySelector('body > .arcade-pass');
+        if (pass && pass !== seen) { seen = pass; ro.observe(pass); }   /* the node moves to <body> on phones after boot */
+      }, 2000);
+    }
+    setTimeout(measure, 400); setTimeout(measure, 1500);
+  })();
+  /* Phone GFX pill: cycles the shared graphics setting (works in the grid fallback too —
+     the 3D wiring only runs when WebGL boots; the live scene listens via onChange). */
+  try { DSDAGfx.button(document.getElementById('gfxPass'), 'arcade'); } catch (e) {}
+  </script>
 </body>
 </html>

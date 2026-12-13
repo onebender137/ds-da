@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <meta name="theme-color" content="#10061f" />
 <title>NEON CIRCUIT — RC Combat Racing · DSDA Arcade</title>
@@ -2375,7 +2376,13 @@ function poseShowroom(dt,t){const p=cars[0];showroomSpin=Math.max(0,showroomSpin
  p.h+=dt*(.32+showroomSpin*2.2);cars.forEach(c=>{const pr=c.pr||project(c.x,c.z,null);carVisual(c,dt,t,surfaceY(Track.data,pr),0,0)})}
 function enterTitle(){endChallenge();clearInput();Game.paused=false;if(Track&&Game.built!==0){}if(Track)placeShowroom();renderTitle();setState("title");setTimeout(()=>{const b=$(incomingChallenge()?"chalBtn":hasRun()?"contBtn":"startBtn");if(b&&!coarse)b.focus({preventScroll:true})},50)}
 function pause(){if(Game.paused||!["race","countdown"].includes(Game.state))return;Game.paused=true;clearInput();setState("pause");$("pMute").textContent=save.muted?"🔇 SOUND OFF":"🔊 SOUND ON";AudioSys.click()}
-function resume(){if(!Game.paused)return;Game.paused=false;clearInput();setState("race");AudioSys.click();focusCanvas()}
+function resume(){if(!Game.paused)return;
+  // countdown running: cancel it back to the pause screen (the sim is still frozen)
+  if(window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();$("pauseScreen").classList.add("show");return;}
+  const doResume=()=>{Game.paused=false;clearInput();setState("race");AudioSys.click();focusCanvas();};
+  $("pauseScreen").classList.remove("show");
+  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>$("pauseScreen").classList.add("show")});else doResume();   // 3-2-1: Game.paused stays true until the last light turns
+}
 function newGame(){save=Object.assign(freshSave(),{car:save.car,diff:save.diff,autoGas:save.autoGas,muted:save.muted,cam:save.cam,gfx:save.gfx,steer:save.steer,bestScore:save.bestScore});persist();renderGarage();setState("garage")}
 
 /* ---------- UI bindings ---------- */
@@ -2459,7 +2466,7 @@ if(/[?&]test=1/.test(location.search))window.__G={
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=31"></script>
+  <script src="../arcade-social.js?v=32"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;

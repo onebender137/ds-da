@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<title>ShatterBlock — Arkanoid, Reborn</title>
+<title>ShatterBlock — Brick Breaker, Reborn</title>
 <!-- link-share card (iMessage/Telegram/X) -->
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://ds-da.ca/games/shatterblock/" />
@@ -16,14 +17,14 @@
 <meta name="twitter:title" content="Play ShatterBlock at ds-da.ca" />
 <meta name="twitter:description" content="Twenty levels of bricks and falling power-ups — lasers, multi-ball, sticky catch. Clear 10, then the ball keeps speeding up: only the die-hard make it to 20. The classic breaker, our take." />
 <meta name="twitter:image" content="https://ds-da.ca/games/shatterblock/og.png" />
-<meta name="description" content="Twenty levels of bricks and falling power-ups — lasers, multi-ball, sticky catch. The classic Arkanoid breaker, our take. Play free in your browser." />
+<meta name="description" content="Twenty levels of bricks and falling power-ups — lasers, multi-ball, sticky catch. The classic brick breaker, our take. Play free in your browser." />
 <link rel="canonical" href="https://ds-da.ca/games/shatterblock/" />
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "VideoGame",
   "name": "ShatterBlock",
-  "description": "Twenty levels of bricks and falling power-ups — lasers, multi-ball, sticky catch. The classic Arkanoid breaker, our take. Play free in your browser.",
+  "description": "Twenty levels of bricks and falling power-ups — lasers, multi-ball, sticky catch. The classic brick breaker, our take. Play free in your browser.",
   "url": "https://ds-da.ca/games/shatterblock/",
   "image": "https://ds-da.ca/games/shatterblock/og.png",
   "genre": "Action",
@@ -535,7 +536,7 @@
 <div id="combotxt"></div>
 <div id="titleBox" class="panel">
   <h1>SHATTER<span>BLOCK</span></h1>
-  <p>ARKANOID, REBORN</p>
+  <p>BRICK BREAKER, REBORN</p>
 </div>
 <div id="hud" class="panel">
   <div class="stat"><span>SCORE</span><b id="score">0</b></div>
@@ -563,13 +564,14 @@
   <h1 class="menu-title" aria-label="SHATTERBLOCK">
     <span class="lt" style="animation-delay:0s">S</span><span class="lt" style="animation-delay:.06s">H</span><span class="lt" style="animation-delay:.12s">A</span><span class="lt" style="animation-delay:.18s">T</span><span class="lt" style="animation-delay:.24s">T</span><span class="lt" style="animation-delay:.30s">E</span><span class="lt" style="animation-delay:.36s">R</span><span class="lt" style="animation-delay:.42s">B</span><span class="lt" style="animation-delay:.48s">L</span><span class="lt" style="animation-delay:.54s">O</span><span class="lt" style="animation-delay:.60s">C</span><span class="lt" style="animation-delay:.66s">K</span>
   </h1>
-  <p class="menu-tag">ARKANOID, REBORN — DSDA GAMES</p>
+  <p class="menu-tag">BRICK BREAKER, REBORN — DSDA GAMES</p>
   <p class="menu-best" id="menuBest"></p>
   <canvas id="menuPaddleCv" width="240" height="76"></canvas>
   <div class="menu-btns">
     <button id="menuStart" class="mbtn primary sel">START GAME</button>
     <button id="menuHow" class="mbtn">HOW TO PLAY</button>
     <button id="menuScores" class="mbtn">SHATTER MASTERS</button>
+    <button id="gfxBtn" class="mbtn">GFX: AUTO</button>
     <button id="menuSite" class="mbtn">BACK TO DSDA ARCADE</button>
   </div>
   <div id="howto" class="hidden">
@@ -2432,11 +2434,14 @@ function gameOver() {
 function memberHandle() { try { return (window.DSDA && DSDA.member && DSDA.member()) || ''; } catch (e) { return ''; } }
 function togglePause() {
   if (phase === 'paused') {
-    phase = pausedFrom || 'launch'; pausedFrom = null;
+    const doResume = () => {
+      phase = pausedFrom || 'launch'; pausedFrom = null;
+      sfx.resume(); AudioEngine.duck(0, 0.3);
+      if (radioWasPlaying && DSDARadio) { DSDARadio.play(); radioWasPlaying = false; }  // resume radio if it was playing
+      clock.getDelta();
+    };
     $('pause').classList.add('hidden');
-    sfx.resume(); AudioEngine.duck(0, 0.3);
-    if (radioWasPlaying && DSDARadio) { DSDARadio.play(); radioWasPlaying = false; }  // resume radio if it was playing
-    clock.getDelta();
+    if (window.DSDACountdown && DSDACountdown.start) DSDACountdown.start({ onDone: doResume, onCancel: () => $('pause').classList.remove('hidden') }); else doResume();   // 3-2-1: the sim stays 'paused' until the last light turns
   } else if (phase === 'play' || phase === 'launch') {
     pausedFrom = phase; phase = 'paused';
     $('pause').classList.remove('hidden');
@@ -2636,7 +2641,7 @@ function saveToStorage(name, s) {
 }
 
 // ---------------- share score (neon arcade card) ----------------
-const SHARE_CARD = { name: 'SHATTERBLOCK', tag: 'ARKANOID, REBORN', id: 'shatterblock', accent: 0x38bdf8 };
+const SHARE_CARD = { name: 'SHATTERBLOCK', tag: 'BRICK BREAKER, REBORN', id: 'shatterblock', accent: 0x38bdf8 };
 function shareText(s) {
   return 'I broke through level ' + level + ' with ' + s + ' in ShatterBlock — think you got what it takes to beat a Shatter Blaster Master? \ud83c\udfae';
 }
@@ -2740,7 +2745,7 @@ async function makeScoreCard(scoreLine, subLine) {
   // tagline
   x.fillStyle = 'rgba(148,163,184,0.75)';
   x.font = '600 15px "Segoe UI", system-ui, sans-serif';
-  _spacedL(x, 'ARKANOID, REBORN', 50, 138, 6);
+  _spacedL(x, 'BRICK BREAKER, REBORN', 50, 138, 6);
 
   // --- tier title badge ---
   const tier = _tierTitle(s);
@@ -2950,6 +2955,11 @@ function onKey(e) {
     return;
   }
   if (phase === 'paused') {
+    // countdown running: cancel it back to the pause card (the sim is still frozen)
+    if (window.DSDACountdown && DSDACountdown.active) {
+      if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); DSDACountdown.stop(); $('pause').classList.remove('hidden'); return; }
+      return;
+    }
     if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); togglePause(); }
     return;
   }
@@ -3164,6 +3174,7 @@ function update(dt) {
 }
 function animate() {
   rafId = requestAnimationFrame(animate);
+  if (window.DSDAGfx) DSDAGfx.frame();   // frame-time watch only — render only
   const dt = Math.min(clock.getDelta(), 0.05);
   if (dt > 0) fps = fps * 0.95 + (1 / dt) * 0.05;
   update(dt);
@@ -3192,15 +3203,28 @@ function boot() {
   // (headless software GL, very low-end devices), the game logic still runs
   // on a 2D placeholder canvas instead of crashing the whole module.
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const G = window.DSDAGfx ? DSDAGfx.profile('shatterblock') : { antialias: true, pixelRatio: Math.min(window.devicePixelRatio, 2), shadows: 'soft' };
+    renderer = new THREE.WebGLRenderer({ antialias: G.antialias });
+    renderer.setPixelRatio(G.pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = G.shadows !== 'off';
+    renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.domElement.id = 'scene';
     sceneEl = renderer.domElement;
+    // Shared graphics switch: live pixel-ratio/shadow changes + Auto step-down
+    if (window.DSDAGfx) {
+      const applyGfx = (P) => {
+        renderer.setPixelRatio(P.pixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        if (window.__sbDirLight) window.__sbDirLight.castShadow = P.shadows !== 'off' && renderer.shadowMap.enabled;
+        renderer.shadowMap.enabled = P.shadows !== 'off';
+      };
+      DSDAGfx.watch({ game: 'shatterblock', onLow: applyGfx });
+      DSDAGfx.onChange(applyGfx);
+      DSDAGfx.button(document.getElementById('gfxBtn'), 'shatterblock');
+    }
   } catch (e) {
     webglOK = false;
     renderer = null;
@@ -3228,6 +3252,7 @@ function boot() {
   scene.add(new THREE.HemisphereLight(0x4455aa, 0x0a0c14, 0.55));
   scene.add(new THREE.AmbientLight(0x404a70, 0.5));
   const dir = new THREE.DirectionalLight(0xffffff, 2.0);
+  window.__sbDirLight = dir; // shared gfx switch toggles this
   dir.position.set(6, 16, 12);
   dir.castShadow = true;
   dir.shadow.mapSize.set(1024, 1024);
@@ -3435,7 +3460,7 @@ try {
   elBootErr.textContent = window.__bootErr;
 }
 </script>
-<script src="../arcade-social.js?v=31"></script>
+<script src="../arcade-social.js?v=32"></script>
 <script src="../../radio/radio.js?v=13"></script>
 <script>
   // DSDA Radio — the shared cross-game dial (all stations, one manifest).

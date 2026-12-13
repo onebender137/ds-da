@@ -130,7 +130,7 @@
   }
 
   // ---- watch for GPU trouble ----
-  var leaving = false, glOk = false, failTimer = 0;
+  var leaving = false, glOk = false, failTimer = 0, glFailed = false;
   window.addEventListener('pagehide', function () { leaving = true; });
   window.addEventListener('webglcontextlost', function () {
     // Capture phase on window sees every in-page canvas. Backgrounded tabs and
@@ -157,12 +157,20 @@
   function onGlFail() {
     markCrash();
     if (isHall) return;   // the hall falls back to the grid on its own
+    glFailed = true;
     showPaused();
   }
 
   function showPaused() {
     if (!document.body) { document.addEventListener('DOMContentLoaded', showPaused); return; }
     if (document.getElementById('dsda-gl-paused')) return;
+    // Wording by device: phone fix-up only on touch/mobile, plain fix-up on desktop.
+    var why = isMobile
+      ? 'Your browser has switched off 3D for this site. That usually happens after a graphics crash on this phone.'
+      : 'Your browser has switched off 3D for this site. That usually happens after a graphics crash, or when hardware acceleration is turned off.';
+    var fix = isMobile
+      ? '<b>To fix it:</b> close your browser completely (swipe it away in recent apps), then open it again. We’ve set this device to low graphics so it shouldn’t happen again.'
+      : '<b>To fix it:</b> close the tab and open it again — and if it keeps happening, check that hardware acceleration is on in your browser settings. We’ve set this device to low graphics so it shouldn’t happen again.';
     var o = document.createElement('div');
     o.id = 'dsda-gl-paused';
     o.setAttribute('role', 'alertdialog');
@@ -171,8 +179,8 @@
       '<div style="max-width:380px;background:#0f1f38;border:1px solid #2a4370;border-radius:16px;padding:22px 20px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)">' +
         '<div style="font-size:34px;line-height:1;margin-bottom:8px">🕹️</div>' +
         '<div style="font-weight:800;font-size:19px;color:#ffd23f;margin-bottom:8px">3D graphics are paused</div>' +
-        '<p style="margin:0 0 10px">Your browser has switched off 3D for this site. That usually happens after a graphics crash on this phone.</p>' +
-        '<p style="margin:0 0 16px"><b>To fix it:</b> close your browser completely (swipe it away in recent apps), then open it again. We’ve set this device to low graphics so it shouldn’t happen again.</p>' +
+        '<p style="margin:0 0 10px">' + why + '</p>' +
+        '<p style="margin:0 0 16px">' + fix + '</p>' +
         '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
           '<button type="button" data-a="retry" style="font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 18px;background:#ffd23f;color:#0a1628;cursor:pointer">Try again</button>' +
           '<button type="button" data-a="hall" style="font:inherit;font-weight:700;border:1px solid #2a4370;border-radius:10px;padding:10px 18px;background:transparent;color:#e8eef8;cursor:pointer">Back to arcade</button>' +
@@ -257,5 +265,5 @@
   }
 
   window.DSDAGfx = { profile: profile, watch: watch, frame: frame, set: set, pref: pref, onChange: onChange, button: button, label: label, isMobile: isMobile,
-                     gpu: gpu, weakGpu: weakGpu, reason: reason, pinnedDpr: pinned, realDpr: dpr };
+                     gpu: gpu, weakGpu: weakGpu, reason: reason, pinnedDpr: pinned, realDpr: dpr, glFailed: function () { return glFailed; } };
 })();

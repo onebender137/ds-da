@@ -162,6 +162,13 @@
       // D-pad = move / aim; X = hold to charge; RB = jump, LB = backflip; Y = weapons; B = pause
       cursor: true, dpad: 'keys', X: 'space', RB: 'enter', LB: 'shift', Y: 'tab', B: 'esc', BACK: 'm', pause: '#btnPause'
     },
+    // MYCO MERGE: stick/D-pad ←→ aim (held keys), A = drop, X = shake the jar,
+    // START = pause (P, 3-2-1 back in), B = back out of a card. Cards are #overlay
+    // (it carries the class "pause" while the pause card is up, for the guide overlay).
+    'myco-merge': {
+      menus: ['#overlay'],
+      stick: 'lr', A: 'space', X: 'x', B: 'esc', START: 'p', BACK: 'm', pause: '#pauseBtn'
+    },
     checkmate: {
       menus: ['#menu', '#gameover', '#pause', '#boardOverlay', '#vsLobby', '#vsPause', '#vsResult', '#vsChat'],
       // stick/D-pad = board cursor, A/Enter = select + move, B/Esc = cancel,
@@ -569,7 +576,7 @@
     stunts: 'STUNTS', blockcrush: 'BlockCrush', 'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom',
     tappycat: 'TappyCat', 'angry-nerds': 'Angry Nerds', 'cookie-frog': 'Cookie Frog', beaverz: 'Beaverz',
     'neon-circuit': 'Neon Circuit', 'poke-it': 'Poke It', pipebombs: 'Pipebombs', chicken: 'Chicken', links: 'Links',
-    hustlers: 'Hustlers', bioblocks: 'Bioblocks' };
+    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE' };
   var board = { open: false, el: null, tabs: [], tab: 0, all: null, daily: null, timer: 0, at: 0 };
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function fmtN(n) { try { return Number(n).toLocaleString(); } catch (e) { return String(n); } }
@@ -1300,15 +1307,42 @@
       onGuide('GUIDE', menuActive());
     }, true);
     var pill = null;
+    // Corner placement: default top-right, but the pill must never cover a
+    // cabinet's own top controls (angry-nerds/dragon-slalom mute, blockcrush
+    // top buttons, neon-circuit pause). Probe both corners for interactive
+    // elements; flip to top-left if the right is occupied, and if BOTH corners
+    // are covered (full-width top bar) drop the pill below the barrier.
+    var pillPos = function () {
+      var W = window.innerWidth;
+      var probe = function (xs) {
+        for (var i = 0; i < xs.length; i++) {
+          var els = document.elementsFromPoint(xs[i][0], xs[i][1]) || [];
+          for (var j = 0; j < els.length; j++) {
+            var t = els[j];
+            if (t === pill) continue;
+            if (t.closest && t.closest('button, a, [role="button"], input, select')) return t;
+          }
+        }
+        return null;
+      };
+      // sample the pill's whole footprint (it is ~90x30 at the corner), not just its centre
+      var rightHit = probe([[W - 20, 20], [W - 45, 25], [W - 70, 25], [W - 45, 35]]);
+      var leftHit = probe([[20, 20], [45, 25], [70, 25], [45, 35]]);
+      if (!rightHit) return { side: 'right', top: 10 };
+      if (!leftHit) return { side: 'left', top: 10 };
+      var h = Math.max(rightHit.getBoundingClientRect().bottom, leftHit.getBoundingClientRect().bottom);
+      return { side: 'right', top: h + 8 };
+    };
     var pillTick = function () {
       var show = document.body && !document.hidden && menuActive() && !board.open && !guideLoading && !guidePending &&
         !(window.DSDAGuide && window.DSDAGuide.isOpen()) && !(window.__bbVs && window.__bbVs.active) &&
         !document.documentElement.classList.contains('dsda-pad');
+      var pos = show ? pillPos() : null;
       if (show && !pill) {
         pill = document.createElement('button');
         pill.id = 'dsda-guide-pill'; pill.type = 'button'; pill.textContent = '🏠 GUIDE';
         pill.setAttribute('aria-label', 'Open the Guide (profile, friends, leaderboards)');
-        pill.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));z-index:2147482500;' +
+        pill.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top,0px));z-index:2147482500;' +
           'padding:7px 14px;border-radius:999px;border:1px solid rgba(108,255,178,.45);background:rgba(6,14,20,.82);color:#ffd54a;' +
           'font:800 12px/1 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:.08em;cursor:pointer;' +
           '-webkit-tap-highlight-color:transparent;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 18px rgba(0,0,0,.35)';
@@ -1317,7 +1351,15 @@
         pill.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); });
         document.body.appendChild(pill);
       }
-      if (pill) pill.style.display = show ? '' : 'none';
+      if (pill) {
+        pill.style.display = show ? '' : 'none';
+        if (show) {
+          var inset = pos.side === 'right' ? 'env(safe-area-inset-right,0px)' : 'env(safe-area-inset-left,0px)';
+          pill.style.right = pos.side === 'right' ? 'calc(10px + ' + inset + ')' : 'auto';
+          pill.style.left = pos.side === 'left' ? 'calc(10px + ' + inset + ')' : 'auto';
+          pill.style.top = 'calc(' + pos.top + 'px + env(safe-area-inset-top,0px))';
+        }
+      }
     };
     setInterval(pillTick, 400);
   }

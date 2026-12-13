@@ -31,13 +31,13 @@
     'slipstream': 'Slipstream', 'stunts': 'STUNTS', 'blockcrush': 'BlockCrush',
     'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom', 'tappycat': 'TappyCat',
     'angry-nerds': 'Angry Nerds', 'neon-circuit': 'Neon Circuit', 'cookie-frog': 'Cookie Frog',
-    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate'
+    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate', 'myco-merge': 'MYCO MERGE'
   };
   var EMOJI = {
     'dropblock': '🧱', 'shatterblock': '💥', 'popper': '🍄', 'slipstream': '🏎️', 'stunts': '🚲',
     'blockcrush': '🍬', 'plumber-bob': '🪠', 'dragon-slalom': '🐉', 'tappycat': '🐱',
     'angry-nerds': '🤓', 'neon-circuit': '🏁', 'cookie-frog': '🐸', 'beaverz': '🦫', 'poke-it': '🎈',
-    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞'
+    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞', 'myco-merge': '🫙'
   };
 
   /* ---- cabinet id helpers (SHARED: Guide overlay JOIN + account frJoin) ----
@@ -115,6 +115,8 @@
     { id: 'links-pro', icon: '🏌️', name: 'Pro Tour', desc: 'Links: finish a top-difficulty course', cab: 'links' },
     { id: 'hustlers-shark', icon: '🦈', name: 'Shark Bait', desc: 'Hustlers: beat the Shark', cab: 'hustlers' },
     { id: 'hustlers-runout', icon: '🎱', name: 'Run the Table', desc: 'Hustlers: break and run', cab: 'hustlers' },
+    { id: 'myco-toadstool', icon: '🍄', name: 'Great Toadstool', desc: 'MYCO MERGE: grow the Great Toadstool', cab: 'myco-merge' },
+    { id: 'myco-15k', icon: '🫙', name: 'Full Jar', desc: 'MYCO MERGE: score 15,000', cab: 'myco-merge' },
     { id: 'checkmate-first-win', icon: '♟️', name: 'First Win', desc: 'Checkmate: beat the AI on any difficulty (practice or gauntlet)', cab: 'checkmate' },
     { id: 'checkmate-grandmaster', icon: '♛', name: 'Grandmaster', desc: 'Checkmate: beat Master (practice Master or gauntlet stage 3+)', cab: 'checkmate' },
     { id: 'checkmate-mate', icon: '💀', name: 'Checkmate', desc: 'Checkmate: win an online match by mate', cab: 'checkmate' }
@@ -396,6 +398,7 @@
       }
       case 'links': if (typeof P.to_par === 'number' && P.to_par < 0) badge('links-under'); if (lvl >= 3) badge('links-pro'); break;
       case 'hustlers': if (P.win === true && P.diff === 'shark') badge('hustlers-shark'); break;
+      case 'myco-merge': if (+P.top_tier >= 10) badge('myco-toadstool'); if (sc >= 15000) badge('myco-15k'); break;
     }
   }
 

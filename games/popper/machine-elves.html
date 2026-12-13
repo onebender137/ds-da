@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Machine Elves — DMT Ball Dribble</title>
 <!-- link-share card (iMessage/Telegram/X) -->
@@ -630,6 +631,7 @@
     <button id="menuStart" class="mbtn primary">START GAME</button>
     <button id="menuScores" class="mbtn">TOP ELVES</button>
     <button id="menuHelp" class="mbtn">INSTRUCTIONS</button>
+    <button id="gfxBtn" class="mbtn">GFX: AUTO</button>
     <button id="menuSite" class="mbtn">BACK TO DSDA ARCADE</button>
   </div>
   <div class="menu-legend" id="menuLegend"></div>
@@ -2735,12 +2737,15 @@ function backToMenu() {
 }
 function togglePause() {
   if (phase === 'paused') {
-    phase = 'play';
+    const doResume = () => {
+      phase = 'play';
+      sfx.resume();
+      clock.getDelta();
+      // resume the radio if it was playing before the pause
+      if (radioWasPlaying && typeof DSDARadio !== 'undefined') { try { DSDARadio.play(); } catch (e) {} }
+    };
     $('pause').classList.add('hidden');
-    sfx.resume();
-    clock.getDelta();
-    // resume the radio if it was playing before the pause
-    if (radioWasPlaying && typeof DSDARadio !== 'undefined') { try { DSDARadio.play(); } catch (e) {} }
+    if (window.DSDACountdown && DSDACountdown.start) DSDACountdown.start({ onDone: doResume, onCancel: () => $('pause').classList.remove('hidden') }); else doResume();   // 3-2-1: the sim stays 'paused' until the last light turns
   } else if (phase === 'play') {
     phase = 'paused';
     charging = false; power = 0;
@@ -3126,6 +3131,11 @@ function onKey(e) {
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activateMenu(); return; }
     return;
   }
+  // countdown running: Esc/P/Enter/Space cancel it back to the pause card (the sim is still frozen)
+  if (phase === 'paused' && window.DSDACountdown && DSDACountdown.active) {
+    if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); DSDACountdown.stop(); $('pause').classList.remove('hidden'); return; }
+    return;
+  }
   // pause card: Esc/P/Enter/Space all resume (a controller's B is Esc)
   if (phase === 'paused' && !$('pause').classList.contains('hidden')) {
     if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); togglePause(); return; }
@@ -3319,6 +3329,7 @@ setTimeout(hideLoader, 8000); // global safety: hide even if animate never runs
 let simFrameDt = null;   // raw frame time for the 60 Hz sim (visuals keep the 0.05 clamp)
 function animate() {
   rafId = requestAnimationFrame(animate);
+  if (window.DSDAGfx) DSDAGfx.frame();   // frame-time watch only — never touches the sim
   const raw = clock.getDelta();
   const dt = Math.min(raw, 0.05);
   simFrameDt = Math.min(raw, 0.1);
@@ -3367,15 +3378,28 @@ function renderScene() {
 }
 function boot() {
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const G = window.DSDAGfx ? DSDAGfx.profile('machine-elves') : { antialias: true, pixelRatio: Math.min(window.devicePixelRatio, 2), shadows: 'soft' };
+    renderer = new THREE.WebGLRenderer({ antialias: G.antialias });
+    renderer.setPixelRatio(G.pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = G.shadows !== 'off';
+    renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.domElement.id = 'scene';
     sceneEl = renderer.domElement;
+    // Shared graphics switch: live pixel-ratio/shadow changes + Auto step-down
+    if (window.DSDAGfx) {
+      const applyGfx = (P) => {
+        renderer.setPixelRatio(P.pixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        if (window.__meDirLight) window.__meDirLight.castShadow = P.shadows !== 'off' && renderer.shadowMap.enabled;
+        renderer.shadowMap.enabled = P.shadows !== 'off';
+      };
+      DSDAGfx.watch({ game: 'machine-elves', onLow: applyGfx });
+      DSDAGfx.onChange(applyGfx);
+      DSDAGfx.button(document.getElementById('gfxBtn'), 'machine-elves');
+    }
   } catch (e) {
     webglOK = false;
     renderer = null;
@@ -3424,6 +3448,7 @@ function boot() {
   scene.add(new THREE.HemisphereLight(0x4455aa, 0x0a0c14, 0.55));
   scene.add(new THREE.AmbientLight(0x404a70, 0.5));
   const dir = new THREE.DirectionalLight(0xffffff, 1.7);
+  window.__meDirLight = dir; // shared gfx switch toggles this
   dir.position.set(4, 14, 10);
   dir.castShadow = true;
   dir.shadow.mapSize.set(1024, 1024);
@@ -3812,7 +3837,7 @@ try {
   hideLoader(); // reveal the boot error (loader sits above it at z-100)
 }
 </script>
-<script src="../arcade-social.js?v=31"></script>
+<script src="../arcade-social.js?v=32"></script>
 <script src="../arcade-challenge.js?v=9"></script>
 <script src="../../radio/radio.js?v=13"></script>
 <script>

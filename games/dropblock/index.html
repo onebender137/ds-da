@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<title>DropBlock — Tetris × Match-3</title>
+<title>DropBlock — Falling-Block × Match-3</title>
 <!-- link-share card (iMessage/Telegram/X): title without the "× Match-3" suffix + game screenshot -->
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://ds-da.ca/games/dropblock/" />
@@ -381,7 +381,7 @@
 <div id="banner"></div>
 <div id="titleBox" class="panel">
   <h1>DROP<span>BLOCK</span></h1>
-  <p>TETRIS × MATCH-3</p>
+  <p>FALLING-BLOCK × MATCH-3</p>
 </div>
 <div id="hud" class="panel">
   <div class="stat"><span>SCORE</span><b id="score">0</b></div>
@@ -408,7 +408,7 @@
   <h1 class="menu-title" aria-label="DROPBLOCK">
     <span class="lt" style="animation-delay:0s">D</span><span class="lt" style="animation-delay:.07s">R</span><span class="lt" style="animation-delay:.14s">O</span><span class="lt" style="animation-delay:.21s">P</span><span class="lt" style="animation-delay:.28s">B</span><span class="lt" style="animation-delay:.35s">L</span><span class="lt" style="animation-delay:.42s">O</span><span class="lt" style="animation-delay:.49s">C</span><span class="lt" style="animation-delay:.56s">K</span>
   </h1>
-  <p class="menu-tag">TETRIS × MATCH-3 — DSDA GAMES</p>
+  <p class="menu-tag">FALLING-BLOCK × MATCH-3 — DSDA GAMES</p>
   <p class="menu-best" id="menuBest"></p>
   <div class="menu-btns">
     <button id="menuStart" class="mbtn primary sel">START GAME</button>
@@ -473,8 +473,9 @@
 <noscript><p style="position:fixed;top:40%;width:100%;text-align:center">JavaScript is required.</p></noscript>
 
 <script src="sim.js?v=1"></script>
-<script src="../gfx.js?v=2"></script>
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script>
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 
 <script type="module">
 'use strict';
@@ -726,7 +727,7 @@ const BBB_BASS = [
   45,0,52,0, 45,0,52,0, 45,0,52,0, 45,0,52,0, // Am
   41,0,48,0, 41,0,48,0, 41,0,48,0, 41,0,48,0, // F
 ];
-// Track 2: "Korobeiniki Polka" — the classic Tetris theme, 8-bit polka remix
+// Track 2: "Korobeiniki Polka" (public-domain folk song) — 8-bit polka remix
 const KOB_MELODY = [
   76,76,76,72, 76,79,79,0, 76,74,74,83, 74,77,77,0,
   76,72,72,81, 81,83,79,0, 72,74,83,74, 76,0,0,0,
@@ -1824,12 +1825,15 @@ function startGameFromMenu() {
 
 function togglePause() {
   if (phase === 'paused') {
-    phase = pausedFrom || 'falling'; pausedFrom = null;
+    const doResume = () => {
+      phase = pausedFrom || 'falling'; pausedFrom = null;
+      sfx.resume();
+      AudioEngine.duck(0, 0.3);
+      if (radioWasPlaying && DSDARadio) { DSDARadio.play(); radioWasPlaying = false; }  // resume radio if it was playing
+      clock.getDelta();
+    };
     $('pause').classList.add('hidden');
-    sfx.resume();
-    AudioEngine.duck(0, 0.3);
-    if (radioWasPlaying && DSDARadio) { DSDARadio.play(); radioWasPlaying = false; }  // resume radio if it was playing
-    clock.getDelta();
+    if (window.DSDACountdown && DSDACountdown.start) DSDACountdown.start({ onDone: doResume, onCancel: () => $('pause').classList.remove('hidden') }); else doResume();   // 3-2-1: the sim stays 'paused' until the last light turns
   } else if (phase === 'falling' || phase === 'clearing' || phase === 'settling') {
     pausedFrom = phase; phase = 'paused';
     $('pause').classList.remove('hidden');
@@ -1925,7 +1929,7 @@ function saveToStorage(name, s, handle) {
 }
 // ---------------- share score (DSDA house card) ----------------
 const SHARE_URL = 'https://ds-da.ca/games/dropblock/';
-const SHARE_CARD = { name: 'DROPBLOCK', tag: 'Tetris x Match-3', id: 'dropblock', accent: 0xff5fa2 };
+const SHARE_CARD = { name: 'DROPBLOCK', tag: 'Falling-Block x Match-3', id: 'dropblock', accent: 0xff5fa2 };
 function shareText(s) {
   return 'I got ' + s + ' in DropBlock — think you can beat me? \ud83c\udfae';
 }
@@ -2207,6 +2211,11 @@ function onKey(e) {
     return;
   }
   if (phase === 'paused') {
+    // countdown running: P/Esc/Enter/Space cancel it back to the pause card (the sim is still frozen)
+    if (window.DSDACountdown && DSDACountdown.active) {
+      if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); DSDACountdown.stop(); $('pause').classList.remove('hidden'); return; }
+      return;
+    }
     // card nav: Resume / How to Play / Main Menu
     if (e.code === 'ArrowUp') { setPauseSel(pauseSel - 1); return; }
     if (e.code === 'ArrowDown') { setPauseSel(pauseSel + 1); return; }
@@ -2833,11 +2842,23 @@ try {
   boot();
 } catch (err) {
   window.__bootErr = (err && err.stack) || String(err);
-  elBootErr.classList.remove('hidden');
-  elBootErr.textContent = window.__bootErr;
+  var bootMsg = String((err && err.message) || err);
+  if (/webgl|context|three/i.test(bootMsg) && window.DSDAGfx) {
+    // gfx.js shows the shared "3D graphics are paused" overlay for WebGL
+    // failures — only flash the raw box if that overlay never appears.
+    setTimeout(function () {
+      if (!document.getElementById('dsda-gl-paused')) {
+        elBootErr.classList.remove('hidden');
+        elBootErr.textContent = window.__bootErr;
+      }
+    }, 1600);
+  } else {
+    elBootErr.classList.remove('hidden');
+    elBootErr.textContent = window.__bootErr;
+  }
 }
 </script>
-<script src="../arcade-social.js?v=31"></script>
+<script src="../arcade-social.js?v=32"></script>
 <script src="../arcade-challenge.js?v=9"></script>
 <script src="../../radio/radio.js?v=13"></script>
 <script>

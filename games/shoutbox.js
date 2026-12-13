@@ -41,7 +41,7 @@
     if (document.getElementById('dsda-shout-css')) return;
     var st = document.createElement('style'); st.id = 'dsda-shout-css';
     st.textContent =
-      '#shoutBtn{position:relative}#shoutBtn .sd{position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#ff3df2;box-shadow:0 0 8px #ff3df2;display:none}' +
+      '#shoutBtn{position:relative}#shoutBtn .sd{position:absolute;top:2px;right:3px;width:9px;height:9px;border-radius:50%;background:#ff3df2;box-shadow:0 0 8px #ff3df2;display:none}' +
       '#shoutBtn.unread .sd{display:block}' +
       '#dsda-shout{position:fixed;inset:0;z-index:2147482600;visibility:hidden}#dsda-shout.on{visibility:visible}' +
       '#dsda-shout .bg{position:absolute;inset:0;background:rgba(0,0,0,.45);opacity:0;transition:opacity .2s}#dsda-shout.on .bg{opacity:1}' +
@@ -141,7 +141,7 @@
     var me = S.me;
     if (!tok() || !me) {
       var g = el('div', 'gate'); g.appendChild(document.createTextNode('Reading is free. '));
-      var a = el('a', null, 'Sign in on your card'); a.href = '/account/'; g.appendChild(a); g.appendChild(document.createTextNode(' to shout.'));
+      var a = el('a', null, 'Sign in'); a.href = '/account/'; g.appendChild(a); g.appendChild(document.createTextNode(' to shout.'));
       ft.appendChild(g); R.in = null; return;
     }
     if (!me.wallet_linked) {

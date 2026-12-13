@@ -167,8 +167,10 @@
         display:flex;flex-direction:column;gap:5px;box-shadow:0 5px 18px rgba(0,0,0,0.42);
         color:#e8e8f5;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}
       #radioBox.dsda-radio .radio-np-trk{color:#6ea8ff;}
-      body { padding-bottom: 72px; } /* room so the radio dock never covers the last cards */
-      @media (max-width: 700px) { #radioBox.dsda-radio { bottom: calc(12px + env(safe-area-inset-bottom)); left: auto; right: 10px; width: 128px; padding: 5px 7px; } }
+      body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); } /* room so the radio dock never covers the last cards */
+      /* bottom-LEFT at every width (matches the hall + cabinets); the safe-area
+         keeps it above the phone's gesture bar */
+      @media (max-width: 700px) { #radioBox.dsda-radio { bottom: calc(12px + env(safe-area-inset-bottom)); left: 12px; width: 128px; padding: 5px 7px; } }
     </style>
 </head>
 <body class="lb-page">
@@ -209,14 +211,13 @@
     <div id="lb-fail" class="lb-fail" hidden>Leaderboards unavailable. <button id="lb-retry" type="button">Retry</button></div>
 
     <footer class="lb-foot">
-        data: <a href="https://api.ds-da.ca/api/board/all" target="_blank" rel="noopener">ds-da.ca/api/board/all</a> · edge-cached 20 s ·
         <a href="/games/">play the arcade</a>
     </footer>
 </div>
 
 <script src="/theme.js?v=1"></script>
-<script src="/games/arcade-social.js?v=31"></script>
-<script src="/games/gamepad.js?v=35" defer></script><!-- controller: pad-driven page — D-pad chips/cards/tabs, A = select/expand, B = back to the hall -->
+<script src="/games/arcade-social.js?v=32"></script>
+<script src="/games/gamepad.js?v=38" defer></script><!-- controller: pad-driven page — D-pad chips/cards/tabs, A = select/expand, B = back to the hall -->
 <script>
 // XSS note: every dynamic value below passes esc() (or DSDA.fmt/age, which
 // return plain strings); board data is same-origin from the ds-da Worker —
@@ -323,7 +324,8 @@
     }
     st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active]);
     var stats = (ALL[st.active] && ALL[st.active].stats) || {};
-    st.el.querySelector('.cab-f').textContent = (stats.saves || 0) + ' saves · ' + (stats.players || 0) + ' players';
+    var sv = stats.saves || 0, pl = stats.players || 0;
+    st.el.querySelector('.cab-f').textContent = sv + (sv === 1 ? ' save' : ' saves') + ' · ' + pl + (pl === 1 ? ' player' : ' players');
     refreshMore(base);
   }
   function setActive(base, k) {
@@ -336,8 +338,20 @@
   }
   function mainBoardOf(base) {
     var st = state[base];
-    if (DSDA.champs.skip[base] || !ALL[base]) return st.boards.length ? st.boards[0] : base;
-    return base;
+    return primaryBoardOf(base, st);
+  }
+  // Primary board = the board with the most saves (ties keep list order, base
+  // first). Old base boards that lost their data (Pipebombs Classic, Dragon
+  // Slalom, Machine Elves) open on the sub-board players actually use.
+  function primaryBoardOf(base, st) {
+    st = st || state[base];
+    if (!st || !st.boards.length) return base;
+    var best = st.boards[0], bestN = -1;
+    for (var i = 0; i < st.boards.length; i++) {
+      var n = (ALL[st.boards[i]] && ALL[st.boards[i]].stats && ALL[st.boards[i]].stats.saves) || 0;
+      if (n > bestN) { bestN = n; best = st.boards[i]; }
+    }
+    return best;
   }
 
   // ---- champ strip: shared state (build() recomputes, the viewport listener
@@ -403,7 +417,7 @@
     // Pre-seed per-cabinet state (boards + active tab) — chips and cards both read it.
     CABS.forEach(function (c) {
       var boards = groups[c.id] || [];
-      var st = { boards: boards, active: boards.length ? (DSDA.champs.skip[c.id] ? boards[0] : c.id) : c.id, el: null };
+      var st = { boards: boards, active: boards.length ? primaryBoardOf(c.id, { boards: boards }) : c.id, el: null };
       if (prev[c.id]) {
         if (prev[c.id].expanded) st._expanded = true;
         if (st.boards.indexOf(prev[c.id].active) >= 0) st.active = prev[c.id].active;
@@ -553,7 +567,8 @@
       else {
         st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active]);
         var stats = (ALL[st.active] && ALL[st.active].stats) || {};
-        st.el.querySelector('.cab-f').textContent = (stats.saves || 0) + ' saves · ' + (stats.players || 0) + ' players';
+        var sv = stats.saves || 0, pl = stats.players || 0;
+        st.el.querySelector('.cab-f').textContent = sv + (sv === 1 ? ' save' : ' saves') + ' · ' + pl + (pl === 1 ? ' player' : ' players');
         refreshMore(base);
       }
       var main = mainBoardOf(base);

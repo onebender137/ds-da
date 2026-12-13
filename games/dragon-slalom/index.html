@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Dragon Slalom — DSDA Games</title>
 <meta name="description" content="Dragon Slalom: fly a jade dragon through six realms — Jade Valley, Bamboo Gorge, Storm Peaks, Lantern Night, Ember Volcano and the Celestial Gate. Thread sky-rings to keep your ki alive, dodge lightning and fireballs, chase the longest journey. Free in the DSDA Arcade."/>
@@ -228,6 +229,7 @@ input:focus{border-color:var(--gold);box-shadow:0 0 15px rgba(255,203,99,.28)}
     <div class="realms" id="realmGrid"></div>
     <button class="btn" id="startBtn">TAKE FLIGHT</button><br>
     <button class="btn ghost" id="scoresBtn">LEADERBOARD</button>
+    <button class="btn ghost" id="gfxBtn">GFX: AUTO</button>
     <a class="btn ghost" href="/games/" style="text-decoration:none">← ARCADE</a>
     <div id="best"></div>
     <div style="font-size:10px;color:var(--dim);margin-top:8px;letter-spacing:1px">Arrows / WASD or drag to steer · hold Shift / Space or 🔥 to boost</div>
@@ -461,7 +463,7 @@ Object.assign(sun.shadow.camera,{left:-45,right:45,top:45,bottom:-45,near:1,far:
 sun.shadow.bias=-.0006;sun.shadow.normalBias=.4;
 
 function resize(){
-  const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,isMobile?1.5:2);
+  const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,isMobile?1.5:2,QUALITY===0?1.25:2);
   renderer.setPixelRatio(dpr);renderer.setSize(W,H,false);composer.setPixelRatio(dpr);composer.setSize(W,H);
   const asp=W/H;camera.aspect=asp;
   camera.fov = asp<1 ? Math.min(92, 2*Math.atan(Math.tan(36*Math.PI/180)/asp)*180/Math.PI) : 62;
@@ -1018,8 +1020,14 @@ function startGame(){
   resetRun();S.mode="count";S.count=3;lastCount=4;showPanel(null);document.body.classList.add("playing");$("hint").style.opacity="";
   announce("3","#ffcb63");Sfx.beep(false);
 }
-function pauseGame(){if(!["play","count"].includes(S.mode))return;S.prev=S.mode;S.mode="paused";Sfx.windLevel(.004);document.body.classList.remove("playing");showPanel("pausePanel");}
-function resumeGame(){if(S.mode!=="paused")return;S.mode=S.prev;Sfx.click();document.body.classList.add("playing");showPanel(null);}
+function pauseGame(){if(S.mode==="paused"&&window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showPanel("pausePanel");return;}if(!["play","count"].includes(S.mode))return;S.prev=S.mode;S.mode="paused";Sfx.windLevel(.004);document.body.classList.remove("playing");showPanel("pausePanel");}
+function resumeGame(){if(S.mode!=="paused")return;
+  // countdown running: cancel it back to the pause panel (the sim is still frozen)
+  if(window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showPanel("pausePanel");return;}
+  const doResume=()=>{S.mode=S.prev;Sfx.click();document.body.classList.add("playing");showPanel(null);};
+  showPanel(null);
+  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>showPanel("pausePanel")});else doResume();   // 3-2-1: the sim stays "paused" until the last light turns
+}
 function quitToMenu(){S.mode="menu";Sfx.click();document.body.classList.remove("playing");attract();showPanel("menu");best();}
 function attract(){ /* menu background: the dragon flies the course on autopilot */
   newSeed();resetWorld();S.z=-40;S.ringIdx=0;S.ki=KI_MAX;S.boost=0;S.realm=0;
@@ -1453,6 +1461,15 @@ function applyQuality(){
   for(const k in props)props[k].mesh.castShadow=QUALITY>=2&&!!PROP_DEFS[k].shadow;
   bloom.enabled=QUALITY>=1;resize();
 }
+// Shared graphics switch: maps the Auto/High/Low tier onto this cabinet's
+// own QUALITY ladder (2 = shadows + full bloom, 1 = half, 0 = none).
+if(window.DSDAGfx){
+  const gfxToQuality=(P)=>{QUALITY=P.tier==='low'?0:P.tier==='mid'?1:(isMobile?1:2);applyQuality();};
+  gfxToQuality(DSDAGfx.profile('dragon-slalom'));   // honor the saved setting on load — the choice should stick across reloads
+  DSDAGfx.watch({game:'dragon-slalom',onLow:gfxToQuality});
+  DSDAGfx.onChange(gfxToQuality);
+  DSDAGfx.button(document.getElementById('gfxBtn'),'dragon-slalom');
+}
 
 /* =====================================================================
    LOOP
@@ -1487,6 +1504,7 @@ function step(dt,t){
   if(QUALITY>=1)composer.render();else renderer.render(scene,camera);
 }
 function loop(ts){
+  if(window.DSDAGfx)DSDAGfx.frame();   // frame-time watch only — render only
   requestAnimationFrame(loop);
   try{const dt=Math.min(.05,(ts-lastTs)/1000||.016);lastTs=ts;step(dt,ts/1000);}
   catch(e){if(!errorOnce){errorOnce=true;showErr(e);console.error(e);}}
@@ -1523,7 +1541,7 @@ window.__tl={
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=31"></script>
+  <script src="../arcade-social.js?v=32"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script>
     // DSDA Radio — shared cross-game dial. The radio is the music source; the game makes SFX only.

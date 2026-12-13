@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=2" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#04101a">
 <meta name="description" content="PIPEBOMBS — a neon pipe-yard bomber from the DS-DA.CA arcade. Light the fuse, purge the leaks, ride the pressure out.">
@@ -748,6 +749,12 @@ let exitIdx=-1,exitRevealed=false,exitArmed=false,annT=0,trauma=0,steamT=0,aoDir
 let zoom=1,zoomTgt=1,t=0,lastQ=0,autoDropped=false,frameEMA=1/60,frameCount=0;
 let best=store.get('pb.best',{score:0,sector:0});
 let prefs=store.get('pb.prefs',{muted:false,diff:'standard',fx:'auto'});
+// Shared graphics switch: if the player chose a mode in the shared gfx switch,
+// this cabinet's FX toggle follows it (and keeps it in sync below).
+if(window.DSDAGfx&&prefs.fx==='auto'){
+  const _m=DSDAGfx.pref();
+  if(_m==='high')prefs.fx='high';else if(_m==='low')prefs.fx='low';
+}
 let runBaseline=best.score,diff=DIFFS[prefs.diff]||DIFFS.standard;
 const player={x:SPAWN.x,y:SPAWN.y,r:PLAYER_R,isPlayer:true,dir:0,walk:0,dead:false,deathT:0,invuln:0,squash:0,mesh:null,parts:null,shadow:null,bubble:null};
 let enemies=[],bombs=[],pickups=[],blockList=[],vents=[],underMap=new Map();
@@ -2580,6 +2587,7 @@ function refreshBestLine(){
   $('bestLine').textContent=best.score>0?('BEST '+fmt(best.score)+' · SECTOR '+String(best.sector).padStart(2,'0')):'NO RUNS ON RECORD — THE PIPES AWAIT';
 }
 function pauseGame(){
+  if(state==='paused'&&window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showOv('ovPause');return;}
   if(state!=='playing')return;
   setState('paused');resetStick();
   $('pauseStats').textContent='S'+String(sectorIndex+1).padStart(2,'0')+' · '+fmt(score)+' PTS · '+lives+' LIVES';
@@ -2593,7 +2601,11 @@ function pauseGame(){
 }
 function resumeGame(){
   if(state!=='paused')return;
-  setState('playing');showOv(null);sfx.ui();
+  // countdown running: cancel it back to the pause overlay (the sim is still frozen)
+  if(window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showOv('ovPause');return;}
+  const doResume=()=>{setState('playing');showOv(null);sfx.ui();};
+  showOv(null);
+  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>showOv('ovPause')});else doResume();   // 3-2-1: the 60 Hz stepper stays parked until the last light turns
 }
 function restartSector(){
   if(challengeOn()||!simState)return;              // a challenge run has no do-overs
@@ -2901,6 +2913,7 @@ function bindUI(){
   $('btnFx').addEventListener('click',()=>{
     prefs.fx=prefs.fx==='auto'?'high':prefs.fx==='high'?'low':'auto';
     store.set('pb.prefs',prefs);autoDropped=false;applyQuality();sfx.ui();
+    if(window.DSDAGfx)DSDAGfx.set(prefs.fx);   // keep the shared gfx switch in sync
   });
   if(!document.fullscreenEnabled)$('btnFull').style.display='none';
   $('btnFull').addEventListener('click',()=>{
@@ -2917,6 +2930,11 @@ function applyQuality(){
   bloom.enabled=!low;
   $('grain').style.display=low?'none':'block';
   resize();
+}
+// Shared graphics switch: Auto step-down memory + live changes (FX toggle above syncs it)
+if(window.DSDAGfx){
+  DSDAGfx.watch({game:'pipebombs',onLow:()=>{autoDropped=true;applyQuality();}});
+  DSDAGfx.onChange(()=>{if(prefs.fx!=='auto')return;autoDropped=false;applyQuality();});
 }
 function resize(){
   const w=stage.clientWidth||innerWidth,h=stage.clientHeight||innerHeight;
@@ -2979,6 +2997,7 @@ function updateFX(dt){
 }
 let last=performance.now();
 function frame(now){
+  if(window.DSDAGfx)DSDAGfx.frame();   // frame-time watch only — render only
   requestAnimationFrame(frame);
   const raw=(now-last)/1000;
   const dt=Math.min(.05,raw);last=now;t+=dt;
@@ -3089,7 +3108,7 @@ window.__dsdaGetRunLog=()=>window.__tl.recordStop();
 
   <!-- DSDA Radio network widget (shared cross-game dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=31"></script>
+  <script src="../arcade-social.js?v=32"></script>
   <script src="../arcade-challenge.js?v=9"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script>

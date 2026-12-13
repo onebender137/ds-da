@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#160f0a">
 <title>BEAVERZ — Dam Warfare</title>
@@ -949,7 +949,9 @@ const DSDA_INITS_KEY='dsda-initials';
 const LOCAL_LB_KEY='bz_local_lb';
 let lastPosted=0;
 function cleanInits(s){return (s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,3);}
-function getInits(){try{return cleanInits(localStorage.getItem(DSDA_INITS_KEY)||'');}catch(e){return '';}}
+function getInits(){try{let v=cleanInits(localStorage.getItem(DSDA_INITS_KEY)||'');
+  if(v==='YOU'){try{localStorage.removeItem(DSDA_INITS_KEY);}catch(_e){}v='';}   // legacy Beaverz saved 'YOU' into the shared key — treat it as blank (and clear it once)
+  return v;}catch(e){return '';}}
 function setInits(v){const i=cleanInits(v);try{localStorage.setItem(DSDA_INITS_KEY,i);}catch(e){}return i;}
 function fetchTimeout(url,opts,ms){
   const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||4000);
@@ -983,9 +985,10 @@ function renderBoardList(el,top,me){
 async function submitScore(initials,sc){
   if(!sc||sc<=0)return 'local';
   if(sc<=(lastPosted||0))return 'ok';
-  const inits=cleanInits(initials||getInits());
-  if(!inits){setInits('YOU');}
-  saveLocal(inits,sc);
+  const member=memberHandle();
+  const inits=cleanInits(member?DSDA.memberInits():(initials||getInits()));
+  saveLocal(inits||'???',sc);
+  if(!inits)return 'local';  // signed-out with no initials: keep it local, never post as 'YOU'
   try{
     const r=await fetchTimeout(BOARD_API+'/score',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({initials:inits,score:Math.round(sc),secret:SCORE_SECRET,game:GAME_ID})},5000);
@@ -3887,7 +3890,7 @@ requestAnimationFrame(t=>{lastT=t;requestAnimationFrame(frame);});
 
   <!-- DSDA Radio network widget (shared cross-game dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=31"></script>
+  <script src="../arcade-social.js?v=32"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script>
     // DSDA Radio is the music source for this cabinet; the game's own

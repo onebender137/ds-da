@@ -10,11 +10,11 @@ DEPLOYMENT:
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0620">
-<title>BlockCrush — Candy-Crush Match-3, DSDA Arcade</title>
+<title>BlockCrush — Neon Match-3, DSDA Arcade</title>
 <!-- link-share card (iMessage/Telegram/X) -->
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://ds-da.ca/games/blockcrush/" />
@@ -23,7 +23,7 @@ DEPLOYMENT:
 <meta property="og:image" content="https://ds-da.ca/games/blockcrush/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Play BlockCrush at ds-da.ca" />
-<meta name="twitter:description" content="Candy-Crush-style match-3 with neon blocks, combo recipes and FEVER mode." />
+<meta name="twitter:description" content="Classic match-3 with neon blocks, combo recipes and FEVER mode." />
 <meta name="twitter:image" content="https://ds-da.ca/games/blockcrush/og.png" />
 <meta name="description" content="Crush neon blocks — match 3+, forge Blasters, Novas and Prisms, chain mega combos and ride FEVER ×2 through a never-ending level frontier. The classic candy match-3, our take. Play free in your browser." />
 <link rel="canonical" href="https://ds-da.ca/games/blockcrush/" />
@@ -32,7 +32,7 @@ DEPLOYMENT:
   "@context": "https://schema.org",
   "@type": "VideoGame",
   "name": "BlockCrush",
-  "description": "Candy-Crush-style match-3 with neon blocks, combo recipes and FEVER mode. Free in your browser.",
+  "description": "Classic match-3 with neon blocks, combo recipes and FEVER mode. Free in your browser.",
   "url": "https://ds-da.ca/games/blockcrush/",
   "image": "https://ds-da.ca/games/blockcrush/og.png",
   "genre": "Puzzle",
@@ -384,6 +384,7 @@ details[open] summary::after{transform:rotate(180deg)}
     </details>
     <div class="btn-row">
       <button class="btn ghost" id="menuScores" style="flex:1;min-width:150px"><svg viewBox="0 0 48 48"><rect x="8" y="26" width="8" height="14" rx="2"/><rect x="20" y="16" width="8" height="24" rx="2"/><rect x="32" y="8" width="8" height="32" rx="2"/></svg>LEADERBOARD</button>
+      <button class="btn ghost" id="gfxBtn" style="flex:.8;min-width:110px">GFX: AUTO</button>
       <button class="btn ghost" id="menuSite" style="flex:1.4;min-width:180px"><svg viewBox="0 0 48 48"><path d="M8 24L24 8l16 16v16H28V30h-8v14H8z"/></svg>BACK TO DSDA ARCADE</button>
     </div>
     <div class="menu-foot">INSERT COIN ▸ FREE PLAY · © DSDA ARCADE · v1.2</div>
@@ -499,7 +500,7 @@ details[open] summary::after{transform:rotate(180deg)}
     <div id="veilErr"></div>
     <div id="veilActions">
       <button class="btn ghost" onclick="location.reload()">RETRY</button>
-      <a class="btn ghost" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" target="_blank" rel="noopener">GET three.module.js ↗</a>
+      <a class="btn ghost" href="/games/">BACK TO ARCADE</a>
     </div>
   </div>
 </div>
@@ -546,14 +547,16 @@ loadEngine().then(mod=>{
   try{ launch(mod); window.__bcReady=true; }
   catch(e){
     console.error(e);
-    bootFail('The engine loaded, but WebGL could not start.<br><br>Enable hardware acceleration, update the browser, or try a different device.');
+    // gfx.js shows the shared "3D graphics are paused" overlay for WebGL
+    // failures — only keep the cabinet veil if that overlay never appears.
+    const fail=()=>bootFail('The engine loaded, but WebGL could not start.<br><br>Enable hardware acceleration, update the browser, or try a different device.');
+    if(window.DSDAGfx){ setTimeout(()=>{ if(!document.getElementById('dsda-gl-paused')) fail(); },1600); }
+    else fail();
   }
 }).catch(err=>{
   if(err&&err.message==='no-webgl') bootFail('This browser does not support WebGL, which Block Crush needs to render its 3D board.');
   else bootFail(`The 3D engine could not be loaded.<br><br>
-    <b>Best fix for your website:</b> download <code>three.module.js</code> using the button below and upload it <b>next to this HTML file</b>. The game will then use your local copy — no CDN needed.<br><br>
-    <b>Preview boxes</b> often block external scripts. Test on your live HTTPS site for the real result.<br><br>
-    <b>Strict CSP:</b> allow <code>cdn.jsdelivr.net</code>, <code>unpkg.com</code> and <code>esm.sh</code>, or self-host the engine file.`);
+    Check your connection and try again. If it keeps happening, a strict ad blocker or content filter may be stopping the game's libraries.`);
 });
 
 /* ======================================================================
@@ -883,9 +886,17 @@ void main(){vec3 c=texture2D(tScene,vUv).rgb+texture2D(tBloom,vUv).rgb*strength;
   }
 }
 function initThree(){
-  renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,isMobile?1.75:2));
+  const G=window.DSDAGfx?DSDAGfx.profile('blockcrush'):{antialias:true,pixelRatio:Math.min(devicePixelRatio||1,isMobile?1.75:2),shadows:'off'};
+  renderer=new THREE.WebGLRenderer({canvas,antialias:G.antialias,powerPreference:'high-performance'});
+  renderer.setPixelRatio(G.pixelRatio);
   renderer.toneMapping=THREE.NoToneMapping;
+  // Shared graphics switch: live pixel-ratio changes + Auto step-down (AA on next load)
+  if(window.DSDAGfx){
+    const applyGfx=(P)=>{renderer.setPixelRatio(P.pixelRatio);layout();};
+    DSDAGfx.watch({game:'blockcrush',onLow:applyGfx});
+    DSDAGfx.onChange(applyGfx);
+    DSDAGfx.button(document.getElementById('gfxBtn'),'blockcrush');
+  }
   scene=new THREE.Scene();scene.background=new THREE.Color('#070312');
   camera=new THREE.PerspectiveCamera(FOV,1,.1,120);camera.position.set(0,0,CAM_Z);
   envRT=makeEnvironment();scene.environment=envRT.texture;
@@ -1580,6 +1591,7 @@ function layout(){
 }
 let lastT=performance.now();
 function frame(now){
+  if(window.DSDAGfx)DSDAGfx.frame();   // feed the shared frame-time watcher — Auto step-down needs it
   requestAnimationFrame(frame);
   const dt=Math.min(.05,(now-lastT)/1000);lastT=now;camT+=dt;const gameDt=paused?0:dt;
   stepTweens(gameDt);updateShards(gameDt);
@@ -1803,7 +1815,7 @@ function saveScore(prefix){
 
 // ---- share score (canvas hero card) ----
 // ---------------- share score (DSDA house card) ----------------
-const SHARE_CARD = { name: 'BLOCKCRUSH', tag: 'Candy-Crush · Neon Match-3', id: 'blockcrush', accent: 0xff4757 };
+const SHARE_CARD = { name: 'BLOCKCRUSH', tag: 'Combo Match-3 · Neon', id: 'blockcrush', accent: 0xff4757 };
 function shareText(s) {
   return 'I crushed ' + fmt(s) + ' on level ' + currentLevel + ' in BlockCrush — think you can beat me? \ud83c\udf6c';
 }
@@ -2004,7 +2016,7 @@ scheduleAt(400,()=>{$('veil').classList.add('off');});
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=31"></script>
+  <script src="../arcade-social.js?v=32"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;

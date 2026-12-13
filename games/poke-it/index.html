@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#120a2e">
 <title>Poke It — Pop the Sky · DSDA Arcade</title>
@@ -498,6 +498,7 @@ ol.lb-list li.empty{display:block;text-align:center;color:var(--ink-faint);font-
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>
           Back to DSDA Arcade
         </a>
+        <button type="button" id="gfxBtn" class="btn ghost">GFX: AUTO</button>
       </div>
 
       <div class="menu-foot">
@@ -1083,13 +1084,21 @@ function makeCloudTex(puffs){
 }
 
 function initThree(){
-  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
-  pixelRatio=Math.min(window.devicePixelRatio||1,coarse?1.8:2);
+  const G=window.DSDAGfx?DSDAGfx.profile('poke-it'):{antialias:true,pixelRatio:Math.min(window.devicePixelRatio||1,coarse?1.8:2),shadows:'off'};
+  renderer=new THREE.WebGLRenderer({antialias:G.antialias,powerPreference:'high-performance'});
+  pixelRatio=Math.min(G.pixelRatio,coarse?1.8:2);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth,innerHeight,false);
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.12;
+  // Shared graphics switch: live pixel-ratio changes + Auto step-down (AA on next load)
+  if(window.DSDAGfx){
+    const applyGfx=(P)=>{pixelRatio=Math.min(P.pixelRatio,coarse?1.8:2);onResize();};
+    DSDAGfx.watch({game:'poke-it',onLow:applyGfx});
+    DSDAGfx.onChange(applyGfx);
+    DSDAGfx.button(document.getElementById('gfxBtn'),'poke-it');
+  }
   els.stage.appendChild(renderer.domElement);
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();showFallback('The graphics context was lost. Reload to keep playing.');});
   scene=new THREE.Scene();
@@ -2358,6 +2367,7 @@ function updateHUDFrame(dt){
 /* ============================== main loop ============================== */
 let rafStarted=false;
 function loop(){
+  if(window.DSDAGfx)DSDAGfx.frame();   // frame-time watch only — render only
   requestAnimationFrame(loop);
   const now=performance.now();
   const dt=Math.min((now-lastNow)/1000,.05);lastNow=now;
@@ -2471,7 +2481,7 @@ window.__pk={
 </script>
 <!-- DSDA arcade social layer (passport, share + challenge links) and the shared DSDA Radio dial.
      The radio is the music source; Poke It keeps its own SFX only. -->
-<script src="../arcade-social.js?v=31"></script>
+<script src="../arcade-social.js?v=32"></script>
 <script src="../../radio/radio.js?v=13"></script>
 <script>
   DSDARadio.init({ mount: 'radioBox', manifest: '../../radio/stations.json' });

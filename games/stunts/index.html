@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
-<script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../gfx.js?v=3"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
+<script src="../gamepad.js?v=38" defer></script><!-- shared controller support (games/gamepad.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>STUNTS — BMX · DSDA Arcade</title>
 <meta name="description" content="STUNTS — charge the lip, launch, and string BMX flips, spins and tailwhips in the air. A DSDA Arcade game.">
@@ -333,6 +333,7 @@
   <button id="startBtn">RIDE</button>
   <div class="menu-sub">
     <button id="menuBoardBtn">LEADERBOARD</button>
+    <button id="gfxBtn">GFX: AUTO</button>
     <a id="menuArcadeBtn" href="../">← DSDA ARCADE</a>
   </div>
   <div id="menuBest"></div>
@@ -2818,6 +2819,7 @@ function render(){
 }
 function frame(dt){ advance(dt); render(); }
 function tick(){
+  if (window.DSDAGfx) DSDAGfx.frame();   // frame-time watch only — render only
   const now = performance.now();
   const dt = Math.min((now - lastT)/1000, 0.05);
   lastT = now;
@@ -2895,7 +2897,8 @@ window.__tl = {
 /* ============================== BOOT ============================== */
 function boot(){
   try {
-    renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+    const G = window.DSDAGfx ? DSDAGfx.profile('stunts') : { antialias: true, pixelRatio: Math.min(window.devicePixelRatio, 2), shadows: 'soft' };
+    renderer = new THREE.WebGLRenderer({ antialias:G.antialias, powerPreference:'high-performance' });
   } catch(err){
     // 2D fallback so logic can run headless
     const c = document.createElement('canvas'); c.width = 2; c.height = 2;
@@ -2903,14 +2906,28 @@ function boot(){
     renderer = null;
     throw err;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(G.pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = G.shadows !== 'off';
+  renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.28;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   document.querySelector('#scene').appendChild(renderer.domElement);
+
+  // Shared graphics switch: live pixel-ratio/shadow changes + Auto step-down
+  if (window.DSDAGfx) {
+    const applyGfx = (P) => {
+      renderer.setPixelRatio(P.pixelRatio);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (composer) { composer.setPixelRatio(P.pixelRatio); composer.setSize(window.innerWidth, window.innerHeight); }
+      if (typeof sun !== 'undefined') sun.castShadow = P.shadows !== 'off' && renderer.shadowMap.enabled;
+      renderer.shadowMap.enabled = P.shadows !== 'off';
+    };
+    DSDAGfx.watch({ game: 'stunts', onLow: applyGfx });
+    DSDAGfx.onChange(applyGfx);
+    DSDAGfx.button(document.getElementById('gfxBtn'), 'stunts');
+  }
 
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.1, 1200);
@@ -2918,7 +2935,7 @@ function boot(){
 
   // post-processing: bloom on the bright stuff (sun, sky glow, clouds) → cinematic feel
   try {
-    const pr = renderer.getPixelRatio();
+    const pr = G.pixelRatio;
     const msaa = new THREE.WebGLRenderTarget(Math.floor(window.innerWidth*pr), Math.floor(window.innerHeight*pr),
       { type: THREE.HalfFloatType, samples: IS_TOUCH ? 2 : 4 });
     composer = new EffectComposer(renderer, msaa);
@@ -2964,7 +2981,7 @@ try { boot(); } catch(err){
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=31"></script>
+  <script src="../arcade-social.js?v=32"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;
