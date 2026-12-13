@@ -162,6 +162,13 @@
       // D-pad = move / aim; X = hold to charge; RB = jump, LB = backflip; Y = weapons; B = pause
       cursor: true, dpad: 'keys', X: 'space', RB: 'enter', LB: 'shift', Y: 'tab', B: 'esc', BACK: 'm', pause: '#btnPause'
     },
+    // MYCO MERGE: stick/D-pad ←→ aim (held keys), A = drop, X = shake the jar,
+    // START = pause (P, 3-2-1 back in), B = back out of a card. Cards are #overlay
+    // (it carries the class "pause" while the pause card is up, for the guide overlay).
+    'myco-merge': {
+      menus: ['#overlay'],
+      stick: 'lr', A: 'space', X: 'x', B: 'esc', START: 'p', BACK: 'm', pause: '#pauseBtn'
+    },
     checkmate: {
       menus: ['#menu', '#gameover', '#pause', '#boardOverlay', '#vsLobby', '#vsPause', '#vsResult', '#vsChat'],
       // stick/D-pad = board cursor, A/Enter = select + move, B/Esc = cancel,
@@ -569,7 +576,7 @@
     stunts: 'STUNTS', blockcrush: 'BlockCrush', 'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom',
     tappycat: 'TappyCat', 'angry-nerds': 'Angry Nerds', 'cookie-frog': 'Cookie Frog', beaverz: 'Beaverz',
     'neon-circuit': 'Neon Circuit', 'poke-it': 'Poke It', pipebombs: 'Pipebombs', chicken: 'Chicken', links: 'Links',
-    hustlers: 'Hustlers', bioblocks: 'Bioblocks' };
+    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE' };
   var board = { open: false, el: null, tabs: [], tab: 0, all: null, daily: null, timer: 0, at: 0 };
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function fmtN(n) { try { return Number(n).toLocaleString(); } catch (e) { return String(n); } }

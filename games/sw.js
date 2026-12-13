@@ -81,7 +81,11 @@
 //      machine-elves.html), friends show the game LABEL not the key, sendQuick
 //      toasts on 429/fail. gamepad.js v28 + guide-overlay.js v2 +
 //      challenge-ui.js v2 (lazy-loaded alongside the overlay).
-const CACHE = 'dsda-arcade-v93';
+// v94: MYCO MERGE cabinet — new games/myco-merge/ (screenshot + board mirror),
+//      arcade-social.js v32 (cabinet name/emoji + two badges) and gamepad.js v38
+//      (myco-merge entry). Bump the cache key so returning players get both.
+//      (v93 was taken by the countdown cancel-on-hide fix in the same stack.)
+const CACHE = 'dsda-arcade-v94';
 const CORE = [
   './',
   './manifest.webmanifest',
