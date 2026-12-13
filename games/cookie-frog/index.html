@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#051512">
 <title>Cookie Frog — Hop the Marsh, Eat the Flies</title>
@@ -1882,14 +1883,17 @@ function hideOverlays(){
 }
 function togglePause(){
   if(G.state!=='play'&&G.state!=='ready')return;
-  G.paused=!G.paused;
+  // countdown running: P/Esc (or Enter/Space) cancel it back to the pause screen (the sim is still frozen)
+  if(G.paused&&window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();$('pauseScreen').classList.remove('hidden');return;}
   if(G.paused){
+    $('pauseScreen').classList.add('hidden');
+    const doResume=()=>{G.paused=false;A.setMode(G.huntT>0?'hunt':'play');A.ui();};
+    if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume});else doResume();   // 3-2-1: the sim stays frozen until the last light turns
+  }else{
+    G.paused=true;
     $('pauseScreen').classList.remove('hidden');
     A.setMode('quiet');A.ui();
     syncSoundP();
-  }else{
-    $('pauseScreen').classList.add('hidden');
-    A.setMode(G.huntT>0?'hunt':'play');A.ui();
   }
 }
 function restartRun(){

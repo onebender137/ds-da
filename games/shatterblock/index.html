@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>ShatterBlock — Arkanoid, Reborn</title>
 <!-- link-share card (iMessage/Telegram/X) -->
@@ -2432,11 +2433,14 @@ function gameOver() {
 function memberHandle() { try { return (window.DSDA && DSDA.member && DSDA.member()) || ''; } catch (e) { return ''; } }
 function togglePause() {
   if (phase === 'paused') {
-    phase = pausedFrom || 'launch'; pausedFrom = null;
+    const doResume = () => {
+      phase = pausedFrom || 'launch'; pausedFrom = null;
+      sfx.resume(); AudioEngine.duck(0, 0.3);
+      if (radioWasPlaying && DSDARadio) { DSDARadio.play(); radioWasPlaying = false; }  // resume radio if it was playing
+      clock.getDelta();
+    };
     $('pause').classList.add('hidden');
-    sfx.resume(); AudioEngine.duck(0, 0.3);
-    if (radioWasPlaying && DSDARadio) { DSDARadio.play(); radioWasPlaying = false; }  // resume radio if it was playing
-    clock.getDelta();
+    if (window.DSDACountdown && DSDACountdown.start) DSDACountdown.start({ onDone: doResume }); else doResume();   // 3-2-1: the sim stays 'paused' until the last light turns
   } else if (phase === 'play' || phase === 'launch') {
     pausedFrom = phase; phase = 'paused';
     $('pause').classList.remove('hidden');
@@ -2950,6 +2954,11 @@ function onKey(e) {
     return;
   }
   if (phase === 'paused') {
+    // countdown running: cancel it back to the pause card (the sim is still frozen)
+    if (window.DSDACountdown && DSDACountdown.active) {
+      if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); DSDACountdown.stop(); $('pause').classList.remove('hidden'); return; }
+      return;
+    }
     if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); togglePause(); }
     return;
   }

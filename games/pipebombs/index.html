@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#04101a">
 <meta name="description" content="PIPEBOMBS — a neon pipe-yard bomber from the DS-DA.CA arcade. Light the fuse, purge the leaks, ride the pressure out.">
@@ -2593,7 +2594,11 @@ function pauseGame(){
 }
 function resumeGame(){
   if(state!=='paused')return;
-  setState('playing');showOv(null);sfx.ui();
+  // countdown running: cancel it back to the pause overlay (the sim is still frozen)
+  if(window.DSDACountdown&&DSDACountdown.active){DSDACountdown.stop();showOv('ovPause');return;}
+  const doResume=()=>{setState('playing');showOv(null);sfx.ui();};
+  showOv(null);
+  if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume});else doResume();   // 3-2-1: the 60 Hz stepper stays parked until the last light turns
 }
 function restartSector(){
   if(challengeOn()||!simState)return;              // a challenge run has no do-overs

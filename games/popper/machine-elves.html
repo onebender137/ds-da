@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <script src="../gfx.js?v=2"></script><!-- shared gfx: weak-GPU/crash guard, must run before the game creates its renderer -->
 <script src="../gamepad.js?v=35" defer></script><!-- shared controller support (games/gamepad.js) -->
+<script src="../countdown.js?v=1" defer></script><!-- shared 3-2-1 resume countdown (games/countdown.js) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>Machine Elves — DMT Ball Dribble</title>
 <!-- link-share card (iMessage/Telegram/X) -->
@@ -2735,12 +2736,15 @@ function backToMenu() {
 }
 function togglePause() {
   if (phase === 'paused') {
-    phase = 'play';
+    const doResume = () => {
+      phase = 'play';
+      sfx.resume();
+      clock.getDelta();
+      // resume the radio if it was playing before the pause
+      if (radioWasPlaying && typeof DSDARadio !== 'undefined') { try { DSDARadio.play(); } catch (e) {} }
+    };
     $('pause').classList.add('hidden');
-    sfx.resume();
-    clock.getDelta();
-    // resume the radio if it was playing before the pause
-    if (radioWasPlaying && typeof DSDARadio !== 'undefined') { try { DSDARadio.play(); } catch (e) {} }
+    if (window.DSDACountdown && DSDACountdown.start) DSDACountdown.start({ onDone: doResume }); else doResume();   // 3-2-1: the sim stays 'paused' until the last light turns
   } else if (phase === 'play') {
     phase = 'paused';
     charging = false; power = 0;
@@ -3124,6 +3128,11 @@ function onKey(e) {
       return;
     }
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activateMenu(); return; }
+    return;
+  }
+  // countdown running: Esc/P/Enter/Space cancel it back to the pause card (the sim is still frozen)
+  if (phase === 'paused' && window.DSDACountdown && DSDACountdown.active) {
+    if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); DSDACountdown.stop(); $('pause').classList.remove('hidden'); return; }
     return;
   }
   // pause card: Esc/P/Enter/Space all resume (a controller's B is Esc)
