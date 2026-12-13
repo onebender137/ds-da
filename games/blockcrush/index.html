@@ -384,6 +384,7 @@ details[open] summary::after{transform:rotate(180deg)}
     </details>
     <div class="btn-row">
       <button class="btn ghost" id="menuScores" style="flex:1;min-width:150px"><svg viewBox="0 0 48 48"><rect x="8" y="26" width="8" height="14" rx="2"/><rect x="20" y="16" width="8" height="24" rx="2"/><rect x="32" y="8" width="8" height="32" rx="2"/></svg>LEADERBOARD</button>
+      <button class="btn ghost" id="gfxBtn" style="flex:.8;min-width:110px">GFX: AUTO</button>
       <button class="btn ghost" id="menuSite" style="flex:1.4;min-width:180px"><svg viewBox="0 0 48 48"><path d="M8 24L24 8l16 16v16H28V30h-8v14H8z"/></svg>BACK TO DSDA ARCADE</button>
     </div>
     <div class="menu-foot">INSERT COIN ▸ FREE PLAY · © DSDA ARCADE · v1.2</div>
@@ -885,9 +886,17 @@ void main(){vec3 c=texture2D(tScene,vUv).rgb+texture2D(tBloom,vUv).rgb*strength;
   }
 }
 function initThree(){
-  renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,isMobile?1.75:2));
+  const G=window.DSDAGfx?DSDAGfx.profile('blockcrush'):{antialias:true,pixelRatio:Math.min(devicePixelRatio||1,isMobile?1.75:2),shadows:'off'};
+  renderer=new THREE.WebGLRenderer({canvas,antialias:G.antialias,powerPreference:'high-performance'});
+  renderer.setPixelRatio(G.pixelRatio);
   renderer.toneMapping=THREE.NoToneMapping;
+  // Shared graphics switch: live pixel-ratio changes + Auto step-down (AA on next load)
+  if(window.DSDAGfx){
+    const applyGfx=(P)=>{renderer.setPixelRatio(P.pixelRatio);layout();};
+    DSDAGfx.watch({game:'blockcrush',onLow:applyGfx});
+    DSDAGfx.onChange(applyGfx);
+    DSDAGfx.button(document.getElementById('gfxBtn'),'blockcrush');
+  }
   scene=new THREE.Scene();scene.background=new THREE.Color('#070312');
   camera=new THREE.PerspectiveCamera(FOV,1,.1,120);camera.position.set(0,0,CAM_Z);
   envRT=makeEnvironment();scene.environment=envRT.texture;
