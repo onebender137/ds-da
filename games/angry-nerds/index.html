@@ -266,7 +266,7 @@ h2.big.win{color:var(--green)}h2.big.lose{color:var(--danger)}
   <div id="logo"><div class="row"><span style="--rot:-5deg;color:#ff7a3d;animation-delay:0s">A</span><span style="--rot:4deg;color:#29e0ff;animation-delay:.1s">N</span><span style="--rot:-3deg;color:#ff3da6;animation-delay:.2s">G</span><span style="--rot:5deg;color:#7dff4f;animation-delay:.3s">R</span><span style="--rot:-4deg;color:#ffb02e;animation-delay:.4s">Y</span></div><div class="row"><span style="--rot:3deg;color:#29e0ff;animation-delay:.15s">N</span><span style="--rot:-5deg;color:#ffb02e;animation-delay:.25s">E</span><span style="--rot:4deg;color:#ff4757;animation-delay:.35s">R</span><span style="--rot:-3deg;color:#7dff4f;animation-delay:.45s">D</span><span style="--rot:5deg;color:#ff3da6;animation-delay:.55s">S</span></div></div>
   <div id="tagline">SMASH THE BULLIES · SAVE THE COMPUTER LAB</div>
   <div class="btnrow" style="margin-top:10px"><button id="playBtn" class="btn green" style="font-size:clamp(20px,4vw,26px);padding:14px 38px 12px"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>PLAY</button><button id="levelsBtn" class="btn alt"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>LEVELS</button></div>
-  <div class="btnrow"><button id="endlessBtn" class="btn"><span>♾️</span>ENDLESS</button><button id="dailyBtn" class="btn alt"><span>📅</span>DAILY</button><button id="boardBtn" class="btn ghost"><span>🏆</span></button><button id="assistBtn" class="btn ghost" title="Aim guide">🎯 ASSIST: ON</button></div>
+  <div class="btnrow"><button id="endlessBtn" class="btn"><span>♾️</span>ENDLESS</button><button id="dailyBtn" class="btn alt"><span>📅</span>DAILY</button><button id="boardBtn" class="btn ghost"><span>🏆</span></button><button id="assistBtn" class="btn ghost" title="Aim guide">🎯 ASSIST: ON</button><button id="gfxBtn" class="btn ghost">GFX: AUTO</button></div>
   <div class="howto"><div class="step"><span class="em">🫳</span><b>DRAG &amp; RELEASE to sling a nerd</b></div><div class="step"><span class="em">⚡</span><b>TAP mid-flight for special powers</b></div><div class="step"><span class="em">🔥</span><b>CHAIN kills fast for combo multipliers</b></div></div>
   <div id="totalStars">★ 0 / 36</div><div class="footer">v2.0 · endless · daily · combos · leaderboard · made with ❤️</div>
 </div>
@@ -563,11 +563,12 @@ const LOSE_QUOTES=["The bullies are still laughing at your RAM.","Even your calc
 /* ============================== RENDERER / SCENE ============================== */
 const canvas=$('game');
 let renderer;
-try{renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});}
+const G=window.DSDAGfx?DSDAGfx.profile('angry-nerds'):{antialias:true,pixelRatio:Math.min(devicePixelRatio,isTouch?1.5:2),shadows:'soft'};
+try{renderer=new THREE.WebGLRenderer({canvas,antialias:G.antialias,powerPreference:'high-performance'});}
 catch(e){throw new Error('WebGL is not available. Enable hardware acceleration or try a modern browser.');}
-renderer.setPixelRatio(Math.min(devicePixelRatio,isTouch?1.5:2));
+renderer.setPixelRatio(G.pixelRatio);
 renderer.setSize(innerWidth,innerHeight);
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled=G.shadows!=='off';renderer.shadowMap.type=G.shadows==='soft'?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
 const scene=new THREE.Scene();scene.fog=new THREE.Fog(0x6b3f7a,55,190);
 const camera=new THREE.PerspectiveCamera(46,innerWidth/innerHeight,.1,400);
@@ -1586,6 +1587,17 @@ function onResize(){
 }
 addEventListener('resize',onResize);addEventListener('orientationchange',()=>setTimeout(onResize,250));
 let perfAcc=0,perfN=0,degraded=false;
+// Shared graphics switch: live pixel-ratio/shadow changes + Auto step-down
+if(window.DSDAGfx){
+  const applyGfx=(P)=>{
+    renderer.setPixelRatio(P.pixelRatio);onResize();
+    sun.castShadow=P.shadows!=='off'&&renderer.shadowMap.enabled;
+    renderer.shadowMap.enabled=P.shadows!=='off';
+  };
+  DSDAGfx.watch({game:'angry-nerds',onLow:applyGfx});
+  DSDAGfx.onChange(applyGfx);
+  DSDAGfx.button(document.getElementById('gfxBtn'),'angry-nerds');
+}
 function perfCheck(dt){
   if(degraded)return;perfAcc+=dt;perfN++;
   if(perfN>=100){if(perfAcc/perfN>.031){degraded=true;renderer.setPixelRatio(Math.min(devicePixelRatio,1.2));composer=null;sun.shadow.mapSize.set(1024,1024);if(sun.shadow.map)sun.shadow.map.dispose();sun.shadow.map=null;onResize();}perfAcc=0;perfN=0;}
@@ -1593,7 +1605,7 @@ function perfCheck(dt){
 
 /* ============================== MAIN LOOP ============================== */
 let lastT=performance.now();
-function loop(now){requestAnimationFrame(loop);let dt=Math.min(.05,(now-lastT)/1000);lastT=now;perfCheck(dt);update(dt);if(composer)composer.render();else renderer.render(scene,camera);}
+function loop(now){if(window.DSDAGfx)DSDAGfx.frame();requestAnimationFrame(loop);let dt=Math.min(.05,(now-lastT)/1000);lastT=now;perfCheck(dt);update(dt);if(composer)composer.render();else renderer.render(scene,camera);}
 
 /* ============================== BOOT ============================== */
 bootStatus('READY TO GET REVENGE!');

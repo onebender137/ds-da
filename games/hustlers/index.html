@@ -713,6 +713,12 @@ const Store={
   set(k,v){try{localStorage.setItem('hustlers.'+k,JSON.stringify(v));}catch(e){}}
 };
 const SETTINGS=Object.assign({theme:'neon',diff:'pro',cam:'cue',guides:true,quality:(COARSE||innerWidth<760)?'balanced':'high',muted:false,sfx:80,amb:55,name:'',bFilter:'all',bSort:'score'},Store.get('settings',{}));
+// Shared graphics switch: a mode chosen in the shared gfx switch maps onto
+// this cabinet's high/balanced quality (high -> high, mid/low -> balanced).
+if(window.DSDAGfx){
+  const _m=DSDAGfx.pref();
+  if(_m!=='auto')SETTINGS.quality=_m==='high'?'high':'balanced';
+}
 const saveSettings=()=>Store.set('settings',SETTINGS);
 let CAREER=Object.assign({matches:0,wins:0,best:0,pots:0},Store.get('career',{}));
 let LOCAL_BOARD=Store.get('board',[]);
@@ -3494,7 +3500,12 @@ function applyQuality(){
   $('qualityToggle').classList.toggle('on',hi);
   renderer.shadowMap.needsUpdate=true;
 }
-$('qualityToggle').onclick=function(){SETTINGS.quality=SETTINGS.quality==='high'?'balanced':'high';saveSettings();applyQuality();SFX.ui();};
+// Shared graphics switch: Auto step-down + live changes (quality toggle above syncs it)
+if(window.DSDAGfx){
+  DSDAGfx.watch({game:'hustlers',onLow:()=>{SETTINGS.quality='balanced';applyQuality();}});
+  DSDAGfx.onChange(()=>{const _m=DSDAGfx.pref();if(_m!=='auto'){SETTINGS.quality=_m==='high'?'high':'balanced';applyQuality();}});
+}
+$('qualityToggle').onclick=function(){SETTINGS.quality=SETTINGS.quality==='high'?'balanced':'high';saveSettings();applyQuality();SFX.ui();if(window.DSDAGfx)DSDAGfx.set(SETTINGS.quality==='high'?'high':'low');};
 $('volSfx').oninput=function(){SETTINGS.sfx=+this.value;saveSettings();if(AU.sfx)AU.sfx.gain.value=SETTINGS.sfx/100*SFX_TRIM;};
 $('playerName').addEventListener('change',function(){SETTINGS.name=this.value.trim().slice(0,18);saveSettings();updateCards();});
 $('endName').addEventListener('input',function(){this.value=cleanInits(this.value);$('btnPost').disabled=!cleanInits(this.value);});
@@ -3517,6 +3528,7 @@ addEventListener('resize',onResize);
 /* ═══════════════════════ MAIN LOOP ═══════════════════════ */
 let lastT=performance.now(),elapsed=0,frames=0;
 function loop(now){
+  if(window.DSDAGfx)DSDAGfx.frame();   // frame-time watch only — render only
   requestAnimationFrame(loop);
   let dt=Math.min(0.05,(now-lastT)/1000);
   lastT=now;elapsed+=dt;

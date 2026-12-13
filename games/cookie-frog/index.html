@@ -400,6 +400,7 @@ kbd{font-family:var(--mono);font-size:11px;color:var(--mint);background:rgba(10,
       <button class="btn btn-ghost" id="btnDaily" hidden><span class="dl">📅 <span id="dailyName">DAILY</span></span><small id="dailySub">same pond for everyone today</small></button>
       <div id="vsChip"></div>
       <button class="btn btn-ghost btn-sm" id="btnHow" aria-expanded="false">HOW TO PLAY ▾</button>
+      <button class="btn btn-ghost btn-sm" id="gfxBtn">GFX: AUTO</button>
       <div id="howPanel" class="scrollzone">
         <div class="how-row"><div class="how-ic" style="color:var(--info)"><svg class="ic"><use href="#i-swipe"/></svg></div><div><h4>STEER</h4><p><b>Arrow keys / WASD</b> on desktop · <b>swipe</b> anywhere on touch. Buffer a turn early — the frog corners for you.</p></div></div>
         <div class="how-row"><div class="how-ic" style="color:var(--amber)"><svg class="ic"><use href="#i-fly"/></svg></div><div><h4>MUNCH</h4><p>Every fly is <b>+10</b>. Clear the whole maze to hop to the next pond — foxes get quicker each level.</p></div></div>
@@ -2101,7 +2102,7 @@ function updateCamera(t,dt){
 function fitCamera(){
   const w=innerWidth,h=innerHeight;
   renderer.setSize(w,h,false);
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  renderer.setPixelRatio(GFXPR??Math.min(devicePixelRatio||1,2));
   camera.aspect=w/h;
   const tanV=Math.tan(FOV*Math.PI/360);
   const vHalf=(ROWS*Math.cos(TILT))/2+2.3;
@@ -2114,7 +2115,9 @@ function fitCamera(){
 
 /* ============================== main loop ============================== */
 let lastT=0,tg=0,booted=false;
+let GFXPR=null;   // shared gfx switch pixel ratio (null = device default)
 function tick(now){
+  if(window.DSDAGfx)DSDAGfx.frame();   // frame-time watch only — render only
   requestAnimationFrame(tick);
   const dt=clamp((now-lastT)/1000,0,0.05);lastT=now;tg+=dt;
   const D=DIFFS[G.diff];
@@ -2331,11 +2334,20 @@ window.addEventListener('beforeunload',()=>store.set('best',G.best));
 
 /* ============================== boot ============================== */
 function init(){
-  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+  const G=window.DSDAGfx?DSDAGfx.profile('cookie-frog'):{antialias:true,pixelRatio:Math.min(devicePixelRatio||1,2),shadows:'off'};
+  GFXPR=G.pixelRatio;
+  renderer=new THREE.WebGLRenderer({antialias:G.antialias,powerPreference:'high-performance'});
   renderer.outputColorSpace=THREE.SRGBColorSpace;
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.12;
   stage.appendChild(renderer.domElement);
+  // Shared graphics switch: live pixel-ratio changes + Auto step-down (AA on next load)
+  if(window.DSDAGfx){
+    const applyGfx=(P)=>{GFXPR=P.pixelRatio;fitCamera();};
+    DSDAGfx.watch({game:'cookie-frog',onLow:applyGfx});
+    DSDAGfx.onChange(applyGfx);
+    DSDAGfx.button(document.getElementById('gfxBtn'),'cookie-frog');
+  }
   renderer.domElement.addEventListener('webglcontextlost',e=>{
     e.preventDefault();
     $('boot').classList.remove('hidden');$('boot').classList.add('error');

@@ -229,6 +229,7 @@ input:focus{border-color:var(--gold);box-shadow:0 0 15px rgba(255,203,99,.28)}
     <div class="realms" id="realmGrid"></div>
     <button class="btn" id="startBtn">TAKE FLIGHT</button><br>
     <button class="btn ghost" id="scoresBtn">LEADERBOARD</button>
+    <button class="btn ghost" id="gfxBtn">GFX: AUTO</button>
     <a class="btn ghost" href="/games/" style="text-decoration:none">← ARCADE</a>
     <div id="best"></div>
     <div style="font-size:10px;color:var(--dim);margin-top:8px;letter-spacing:1px">Arrows / WASD or drag to steer · hold Shift / Space or 🔥 to boost</div>
@@ -462,7 +463,7 @@ Object.assign(sun.shadow.camera,{left:-45,right:45,top:45,bottom:-45,near:1,far:
 sun.shadow.bias=-.0006;sun.shadow.normalBias=.4;
 
 function resize(){
-  const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,isMobile?1.5:2);
+  const W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,isMobile?1.5:2,QUALITY===0?1.25:2);
   renderer.setPixelRatio(dpr);renderer.setSize(W,H,false);composer.setPixelRatio(dpr);composer.setSize(W,H);
   const asp=W/H;camera.aspect=asp;
   camera.fov = asp<1 ? Math.min(92, 2*Math.atan(Math.tan(36*Math.PI/180)/asp)*180/Math.PI) : 62;
@@ -1460,6 +1461,14 @@ function applyQuality(){
   for(const k in props)props[k].mesh.castShadow=QUALITY>=2&&!!PROP_DEFS[k].shadow;
   bloom.enabled=QUALITY>=1;resize();
 }
+// Shared graphics switch: maps the Auto/High/Low tier onto this cabinet's
+// own QUALITY ladder (2 = shadows + full bloom, 1 = half, 0 = none).
+if(window.DSDAGfx){
+  const gfxToQuality=(P)=>{QUALITY=P.tier==='low'?0:P.tier==='mid'?1:(isMobile?1:2);applyQuality();};
+  DSDAGfx.watch({game:'dragon-slalom',onLow:gfxToQuality});
+  DSDAGfx.onChange(gfxToQuality);
+  DSDAGfx.button(document.getElementById('gfxBtn'),'dragon-slalom');
+}
 
 /* =====================================================================
    LOOP
@@ -1494,6 +1503,7 @@ function step(dt,t){
   if(QUALITY>=1)composer.render();else renderer.render(scene,camera);
 }
 function loop(ts){
+  if(window.DSDAGfx)DSDAGfx.frame();   // frame-time watch only — render only
   requestAnimationFrame(loop);
   try{const dt=Math.min(.05,(ts-lastTs)/1000||.016);lastTs=ts;step(dt,ts/1000);}
   catch(e){if(!errorOnce){errorOnce=true;showErr(e);console.error(e);}}
