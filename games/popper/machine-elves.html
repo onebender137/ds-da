@@ -631,6 +631,7 @@
     <button id="menuStart" class="mbtn primary">START GAME</button>
     <button id="menuScores" class="mbtn">TOP ELVES</button>
     <button id="menuHelp" class="mbtn">INSTRUCTIONS</button>
+    <button id="gfxBtn" class="mbtn">GFX: AUTO</button>
     <button id="menuSite" class="mbtn">BACK TO DSDA ARCADE</button>
   </div>
   <div class="menu-legend" id="menuLegend"></div>
@@ -3328,6 +3329,7 @@ setTimeout(hideLoader, 8000); // global safety: hide even if animate never runs
 let simFrameDt = null;   // raw frame time for the 60 Hz sim (visuals keep the 0.05 clamp)
 function animate() {
   rafId = requestAnimationFrame(animate);
+  if (window.DSDAGfx) DSDAGfx.frame();   // frame-time watch only — never touches the sim
   const raw = clock.getDelta();
   const dt = Math.min(raw, 0.05);
   simFrameDt = Math.min(raw, 0.1);
@@ -3376,15 +3378,28 @@ function renderScene() {
 }
 function boot() {
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const G = window.DSDAGfx ? DSDAGfx.profile('machine-elves') : { antialias: true, pixelRatio: Math.min(window.devicePixelRatio, 2), shadows: 'soft' };
+    renderer = new THREE.WebGLRenderer({ antialias: G.antialias });
+    renderer.setPixelRatio(G.pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = G.shadows !== 'off';
+    renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.domElement.id = 'scene';
     sceneEl = renderer.domElement;
+    // Shared graphics switch: live pixel-ratio/shadow changes + Auto step-down
+    if (window.DSDAGfx) {
+      const applyGfx = (P) => {
+        renderer.setPixelRatio(P.pixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        if (window.__meDirLight) window.__meDirLight.castShadow = P.shadows !== 'off' && renderer.shadowMap.enabled;
+        renderer.shadowMap.enabled = P.shadows !== 'off';
+      };
+      DSDAGfx.watch({ game: 'machine-elves', onLow: applyGfx });
+      DSDAGfx.onChange(applyGfx);
+      DSDAGfx.button(document.getElementById('gfxBtn'), 'machine-elves');
+    }
   } catch (e) {
     webglOK = false;
     renderer = null;
@@ -3433,6 +3448,7 @@ function boot() {
   scene.add(new THREE.HemisphereLight(0x4455aa, 0x0a0c14, 0.55));
   scene.add(new THREE.AmbientLight(0x404a70, 0.5));
   const dir = new THREE.DirectionalLight(0xffffff, 1.7);
+  window.__meDirLight = dir; // shared gfx switch toggles this
   dir.position.set(4, 14, 10);
   dir.castShadow = true;
   dir.shadow.mapSize.set(1024, 1024);
