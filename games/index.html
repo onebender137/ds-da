@@ -231,6 +231,10 @@
       }
       @media (max-width: 640px) {
         .card { width: min(280px, 86vw); padding: 14px 14px 16px; }
+        /* long tags (MYCO's "PHYSICS MERGE PUZZLE · DAILY JAR") must not wrap to two
+           lines on phones — a taller card dips into the bottom pill bar; shrink +
+           truncate to one line instead */
+        .card .tag { font-size: 0.58rem; letter-spacing: 1.6px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .card .desc { display: none; }
         .arcade-stats { gap: 16px; padding: 10px 18px; }
         .arcade-stat { gap: 8px; }
@@ -1878,7 +1882,18 @@
       function projY(x, y, z) { _pv.set(x, y, z).project(camera); return (-_pv.y * 0.5 + 0.5) * window.innerHeight; }
       function setCam(dist, lookY) { camera.position.set(state.camX, 1.42, dist); camera.lookAt(state.camX, lookY, 0); camera.updateMatrixWorld(); }
       function topLimit() { const el = document.getElementById('hallTop'); return el ? el.getBoundingClientRect().bottom + 14 : 80; }
-      function bottomLimit() { return window.innerHeight - (isPhone() ? 132 : 18) - SLIM_H; }
+      // The measured hall bottom bar (pills; published as --hallbar) plus the radio
+      // dock that rides above it. The 3D view's card baseline and camera fit both
+      // clear this — the same clearance the grid view gets via CSS (scroll-padding
+      // + dock bottom), so a selected card never dips under the bar or the dock.
+      function hallClearance() {
+        let bar = 0;
+        try { bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hallbar')) || 0; } catch (e) {}
+        let dock = 0;
+        try { const rb = document.getElementById('radioBox'); dock = rb ? rb.offsetHeight : 0; } catch (e) {}
+        return Math.max(132, bar + 16, bar + 8 + dock + 8);
+      }
+      function bottomLimit() { return window.innerHeight - (isPhone() ? hallClearance() : 18) - SLIM_H; }
       function fitCamera() {
         if (state.phase !== 'hall') return;
         const tl = topLimit(), bl = bottomLimit();
@@ -1920,7 +1935,7 @@
         if (!visible.length) return;
         // one baseline for every visible card: the card's BOTTOM sits there, so an
         // opened card (description) grows upward over its cabinet instead of off-screen
-        let base = h - (isPhone() ? 132 : 18);
+        let base = h - (isPhone() ? hallClearance() : 18);
         visible.forEach(v => { base = Math.min(base, v.y + SLIM_H); });
         visible.forEach(v => {
           v.c.card.style.left = v.x + 'px';
