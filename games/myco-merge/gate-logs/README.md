@@ -30,6 +30,30 @@ body state matches **every tick** (not just the terminal) — zero divergence ov
     PASS/FAIL/TOTAL: 25 0 25
 See `eq-result.json` for the per-run matching scores.
 
+## Extraction proof: old inline sim vs new sim.js (12/12)
+
+The live question: does pulling the sim out of `index.html` into `sim.js` change
+anything? `extraction-proof.js` drives the SAME deterministic bot through the OLD
+inline sim (`sim_old.js`, captured verbatim from main's `index.html`) and the NEW
+`sim.js`, then asserts, per run:
+
+- final score identical
+- tick count identical
+- input log byte-identical
+- terminal whole-jar state hash identical (every body's tier/x/y/age + score/step/over)
+- each log replays (in both sims) to the same score
+
+Run #1 is **TODAY's real daily seed (20261213)** — the exact seed the live board's
+runs used (top: BEN 7059, ANG 5663, MP 5457, MIC 5208). The bot's score differs
+from the humans' (different inputs), but the proof is that old-sim == new-sim on
+that seed. No input logs are stored on the board, so seeded bot runs are the
+fallback (per the audit).
+
+### Result (2026-12-13)
+    PASS/FAIL/TOTAL: 12 0 12
+    every run: old==new on score, ticks, log, state hash, replay
+See `extraction-result.json` for the per-run table.
+
 ## Multi-engine determinism gate (3 browsers + Node)
 
 `gate.js` drives the same deterministic bot tick-by-tick (60 Hz) in THREE real
