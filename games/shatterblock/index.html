@@ -225,6 +225,9 @@
   .card button.primary { background: linear-gradient(135deg, #2b4bd8, #7a3bd8); border: none; font-size: 14px;
     box-shadow: 0 6px 20px rgba(80,90,255,0.3); }
   .card button.primary:hover { filter: brightness(1.15); }
+  /* pause-card controller/keyboard cursor (mirrors .mbtn.sel) */
+  #pause button.sel { border-color: var(--accent); background: rgba(45,70,150,0.55); }
+  #pause button.primary.sel { filter: brightness(1.15); border-color: rgba(255,255,255,0.35); }
   .card button:disabled { opacity: 0.5; cursor: default; transform: none; }
   #savedMsg { color: #4ade80; font-size: 12px; margin-top: 6px; min-height: 16px; }
   #shareMsg { color: #ffd166; font-size: 12px; margin-top: 6px; min-height: 16px; }
@@ -2446,6 +2449,7 @@ function togglePause() {
   } else if (phase === 'play' || phase === 'launch') {
     pausedFrom = phase; phase = 'paused';
     $('pause').classList.remove('hidden');
+    setPauseSel(0, true);
     heldLeft = heldRight = false; tId = null;
     sfx.pause(); AudioEngine.duck(0.6, 0.2);
   }
@@ -2482,6 +2486,19 @@ function activateMenu() {
   else if (id === 'menuHow') $('howto').classList.toggle('hidden');
   else if (id === 'menuScores') showScores();
   else if (id === 'menuSite') window.location.href = 'https://ds-da.ca/games/';
+}
+// ---- pause-card nav (pad is just a keyboard, keyMenus) — mirrors DropBlock's setPauseSel ----
+const pauseButtons = [];
+let pauseSel = 0;
+function setPauseSel(i, silent) {
+  if (!pauseButtons.length) return;
+  pauseSel = (i + pauseButtons.length) % pauseButtons.length;
+  pauseButtons.forEach((b, k) => b.classList.toggle('sel', k === pauseSel));
+  if (!silent) sfx.menuNav();
+}
+function activatePause() {
+  const b = pauseButtons[pauseSel]; if (!b) return;
+  sfx.menuOk(); b.click(); b.blur();
 }
 function startGameFromMenu() {
   track('game_start');
@@ -2961,7 +2978,11 @@ function onKey(e) {
       if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); DSDACountdown.stop(); $('pause').classList.remove('hidden'); return; }
       return;
     }
-    if (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); togglePause(); }
+    // pause card nav: Resume / Instructions / Restart Level / Main Menu
+    if (e.code === 'ArrowUp') { setPauseSel(pauseSel - 1); return; }
+    if (e.code === 'ArrowDown') { setPauseSel(pauseSel + 1); return; }
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activatePause(); return; }
+    if (e.code === 'KeyP' || e.code === 'Escape') { e.preventDefault(); togglePause(); return; }
     return;
   }
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat && (phase === 'play' || phase === 'launch')) { togglePause(); return; }
@@ -3320,6 +3341,8 @@ function boot() {
     b.addEventListener('mouseenter', () => setMenuSel(k));
     b.addEventListener('click', e => { setMenuSel(k); activateMenu(); e.currentTarget.blur(); });
   });
+
+  pauseButtons.push(...['pauseResume', 'pauseHow', 'pauseRestart', 'pauseMenu'].map($).filter(Boolean));
 
   // menu power-up legend
   const mp = $('menuPowers');

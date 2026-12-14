@@ -92,7 +92,7 @@
 //      arcade-social.js v32 (cabinet name/emoji + two badges) and gamepad.js v38
 //      (myco-merge entry). Bump the cache key so returning players get both.
 //      (v93 was taken by the countdown cancel-on-hide fix in the same stack.)
-const CACHE = 'dsda-arcade-v97';
+const CACHE = 'dsda-arcade-v98';
 const CORE = [
   './',
   './manifest.webmanifest',
