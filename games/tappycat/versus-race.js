@@ -43,6 +43,9 @@
 
   var q = new URLSearchParams(location.search);
   V.apiBase = (q.get('api') || window.DSDA_API_BASE || '');
+  // SECURITY: only honour ?api= on dev (tailnet/localhost). On ds-da.ca it's a
+  // token leak — every call sends Authorization: Bearer *** to the ?api= origin.
+  if (V.apiBase && (location.hostname === 'ds-da.ca' || location.hostname === 'www.ds-da.ca')) V.apiBase = '';
   V.base = V.apiBase + '/api/versus';
 
   function tok() {
