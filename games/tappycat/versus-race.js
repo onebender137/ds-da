@@ -214,15 +214,10 @@
     if (window.__tcVsOnResult) window.__tcVsOnResult(m);
   }
   function onRematchOffer(m) {
-    // accept by sending ready again (the DO starts a fresh seed)
-    toast('REMATCH OFFERED');
-    var card = el('tcvs-result');
-    if (card) {
-      var btn = document.createElement('button');
-      btn.className = 'tcvs-btn'; btn.textContent = 'REMATCH';
-      btn.onclick = function () { btn.remove(); send({ t: 'ready' }); };
-      card.appendChild(btn);
-    }
+    // V1: rematch is dead for TappyCat (the DO only takes 'ready' in phase
+    // 'lobby', not 'over' — and nothing sends {t:'rematch'}). Hide the REMATCH
+    // button; the player uses SOLO to start a fresh room per race.
+    toast('REMATCH COMING SOON · TAP SOLO FOR A NEW RACE', 2800);
   }
   function onChat(m) { if (window.__tcVsOnChat) window.__tcVsOnChat(m); }
 
@@ -398,6 +393,13 @@
     if (V._reconT) { clearTimeout(V._reconT); V._reconT = null; }
     if (V.ws) { try { V.ws.onclose = null; V.ws.close(); } catch (e) {} V.ws = null; }
     V.room = null; V.code = null; V.ticket = null; V.mySeat = null; V.opp = null;
+    // Remove the full-screen result card (it's fixed, z 9200 — hiding the
+    // lobby/HUD leaves it covering the page) + return to the title/PLAY
+    // screen (the over panel was skipped, so the page sits in GAMEOVER with
+    // nothing to tap).
+    var rc = el('tcvs-result');
+    if (rc) rc.remove();
+    if (window.__tcVsToTitle) window.__tcVsToTitle();
     hideLobby(); hideOppHud();
   };
   V.sendChat = function (key, text) { send(text ? { t: 'chat', key: key, text: text } : { t: 'chat', key: key }); };
