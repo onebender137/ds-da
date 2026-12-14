@@ -93,7 +93,12 @@
     ws.onopen = function () { if (V.ws !== ws) return; V.lastPing = Date.now(); V._reconT = null; };
     ws.onmessage = function (ev) { if (V.ws !== ws) return; var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
     ws.onclose = function (ev) { if (V.ws !== ws) return; onSocketClose(ev); };
-    ws.onerror = function () {};
+    ws.onerror = function () {
+      // CAN'T CONNECT: the socket failed to open (proxy down, wrong URL,
+      // network error). Show a toast instead of failing silently in the lobby.
+      if (V.ws !== ws) return;
+      toast("CAN'T CONNECT TO VERSUS", 3000);
+    };
   }
   function onSocketClose(ev) {
     if (!V.active) return;
