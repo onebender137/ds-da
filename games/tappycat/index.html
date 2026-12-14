@@ -563,6 +563,7 @@
             <h1 class="title"><span>T</span><span>A</span><span>P</span><span>P</span><span>Y</span><span>&nbsp;</span><span>C</span><span>A</span><span>T</span></h1>
             <div class="tagline">CHASE THE MOCKING BIRD</div>
             <button class="btn pulse" id="start-btn">PLAY</button>
+            <button class="btn secondary" id="vs-race-btn" style="margin-top:10px;padding:8px 16px;font-size:11px">⚔ VERSUS</button>
             <div><button class="btn secondary" id="gfx-btn" style="margin-top:10px;padding:8px 16px;font-size:11px">GFX: AUTO</button></div>
             <div class="hint">
                 <b>TAP</b> or <b>SPACE</b> to flap.<br>
@@ -1139,6 +1140,9 @@ function init() {
 
     document.getElementById('start-btn').addEventListener('click', startGame);
     document.getElementById('restart-btn').addEventListener('click', startGame);
+    // versus (race): open the lobby (create/join a room). The DO seeds the match.
+    (function () { var b = document.getElementById('vs-race-btn');
+      if (b) b.addEventListener('click', function () { if (window.__tcVs) window.__tcVs.openLobby(); }); })();
     document.getElementById('save-score-btn').addEventListener('click', saveScore);
     shareBtn.addEventListener('click', shareScore);
     if (pauseBtn) pauseBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePause(); });
@@ -3566,7 +3570,11 @@ async function startGame() {
     // per-attempt seed (both players get the same sequence for a fair run).
     let seed;
     let blocked = false;
-    if (typeof window.__dsdaGetChallengeSeed === 'function') {
+    // versus (race): the DO seed wins — the client never generates its own in
+    // a match. Set by versus-race.js on {t:'start',seed}.
+    if (window.__tcVsOn && window.__tcVsSeed != null) {
+        seed = window.__tcVsSeed >>> 0;
+    } else if (typeof window.__dsdaGetChallengeSeed === 'function') {
         const cs = await window.__dsdaGetChallengeSeed('tappycat');
         if (cs && cs.blocked) { blocked = true; }
         else if (cs != null) { seed = cs >>> 0; }
@@ -3613,10 +3621,17 @@ async function startGame() {
     showMockery();
 }
 
+// versus (race): expose the start hook to versus-race.js (a plain script, not
+// a module, so it reaches in through window). The DO drives the seed + result.
+window.__tcVsStart = startGame;
+
 function gameOver(reason) {
     if (gameState !== 'PLAYING') return;
     gameState = 'GAMEOVER';
     clearPauseState();
+    // versus: the DO drives the result screen — send the final score and skip
+    // the local over panel (initials/share/restart). Mirrors bioblocks.
+    if (window.__tcVs && window.__tcVs.active) { window.__tcVs.onSimOver(); return; }
     if (pauseBtn) pauseBtn.style.display = 'none';
     track('game_over', { final_score: score });
 
@@ -4120,6 +4135,7 @@ function animate() {
             if (steps === 6) simAcc = 0;
             drainSimEvents();
             syncFromSim(delta);
+            if (window.__tcVs && window.__tcVs.onFrame) window.__tcVs.onFrame(); // versus: throttled score tick
             if (simState.state === 'GAMEOVER') gameOver(simState.reason);
         }
         updateBirdVisual(delta, t);
@@ -4275,6 +4291,7 @@ init();
   <script src="../arcade-challenge.js?v=9"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script src="sim.js?v=1"></script>
+  <script src="versus-race.js?v=1"></script><!-- versus (race) client lib: DO-seeded same-seed run, score ticks, best-score result -->
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;
     // the game's own procedural music is disabled.
