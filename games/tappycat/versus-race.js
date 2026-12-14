@@ -157,6 +157,10 @@
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
     window.__tcVsOn = true; window.__tcVsSeed = seed >>> 0;
     hideLobby(); showOppHud();
+    // Remove the result card (rematch: the DO sent a fresh {t:'start'} — the
+    // card is covering the screen and needs to go).
+    var rc = el('tcvs-result');
+    if (rc) rc.remove();
     // Start the run recorder so onSimOver() has a non-empty log to send with
     // `over` — a race has NO challenge provider, so __dsdaStartRunLog never
     // fired on its own and the game-over log was always empty. Stop any stale
@@ -223,10 +227,11 @@
     if (window.__tcVsOnResult) window.__tcVsOnResult(m);
   }
   function onRematchOffer(m) {
-    // V1: rematch is dead for TappyCat (the DO only takes 'ready' in phase
-    // 'lobby', not 'over' — and nothing sends {t:'rematch'}). Hide the REMATCH
-    // button; the player uses SOLO to start a fresh room per race.
-    toast('REMATCH COMING SOON · TAP SOLO FOR A NEW RACE', 2800);
+    // The opponent tapped REMATCH first — the DO sent us a rematch_offer.
+    // The REMATCH button is already on the result card; tap it to confirm.
+    toast('OPPONENT WANTS A REMATCH · TAP REMATCH', 3000);
+    var btn = el('tcvs-result-race');
+    if (btn && btn.disabled) { btn.textContent = 'REMATCH'; btn.disabled = false; }
   }
   function onChat(m) { if (window.__tcVsOnChat) window.__tcVsOnChat(m); }
 
@@ -359,20 +364,21 @@
       '      <div style="font-size:22px;font-weight:800;color:' + oppCol + ';">' + (oppScore || 0) + '</div>' +
       '    </div>' +
       '  </div>' +
-      '  <div style="margin-top:32px;display:flex;gap:14px;justify-content:center;">' +
-      '    <button id="tcvs-result-race" class="btn" style="margin:0;">NEW RACE</button>' +
+      '  <div style="margin-top:32px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;">' +
+      '    <button id="tcvs-result-race" class="btn" style="margin:0;">REMATCH</button>' +
       '    <button id="tcvs-result-solo" class="btn secondary" style="margin:0;">SOLO</button>' +
       '  </div>' +
       '</div>';
     // SOLO: dismiss the result card + close the room (fresh solo PLAY).
     var solo = el('tcvs-result-solo');
     if (solo) solo.addEventListener('click', function () { V.endMatch(); });
-    // NEW RACE: dismiss the card + open the lobby for a fresh match.
+    // REMATCH: send {t:'rematch'} to the DO (both players must tap — the DO
+    // resets the match with a fresh seed + cap when both have sent it).
     var race = el('tcvs-result-race');
     if (race) race.addEventListener('click', function () {
-      c.remove();
-      V.resultShown = false;
-      openLobby();
+      send({ t: 'rematch' });
+      race.textContent = 'WAITING…';
+      race.disabled = true;
     });
   }
 
