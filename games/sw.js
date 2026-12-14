@@ -98,7 +98,11 @@
 //       phones pick up the shared libs + the myco-merge cabinet card.
 // v101: ?api= token-leak fix — bioblocks/versus.js v4 + checkmate/versus.js v3
 //       only honour ?api= on dev (tailnet/localhost), not ds-da.ca.
-const CACHE = 'dsda-arcade-v101';
+// v102: TappyCat VERSUS RACE release — the race kind goes live (RACE_LIVE on).
+//       versus-race.js v20 (DO-seeded same-seed run, score ticks, best-score
+//       result, rematch, reconnect, lobby leave). Bump the cache key so
+//       returning players pick up the race client.
+const CACHE = 'dsda-arcade-v102';
 const CORE = [
   './',
   './manifest.webmanifest',
