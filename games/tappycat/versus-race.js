@@ -30,7 +30,7 @@
   var V = { ws: null, base: '', apiBase: '', room: null, code: null, ticket: null,
     mySeat: null, opp: null, active: false, started: false, readySent: false,
     overSent: false, lastTickSent: 0, lastSentScore: -1, lastPing: 0, _reconT: null,
-    oppScore: 0, oppOver: false, paused: false };
+    oppScore: 0, oppOver: false, paused: false, resultShown: false };
   window.__tcVs = V;
   window.__tcVsOn = false;    // index.html startGame reads this to use the DO seed
   window.__tcVsSeed = null;   // the DO-generated seed
@@ -145,7 +145,7 @@
   // start = match start OR rematch (new seed). DO-generated; client never seeds.
   function onStart(m) { startMatch(m.seed, false); }
   function startMatch(seed, resync) {
-    V.active = true; V.started = true; V.overSent = false;
+    V.active = true; V.started = true; V.overSent = false; V.resultShown = false;
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
     window.__tcVsOn = true; window.__tcVsSeed = seed >>> 0;
     hideLobby(); showOppHud();
@@ -199,9 +199,12 @@
   function onResumed(m) { V.paused = false; if (window.__tcVsResume) window.__tcVsResume(); }
 
   function onResult(m) {
-    V.active = false; V.started = false;
+    V.active = false; V.started = false; V.resultShown = true;
     // Clear the match seed so a solo PLAY after the match uses a fresh random
-    // seed (not the known match seed posting to TOP CATS).
+    // seed (not the known match seed posting to TOP CATS). resultShown also
+    // tells gameOver() to skip the local over panel + the TOP CATS post for a
+    // clinch/time result (the winner's sim is still finishing — its death
+    // must not post the race-seed run as a solo run).
     window.__tcVsOn = false; window.__tcVsSeed = null;
     hideOppHud();
     // winner.id is a seat id ('A'/'B') — compare against our own seat.
@@ -340,7 +343,7 @@
     var lobby = el('tcvs-lobby');
     // In the lobby (not active): P/Esc = cancel.
     if (!V.active && lobby && lobby.style.display !== 'none') {
-      if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); endMatch(); return true; }
+      if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); V.endMatch(); return true; }
       return false;
     }
     if (!V.active) return false;

@@ -3637,6 +3637,13 @@ function gameOver(reason) {
     if (gameState !== 'PLAYING') return;
     gameState = 'GAMEOVER';
     clearPauseState();
+    // versus: a race result is already shown (clinch/time) — the winner's sim
+    // is still finishing. Skip the local over panel + the TOP CATS post (the
+    // race-seed run isn't a solo run).
+    if (window.__tcVs && window.__tcVs.resultShown) {
+      if (pauseBtn) pauseBtn.style.display = 'none';
+      return;
+    }
     // versus: the DO drives the result screen — send the final score and skip
     // the local over panel (initials/share/restart). Mirrors bioblocks.
     if (window.__tcVs && window.__tcVs.active) { window.__tcVs.onSimOver(); return; }
@@ -4263,8 +4270,10 @@ window.__tl = {
         if (L && L.restore) L.restore();
         window.__rec = null;
         const s = simState;
-        // wall time from first step start to last step end (includes final step's 1/60 s)
-        const wallSec = (L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
+        // wall time from first step start to last step end (includes final step's 1/60 s).
+        // Guard L=null (recordStop called with no active recording — e.g. a
+        // rematch re-start before the previous recording stopped).
+        const wallSec = (L && L.t0 !== null) ? ((L.tEnd - L.t0) / 1000 + (1 / 60)) : 0;
         return {
             seed: s ? s.seed : null,
             events: L ? L.events : [],
@@ -4272,7 +4281,7 @@ window.__tl = {
             ticks: s ? s.tick : 0,
             reason: s ? s.reason : null,
             wallSec: +wallSec.toFixed(3),
-            rate: wallSec > 0 ? +(L.steps / wallSec).toFixed(4) : null,
+            rate: (wallSec > 0 && L) ? +(L.steps / wallSec).toFixed(4) : null,
         };
     },
     // Phase 0: run a full sim headless in-page. Log format:
@@ -4304,7 +4313,7 @@ init();
   <script src="../arcade-challenge.js?v=9"></script>
   <script src="../../radio/radio.js?v=13"></script>
   <script src="sim.js?v=1"></script>
-  <script src="versus-race.js?v=2"></script><!-- versus (race) client lib: DO-seeded same-seed run, score ticks, best-score result -->
+  <script src="versus-race.js?v=3"></script><!-- versus (race) client lib: DO-seeded same-seed run, score ticks, best-score result -->
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;
     // the game's own procedural music is disabled.
