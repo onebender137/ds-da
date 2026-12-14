@@ -184,6 +184,7 @@
     if (sc !== V.lastSentScore && now - V.lastTickSent >= 150) {
       send({ t: 'score', score: sc });
       V.lastSentScore = sc; V.lastTickSent = now;
+      renderOppHud(); // update the chip color (green ahead / red behind)
     }
   }
   function onSimOver() {
@@ -303,8 +304,12 @@
     if (el('tcvs-hud')) return;
     var h = document.createElement('div');
     h.id = 'tcvs-hud';
-    h.style.cssText = 'position:fixed;top:10px;right:10px;z-index:8000;display:none;background:rgba(8,10,16,.72);border:1px solid #2a3346;border-radius:10px;padding:8px 12px;color:#e8edf5;font-size:12px;letter-spacing:.06em;pointer-events:none;';
-    h.innerHTML = '<div style="color:#5ad1ff;font-weight:700;">OPP <span id="tcvs-opp-score">0</span></div>';
+    // Bottom-right chip: clear of the pause button (which is at
+    // bottom: calc(20px + safe-area); right: 16px). Safe-area aware.
+    h.style.cssText = 'position:fixed;bottom:calc(72px + env(safe-area-inset-bottom));right:16px;z-index:8000;display:none;background:rgba(8,10,16,.78);border:1px solid #2a3346;border-radius:10px;padding:7px 12px;color:#e8edf5;font-size:11px;letter-spacing:.05em;pointer-events:none;font-family:\'Press Start 2P\',monospace;max-width:180px;';
+    h.innerHTML =
+      '<div id="tcvs-opp-handle" style="color:#5ad1ff;font-size:9px;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>' +
+      '<div id="tcvs-opp-score" style="font-size:13px;font-weight:800;">0</div>';
     document.body.appendChild(h);
     renderOppHud();
   }
@@ -312,7 +317,20 @@
   function renderOppHud() {
     var h = el('tcvs-hud'); if (!h) return;
     h.style.display = 'block';
-    var s = el('tcvs-opp-score'); if (s) s.textContent = String(V.oppScore | 0) + (V.oppOver ? ' · DONE' : '');
+    var hd = el('tcvs-opp-handle');
+    if (hd) hd.textContent = V.opp ? V.opp : 'OPP';
+    var s = el('tcvs-opp-score'); if (!s) return;
+    // Green when ahead, red when behind, neutral when tied.
+    var myScore = Math.max(0, V.lastSentScore | 0);
+    var oppScore = V.oppScore | 0;
+    var col = myScore > oppScore ? '#39e07a' : (myScore < oppScore ? '#ff3d9a' : '#8b96a8');
+    s.style.color = col;
+    if (V.oppOver) {
+      s.textContent = 'CRASHED · ' + oppScore;
+      s.style.color = '#8b96a8'; // muted (the match is decided)
+    } else {
+      s.textContent = String(oppScore);
+    }
   }
 
   function toast(msg, ms) {
@@ -331,7 +349,12 @@
     if (reason === 'time') return "TIME'S UP";
     if (reason === 'left') return 'OPPONENT LEFT';
     if (reason === 'draw') return 'DRAW';
-    if (reason === 'score') return 'HIGHER SCORE';
+    if (reason === 'score') {
+      // 'score' = one seat crashed (clinch) OR both crashed (higher score).
+      // V.oppOver tells us if the opponent crashed first (clinch).
+      if (V.oppOver) return 'CLINCHED';
+      return 'HIGHER SCORE';
+    }
     return reason ? reason.toUpperCase() : '';
   }
 
