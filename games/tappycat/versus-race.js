@@ -149,6 +149,12 @@
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
     window.__tcVsOn = true; window.__tcVsSeed = seed >>> 0;
     hideLobby(); showOppHud();
+    // Start the run recorder so onSimOver() has a non-empty log to send with
+    // `over` — a race has NO challenge provider, so __dsdaStartRunLog never
+    // fired on its own and the game-over log was always empty. Stop any stale
+    // recording first (rematch) so TappySim.step isn't double-wrapped.
+    try { if (window.__dsdaGetRunLog) window.__dsdaGetRunLog(); } catch (e) {}
+    try { if (window.__dsdaStartRunLog) window.__dsdaStartRunLog(); } catch (e) {}
     // Re-init the sim with the DO seed via the index.html hook.
     if (window.__tcVsStart) window.__tcVsStart();
     if (!resync) toast('MATCH START · SEED ' + String(seed >>> 0).slice(0, 8), 2200);
@@ -356,10 +362,28 @@
   // expose a few internals for index.html / dev
   V.startMatch = startMatch; V.onFrame = onFrame;
   V.onSimOver = onSimOver; V.onKey = onKey;
+  // On-screen pause/resume button: route through the DO (like P/Esc), never the
+  // local toggle mid-race. Returns true when it handled the event so the
+  // cabinet's button handler skips the local togglePause/resumeGame.
+  V.togglePause = function () {
+    if (!V.active) return false;
+    if (V.paused) send({ t: 'resume' }); else send({ t: 'pause' });
+    return true;
+  };
   V.endMatch = function () {
     V.active = false; V.started = false; V.paused = false;
+    V.oppScore = 0; V.oppOver = false; V.readySent = false;
+    V.lastSentScore = -1; V.lastTickSent = 0;
     // Clear the match seed so a solo PLAY after the match uses a fresh seed.
     window.__tcVsOn = false; window.__tcVsSeed = null;
+    // Guard the Esc lobby-close: cancel the pending reconnect and close the
+    // socket so the room doesn't stay open on the DO. A live socket that keeps
+    // receiving `room`/`lobby` frames after the lobby is dismissed is what
+    // crashed the close (onRoom re-ready'd a room the player just left). Reset
+    // the room state so a fresh openLobby() starts clean.
+    if (V._reconT) { clearTimeout(V._reconT); V._reconT = null; }
+    if (V.ws) { try { V.ws.onclose = null; V.ws.close(); } catch (e) {} V.ws = null; }
+    V.room = null; V.code = null; V.ticket = null; V.mySeat = null; V.opp = null;
     hideLobby(); hideOppHud();
   };
   V.sendChat = function (key, text) { send(text ? { t: 'chat', key: key, text: text } : { t: 'chat', key: key }); };
