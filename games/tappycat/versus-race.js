@@ -164,18 +164,18 @@
         toast('OPPONENT BACK · TAP RESUME');
         break;
       // item 6: opponent left (SOLO/Esc/tab close) — tell the other seat.
-      // Lobby: turn the opp seat back to EMPTY SEAT / WAITING… + reset READY.
       // Result card: disable REMATCH (the DO won't restart a one-seat room).
+      // Lobby: turn the opp seat back to EMPTY SEAT / WAITING… + reset READY.
       case 'opp_left':
         V.opp = null; V.oppReady = false;
-        if (V.code && !V.started) {
+        if (V.resultShown) {
+          toast('OPPONENT LEFT');
+          { var rb = el('tcvs-result-race'); if (rb) { rb.textContent = 'OPPONENT LEFT'; rb.disabled = true; } }
+        } else if (V.code && !V.started) {
           // In the lobby: reset the opp seat + my READY (a fresh start).
           V.readySent = false;
           renderLobby();
           toast('OPPONENT LEFT');
-        } else if (V.resultShown) {
-          toast('OPPONENT LEFT');
-          { var rb = el('tcvs-result-race'); if (rb) { rb.textContent = 'OPPONENT LEFT'; rb.disabled = true; } }
         } else {
           toast('OPPONENT LEFT');
         }
@@ -191,8 +191,9 @@
 
   function onRoom(m) {
     V.room = V.room || m.room; V.code = m.code || V.code;
-    // seat comes from the DO's `you.id` (NOT m.seat) — the joiner gets 'B'.
-    if (m.you && m.you.id) V.mySeat = m.you.id;
+    // V.mySeat stays the seat LETTER ('A'/'B') set by createRoom/joinRoom —
+    // the DO's `you.id` is the account id (used for identity, NOT the seat
+    // letter). Overwriting it with the account id broke the seat-card mapping.
     V.opp = m.opp || V.opp;
     // A finished room on reconnect: show the result and stop.
     if (m.over) { V.active = false; V.started = false; onResult({ winner: m.over.winner, reason: m.over.reason }); return; }
