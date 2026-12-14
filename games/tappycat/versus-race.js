@@ -440,6 +440,10 @@
   }
   function sendReady() {
     if (!tok()) { setLobbyStatus('SIGN IN FIRST (DSDA ACCOUNT)'); return; }
+    // item 1b: only ready up if the socket is open + the welcome landed —
+    // otherwise send() drops the frame and the UI shows a READY the DO didn't
+    // take (the two-tap flicker).
+    if (!V.mySeat || !V.ws || V.ws.readyState !== 1) { setLobbyStatus('CONNECTING…'); return; }
     V.readySent = true; send({ t: 'ready' }); setLobbyStatus('READY · WAITING FOR OPPONENT');
   }
 
@@ -577,10 +581,13 @@
       roombox.style.display = 'none';
       createjoin.style.display = 'block';
     }
-    // READY button (pulses until pressed, then "READY ✓" + dims)
+    // READY button (pulses until pressed, then "READY ✓" + dims).
+    // item 1b: disabled until the socket is open (readyState 1) AND the welcome
+    // has landed (V.mySeat set) — send() drops silently while readyState !== 1,
+    // so an early tap would set readySent with no frame reaching the DO.
     var ready = el('tcvs-ready');
     if (ready) {
-      ready.disabled = !V.code;
+      ready.disabled = !(V.code && V.mySeat && V.ws && V.ws.readyState === 1);
       if (V.readySent) {
         ready.textContent = 'READY ✓';
         ready.classList.remove('pulse');
