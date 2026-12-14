@@ -35,10 +35,10 @@
   window.__tcVsOn = false;    // index.html startGame reads this to use the DO seed
   window.__tcVsSeed = null;   // the DO-generated seed
 
-  // The race kind is NOT live on the Worker yet — the VERSUS button stays hidden
-  // until the dsda-board half (GAME_RULES.tappycat + score/over _handle + finish
-  // rule) deploys. Flip RACE_LIVE to true (or load with ?vs=1) for staging.
-  var RACE_LIVE = false;
+  // The race kind is LIVE on the Worker (GAME_RULES.tappycat + score/over
+  // _handle + finish rule deployed). RACE_LIVE true shows the VERSUS button
+  // without ?vs=1. (?vs=1 still works for dev/staging.)
+  var RACE_LIVE = true;
   V.enabled = RACE_LIVE || /[?&]vs=1/.test(location.search);
 
   var q = new URLSearchParams(location.search);
