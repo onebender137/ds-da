@@ -29,7 +29,7 @@
   'use strict';
   var V = { ws: null, base: '', apiBase: '', room: null, code: null, ticket: null,
     mySeat: null, opp: null, active: false, started: false, readySent: false,
-    overSent: false, lastTickSent: 0, lastSentScore: -1, lastPing: 0, _reconT: null,
+    oppReady: false, overSent: false, lastTickSent: 0, lastSentScore: -1, lastPing: 0, _reconT: null,
     oppScore: 0, oppOver: false, paused: false, resultShown: false };
   window.__tcVs = V;
   window.__tcVsOn = false;    // index.html startGame reads this to use the DO seed
@@ -189,11 +189,68 @@
     if (V.readySent && !V.started) send({ t: 'ready' });
   }
   function onOppJoin(m) { V.opp = m.opp || V.opp; renderLobby(); toast('OPPONENT JOINED · READY?'); }
-  function onLobby(m) { V.opp = m.opp || V.opp; renderLobby(); }
+  function onLobby(m) {
+    V.opp = m.opp || V.opp;
+    if (m.ready) { V.readySent = !!m.ready.you; V.oppReady = !!m.ready.opp; }
+    renderLobby();
+  }
   function onOpp(m) { V.opp = m.opp || V.opp; }
 
   // start = match start OR rematch (new seed). DO-generated; client never seeds.
-  function onStart(m) { startMatch(m.seed, false); }
+  function onStart(m) {
+    // item 6: 3-2-1-GO countdown over the playfield (with tick sounds) before
+    // the sim starts. On a rematch the lobby is already hidden.
+    showCountdown(function () { startMatch(m.seed, false); });
+  }
+  var _cdT = null;
+  function showCountdown(cb) {
+    // Remove any existing countdown
+    var old = el('tcvs-cd'); if (old) old.remove();
+    if (_cdT) { clearTimeout(_cdT); _cdT = null; }
+    var cd = document.createElement('div');
+    cd.id = 'tcvs-cd';
+    cd.className = 'tcvs-cd';
+    cd.innerHTML = '<div class="tcvs-cd-num" id="tcvs-cd-num">3</div>';
+    document.body.appendChild(cd);
+    var num = el('tcvs-cd-num');
+    var seq = ['3', '2', '1', 'GO'];
+    var i = 0;
+    function step() {
+      if (i >= seq.length) {
+        // GO has shown — remove the overlay + start the sim.
+        if (cd.parentNode) cd.remove();
+        _cdT = null;
+        cb();
+        return;
+      }
+      num.textContent = seq[i];
+      num.className = 'tcvs-cd-num' + (seq[i] === 'GO' ? ' go' : '');
+      if (seq[i] === 'GO') goSound(); else tickSound();
+      i++;
+      _cdT = setTimeout(step, seq[i - 1] === 'GO' ? 700 : 800);
+    }
+    step();
+  }
+  var _audioCtx = null;
+  function _ac() {
+    if (!_audioCtx) {
+      try { _audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { _audioCtx = null; }
+    }
+    if (_audioCtx && _audioCtx.state === 'suspended') _audioCtx.resume().catch(function () {});
+    return _audioCtx;
+  }
+  function _beep(freq, dur, vol) {
+    var ctx = _ac(); if (!ctx) return;
+    try {
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'square'; o.frequency.value = freq;
+      g.gain.value = vol || 0.18;
+      o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + (dur || 0.12));
+    } catch (e) {}
+  }
+  function tickSound() { _beep(660, 0.12, 0.18); }
+  function goSound() { _beep(990, 0.28, 0.22); }
   function startMatch(seed, resync) {
     V.active = true; V.started = true; V.overSent = false; V.resultShown = false;
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
@@ -296,7 +353,16 @@
     if (!tok()) { toast('SIGN IN FIRST (DSDA ACCOUNT)'); if (window.DSDA && window.DSDA.account && window.DSDA.account.login) window.DSDA.account.login(); return; }
     ensureLobbyDom();
     showLobby();
-    setLobbyStatus('CREATE A ROOM OR JOIN WITH A CODE');
+    setLobbyStatus('CREATE A ROOM OR JOIN');
+    // item 3: share link (?vs=1&room=MXY8) auto-fills the code + joins.
+    var q = new URLSearchParams(location.search);
+    var room = (q.get('room') || '').toUpperCase().trim();
+    if (room && room.length === 4 && !V.code) {
+      var ci = el('tcvs-code');
+      if (ci) { ci.value = room; el('tcvs-join').disabled = false; }
+      setLobbyStatus('JOINING ' + room + '…');
+      setTimeout(function () { if (!V.code) joinRoom(); }, 400);
+    }
   };
   async function createRoom() {
     setLobbyStatus('CREATING…');
@@ -328,30 +394,186 @@
     if (el('tcvs-lobby')) return;
     var d = document.createElement('div');
     d.id = 'tcvs-lobby';
-    d.style.cssText = 'position:fixed;inset:0;z-index:9000;display:none;align-items:center;justify-content:center;background:rgba(3,4,8,.82);backdrop-filter:blur(4px);font-family:inherit;';
+    d.style.cssText = 'position:fixed;inset:0;z-index:9000;display:none;align-items:center;justify-content:center;background:rgba(3,4,8,.82);backdrop-filter:blur(4px);font-family:inherit;padding:16px;box-sizing:border-box;';
+    // Cat sprite SVG (tabby face, neon cyan glow — same as the title screen)
+    var catSvg = '<svg width="44" height="44" viewBox="0 0 100 100" style="filter:drop-shadow(0 0 7px #5ad1ff);flex-shrink:0;" aria-hidden="true">' +
+      '<polygon points="22,42 30,12 46,36" fill="#d98a34"/><polygon points="78,42 70,12 54,36" fill="#d98a34"/>' +
+      '<polygon points="27,37 33,20 43,34" fill="#e2808c"/><polygon points="73,37 67,20 57,34" fill="#e2808c"/>' +
+      '<circle cx="50" cy="58" r="34" fill="#d98a34"/>' +
+      '<circle cx="38" cy="52" r="8" fill="#070707"/><circle cx="62" cy="52" r="8" fill="#070707"/>' +
+      '<circle cx="38" cy="52" r="5" fill="#b6c22a"/><circle cx="62" cy="52" r="5" fill="#b6c22a"/>' +
+      '<ellipse cx="38" cy="52" rx="2" ry="4.5" fill="#070707"/><ellipse cx="62" cy="52" rx="2" ry="4.5" fill="#070707"/>' +
+      '<polygon points="50,60 45,67 55,67" fill="#e2808c"/>' +
+      '<path d="M50,67 Q46,74 41,70 M50,67 Q54,74 59,70" stroke="#8a4513" stroke-width="1.5" fill="none"/>' +
+      '<line x1="32" y1="66" x2="12" y2="62" stroke="#f6f6f6" stroke-width="1"/>' +
+      '<line x1="32" y1="70" x2="12" y2="72" stroke="#f6f6f6" stroke-width="1"/>' +
+      '<line x1="68" y1="66" x2="88" y2="62" stroke="#f6f6f6" stroke-width="1"/>' +
+      '<line x1="68" y1="70" x2="88" y2="72" stroke="#f6f6f6" stroke-width="1"/>' +
+      '</svg>';
     d.innerHTML =
-      '<div style="width:min(92vw,420px);background:#0b0e16;border:1px solid #2a3346;border-radius:14px;padding:22px;color:#e8edf5;box-shadow:0 20px 60px rgba(0,0,0,.6);">' +
-      '  <div style="font-size:13px;letter-spacing:.28em;color:#5ad1ff;font-weight:700;margin-bottom:4px;">TAPPYCAT · RACE</div>' +
-      '  <div style="font-size:12px;color:#8b96a8;margin-bottom:16px;">Same seed. Best score wins.</div>' +
-      '  <button id="tcvs-create" class="tcvs-btn" style="width:100%;margin-bottom:10px;">CREATE ROOM</button>' +
-      '  <div style="display:flex;gap:8px;margin-bottom:14px;">' +
-      '    <input id="tcvs-code" maxlength="4" placeholder="CODE" style="flex:1;background:#05070c;border:1px solid #2a3346;border-radius:8px;padding:10px;color:#e8edf5;letter-spacing:.2em;text-transform:uppercase;">' +
-      '    <button id="tcvs-join" class="tcvs-btn">JOIN</button>' +
+      '<div style="width:min(94vw,440px);max-height:calc(100vh - 24px);overflow-y:auto;background:#0b0e16;border:1px solid #2a3346;border-radius:16px;padding:18px 16px;color:#e8edf5;box-shadow:0 20px 60px rgba(0,0,0,.6);box-sizing:border-box;">' +
+      // Header: cat sprite + title (neon cyan glow)
+      '  <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">' +
+      '    ' + catSvg +
+      '    <div style="font-size:14px;letter-spacing:.2em;color:#5ad1ff;font-weight:700;text-shadow:0 0 12px rgba(90,209,255,.7);white-space:nowrap;">TAPPYCAT · RACE</div>' +
       '  </div>' +
-      '  <button id="tcvs-ready" class="tcvs-btn" style="width:100%;background:#1f9d55;">READY</button>' +
-      '  <div id="tcvs-status" style="margin-top:14px;font-size:12px;color:#8b96a8;letter-spacing:.08em;text-align:center;min-height:16px;"></div>' +
+      '  <div style="font-size:11px;color:#8b96a8;margin-bottom:14px;">Same seed. Best score wins.</div>' +
+      // Two seat cards (YOU + OPP)
+      '  <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">' +
+      '    <div id="tcvs-seat-a" class="tcvs-seat"></div>' +
+      '    <div id="tcvs-seat-b" class="tcvs-seat"></div>' +
+      '  </div>' +
+      // Room code box (hidden until a room exists)
+      '  <div id="tcvs-roombox" style="display:none;margin-bottom:14px;background:#05070c;border:1px solid #2a3346;border-radius:12px;padding:14px 12px;text-align:center;">' +
+      '    <div style="font-size:9px;color:#8b96a8;letter-spacing:.2em;margin-bottom:8px;font-family:\'Press Start 2P\',monospace;">ROOM CODE</div>' +
+      '    <div id="tcvs-roomcode" style="font-family:\'Press Start 2P\',monospace;font-size:42px;letter-spacing:.3em;color:#5ad1ff;text-shadow:0 0 16px rgba(90,209,255,.6);margin-bottom:14px;line-height:1;padding-left:.3em;"></div>' +
+      '    <div style="display:flex;gap:10px;justify-content:center;">' +
+      '      <button id="tcvs-copy" class="btn secondary" style="margin:0;padding:11px 18px;font-size:11px;min-height:44px;">COPY</button>' +
+      '      <button id="tcvs-share" class="btn secondary" style="margin:0;padding:11px 18px;font-size:11px;min-height:44px;">SHARE</button>' +
+      '    </div>' +
+      '  </div>' +
+      // Create/Join (hidden once a room exists)
+      '  <div id="tcvs-createjoin">' +
+      '    <button id="tcvs-create" class="btn" style="width:100%;margin:0 0 12px 0;min-height:48px;">CREATE ROOM</button>' +
+      '    <div style="display:flex;gap:10px;">' +
+      '      <input id="tcvs-code" maxlength="4" placeholder="CODE" style="flex:1;min-width:0;background:#05070c;border:1px solid #2a3346;border-radius:10px;padding:12px 14px;color:#e8edf5;font-family:\'Press Start 2P\',monospace;font-size:14px;letter-spacing:.25em;text-transform:uppercase;outline:none;box-sizing:border-box;min-height:48px;">' +
+      '      <button id="tcvs-join" class="btn" style="margin:0;padding:12px 22px;font-size:13px;min-width:92px;min-height:48px;" disabled>JOIN</button>' +
+      '    </div>' +
+      '  </div>' +
+      // READY (pulses until pressed, then "READY ✓" + dims)
+      '  <button id="tcvs-ready" class="btn pulse" style="width:100%;margin:14px 0 0 0;min-height:48px;" disabled>READY</button>' +
+      // Status line
+      '  <div id="tcvs-status" style="margin-top:12px;font-size:10px;color:#8b96a8;letter-spacing:.08em;text-align:center;min-height:16px;font-family:\'Press Start 2P\',monospace;line-height:1.6;"></div>' +
       '</div>';
     document.body.appendChild(d);
+    // CSS for the seat cards + animations (scoped to #tcvs-lobby)
+    var style = document.createElement('style');
+    style.textContent =
+      '#tcvs-lobby .tcvs-seat{display:flex;align-items:center;gap:12px;background:#05070c;border:1px solid #2a3346;border-radius:12px;padding:10px 14px;min-height:56px;box-sizing:border-box;}' +
+      '#tcvs-lobby .tcvs-seat.ready{border-color:#39e07a;box-shadow:0 0 12px rgba(57,224,122,.35);}' +
+      '#tcvs-lobby .tcvs-seat-avatar{width:38px;height:38px;border-radius:50%;background:#1a2233;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;overflow:hidden;}' +
+      // Themed scrollbar (no stock light-grey bar)
+      '#tcvs-lobby ::-webkit-scrollbar{width:6px;}' +
+      '#tcvs-lobby ::-webkit-scrollbar-track{background:#05070c;border-radius:3px;}' +
+      '#tcvs-lobby ::-webkit-scrollbar-thumb{background:#2a3346;border-radius:3px;}' +
+      '#tcvs-lobby ::-webkit-scrollbar-thumb:hover{background:#3a4560;}' +
+      '#tcvs-lobby .tcvs-seat-info{flex:1;min-width:0;}' +
+      '#tcvs-lobby .tcvs-seat-handle{font-size:12px;font-weight:700;color:#e8edf5;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+      '#tcvs-lobby .tcvs-seat-status{font-size:9px;color:#8b96a8;letter-spacing:.08em;margin-top:5px;font-family:\'Press Start 2P\',monospace;}' +
+      '#tcvs-lobby .tcvs-seat.ready .tcvs-seat-status{color:#39e07a;}' +
+      '#tcvs-lobby .tcvs-seat.waiting .tcvs-seat-status{animation:tcvsSeatPulse 1.6s ease-in-out infinite;}' +
+      '@keyframes tcvsSeatPulse{0%,100%{opacity:.45}50%{opacity:1}}' +
+      '#tcvs-lobby #tcvs-code:focus{border-color:#5ad1ff;box-shadow:0 0 12px rgba(90,209,255,.4);}' +
+      '#tcvs-lobby #tcvs-ready:disabled{opacity:.55;cursor:default;animation:none;}' +
+      '#tcvs-lobby .tcvs-cd{position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(3,4,8,.5);font-family:\'Press Start 2P\',monospace;pointer-events:none;}' +
+      '#tcvs-lobby .tcvs-cd-num{font-size:92px;color:#5ad1ff;text-shadow:0 0 34px rgba(90,209,255,.85);line-height:1;}' +
+      '#tcvs-lobby .tcvs-cd-num.go{color:#39e07a;text-shadow:0 0 34px rgba(57,224,122,.9);}' +
+      // Landscape (Claw): keep the panel compact + no wrap
+      '@media (orientation:landscape) and (max-height:520px){' +
+      '  #tcvs-lobby .tcvs-seat{min-height:52px;padding:8px 12px;}' +
+      '  #tcvs-lobby .tcvs-seat-avatar{width:34px;height:34px;font-size:17px;}' +
+      '  #tcvs-lobby #tcvs-roomcode{font-size:34px;}' +
+      '}';
+    document.head.appendChild(style);
+    // Wire up the buttons + the code input
     el('tcvs-create').onclick = createRoom;
     el('tcvs-join').onclick = joinRoom;
     el('tcvs-ready').onclick = sendReady;
+    el('tcvs-copy').onclick = copyCode;
+    el('tcvs-share').onclick = shareCode;
+    el('tcvs-code').addEventListener('input', function () {
+      this.value = this.value.toUpperCase(); // auto-uppercase
+      el('tcvs-join').disabled = this.value.trim().length !== 4; // enable at 4 chars
+    });
+    renderLobby();
   }
   function showLobby() { ensureLobbyDom(); el('tcvs-lobby').style.display = 'flex'; }
   function hideLobby() { var l = el('tcvs-lobby'); if (l) l.style.display = 'none'; }
   function setLobbyStatus(t) { var s = el('tcvs-status'); if (s) s.textContent = t; }
   function renderLobby() {
-    var s = el('tcvs-status'); if (!s) return;
-    if (V.code) s.textContent = 'ROOM ' + V.code + (V.opp ? ' · OPPONENT IN · HIT READY' : ' · SHARE THE CODE');
+    var l = el('tcvs-lobby'); if (!l) return;
+    // Seat cards (YOU + OPP)
+    var myHandle = 'YOU';
+    try { myHandle = (window.DSDA && window.DSDA.member && window.DSDA.member()) || 'YOU'; } catch (e) {}
+    var myAvatar = null;
+    try { var acc = (window.DSDA && window.DSDA.account && window.DSDA.account.getAccount) ? (window.DSDA.account.getAccount() || {}) : {}; myAvatar = acc.avatar || null; } catch (e) {}
+    var seatA = el('tcvs-seat-a'), seatB = el('tcvs-seat-b');
+    // Seat A = the room creator. If I'm A, my card is A; else A is the opp.
+    var iAmA = V.mySeat === 'A';
+    if (seatA) seatA.innerHTML = iAmA
+      ? seatCard(myHandle, myAvatar, true, V.readySent)
+      : seatCard(V.opp && V.opp.handle ? V.opp.handle : 'WAITING…', V.opp && V.opp.avatar, false, V.oppReady);
+    if (seatB) seatB.innerHTML = iAmA
+      ? seatCard(V.opp && V.opp.handle ? V.opp.handle : 'WAITING…', V.opp && V.opp.avatar, false, V.oppReady)
+      : seatCard(myHandle, myAvatar, true, V.readySent);
+    // Room code box vs create/join
+    var roombox = el('tcvs-roombox'), createjoin = el('tcvs-createjoin');
+    if (V.code) {
+      roombox.style.display = 'block';
+      createjoin.style.display = 'none';
+      var rc = el('tcvs-roomcode'); if (rc) rc.textContent = V.code;
+    } else {
+      roombox.style.display = 'none';
+      createjoin.style.display = 'block';
+    }
+    // READY button (pulses until pressed, then "READY ✓" + dims)
+    var ready = el('tcvs-ready');
+    if (ready) {
+      ready.disabled = !V.code;
+      if (V.readySent) {
+        ready.textContent = 'READY ✓';
+        ready.classList.remove('pulse');
+        ready.style.opacity = '0.6';
+      } else {
+        ready.textContent = 'READY';
+        ready.classList.add('pulse');
+        ready.style.opacity = '';
+      }
+    }
+    // Status line (in words)
+    if (!V.code) setLobbyStatus('CREATE A ROOM OR JOIN');
+    else if (V.readySent && V.oppReady) setLobbyStatus('BOTH READY');
+    else if (V.readySent) setLobbyStatus('WAITING FOR ' + (V.opp && V.opp.handle ? V.opp.handle : 'OPPONENT'));
+    else if (V.opp && V.opp.handle) setLobbyStatus('OPPONENT IN · HIT READY');
+    else setLobbyStatus('SHARE THE CODE');
+  }
+  function seatCard(handle, avatar, isMe, isReady) {
+    var waiting = !handle || handle === 'WAITING…';
+    var av = (avatar && typeof avatar === 'string' && avatar.length > 0)
+      ? '<img src="' + avatar.replace(/"/g, '&quot;') + '" style="width:100%;height:100%;object-fit:cover;" alt="">'
+      : (isMe ? '🐱' : (waiting ? '·' : '👤'));
+    var nameLine = waiting ? 'EMPTY SEAT' : (handle || '???');
+    var status = isReady ? 'READY ✓' : (waiting ? 'WAITING…' : 'NOT READY');
+    var cls = isReady ? 'tcvs-seat ready' : (waiting ? 'tcvs-seat waiting' : 'tcvs-seat');
+    return '<div class="' + cls + '">' +
+      '<div class="tcvs-seat-avatar">' + av + '</div>' +
+      '<div class="tcvs-seat-info">' +
+      '  <div class="tcvs-seat-handle">' + nameLine + (isMe ? ' (YOU)' : '') + '</div>' +
+      '  <div class="tcvs-seat-status">' + status + '</div>' +
+      '</div></div>';
+  }
+  function copyCode() {
+    if (!V.code) return;
+    var done = function () { toast('CODE COPIED'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(V.code).then(done).catch(function () { fallbackCopy(V.code); done(); });
+    } else { fallbackCopy(V.code); done(); }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+  function shareCode() {
+    if (!V.code) return;
+    var link = location.origin + location.pathname + '?vs=1&room=' + V.code;
+    if (navigator.share) {
+      navigator.share({ title: 'TappyCat RACE', text: 'Join my TappyCat race: ' + V.code, url: link }).catch(function () {});
+    } else {
+      copyCode(); toast('LINK: ' + link);
+    }
   }
 
   function showOppHud() {
