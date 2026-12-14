@@ -33,6 +33,9 @@
   var VS_CODE = (q.get('vs') || '').trim().toUpperCase();
   // same-origin default (''); ?api= / DSDA_API_BASE override for local dev.
   var API = (q.get('api') || window.DSDA_API_BASE || '');
+  // SECURITY: only honour ?api= on dev (tailnet/localhost). On ds-da.ca it's a
+  // token leak — every call sends Authorization: Bearer *** to the ?api= origin.
+  if (API && (location.hostname === 'ds-da.ca' || location.hostname === 'www.ds-da.ca')) API = '';
 
   // quick-chat chips (VS_QUICK_KEYS in the DO). quick = any phase; text = any
   // phase in chess (chatTextAnytime). Kept chess-appropriate.

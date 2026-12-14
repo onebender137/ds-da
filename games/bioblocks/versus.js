@@ -25,6 +25,10 @@
   var q = new URLSearchParams(location.search);
   var VS_CODE = (q.get('vs') || '').trim().toUpperCase();
   var API = (q.get('api') || window.DSDA_API_BASE || '');
+  // SECURITY: only honour ?api= on dev (tailnet/localhost). On ds-da.ca it's a
+  // token leak — every call sends Authorization: Bearer *** to the ?api= origin
+  // (ds-da.ca/games/bioblocks/?api=https://attacker.example leaks the token).
+  if (API && (location.hostname === 'ds-da.ca' || location.hostname === 'www.ds-da.ca')) API = '';
 
   // quick-chat chips (VS_QUICK_KEYS in the DO). quick = any phase; text = paused/over.
   var QUICK = {

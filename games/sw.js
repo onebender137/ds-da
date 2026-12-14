@@ -96,7 +96,9 @@
 //       arcade-challenge.js v10 (EM), arcade-notify.js v7 (GAMES),
 //       account/index.html CHAL_ELIGIBLE + new.html picker. Bump so cached
 //       phones pick up the shared libs + the myco-merge cabinet card.
-const CACHE = 'dsda-arcade-v100';
+// v101: ?api= token-leak fix — bioblocks/versus.js v4 + checkmate/versus.js v3
+//       only honour ?api= on dev (tailnet/localhost), not ds-da.ca.
+const CACHE = 'dsda-arcade-v101';
 const CORE = [
   './',
   './manifest.webmanifest',
