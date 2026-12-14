@@ -1141,8 +1141,12 @@ function init() {
     document.getElementById('start-btn').addEventListener('click', startGame);
     document.getElementById('restart-btn').addEventListener('click', startGame);
     // versus (race): open the lobby (create/join a room). The DO seeds the match.
+    // The button stays hidden until the Worker race kind is live (V.enabled) —
+    // loading with ?vs=1 or flipping RACE_LIVE shows it for staging.
     (function () { var b = document.getElementById('vs-race-btn');
-      if (b) b.addEventListener('click', function () { if (window.__tcVs) window.__tcVs.openLobby(); }); })();
+      if (!b) return;
+      if (!(window.__tcVs && window.__tcVs.enabled)) { b.style.display = 'none'; return; }
+      b.addEventListener('click', function () { if (window.__tcVs) window.__tcVs.openLobby(); }); })();
     document.getElementById('save-score-btn').addEventListener('click', saveScore);
     shareBtn.addEventListener('click', shareScore);
     if (pauseBtn) pauseBtn.addEventListener('click', function (e) { e.stopPropagation(); togglePause(); });
@@ -3624,6 +3628,10 @@ async function startGame() {
 // versus (race): expose the start hook to versus-race.js (a plain script, not
 // a module, so it reaches in through window). The DO drives the seed + result.
 window.__tcVsStart = startGame;
+// The DO's paused/resumed messages drive the LOCAL sim (never the other way
+// around mid-match — P/Esc is routed through the DO via onKey).
+window.__tcVsPause = function () { if (gameState === 'PLAYING') togglePause(); };
+window.__tcVsResume = function () { if (gameState === 'PAUSED') resumeGame(); };
 
 function gameOver(reason) {
     if (gameState !== 'PLAYING') return;
@@ -3799,6 +3807,9 @@ function clearPauseState() {             // called from startGame + gameOver
 
 function onKey(e) {
     if (document.activeElement === nameInput) return;
+    // versus (race): route P/Esc/R/Enter through the DO while a match/lobby is
+    // active — so P/Esc pauses via the DO (not locally) and R/Enter rematches.
+    if (window.__tcVs && window.__tcVs.onKey && window.__tcVs.onKey(e)) return;
     if ((e.code === 'KeyP' || e.code === 'Escape') && gameState === 'PLAYING') {
         e.preventDefault();
         togglePause();
@@ -4112,6 +4123,9 @@ function drainSimEvents() {
 function animate() {
     requestAnimationFrame(animate);
     if (window.DSDAGfx) DSDAGfx.frame();   // frame-time watch only — never touches the sim
+    // versus (race): onFrame runs EVERY frame (lobby keepalive ping + mid-match
+    // score tick). It self-guards on V.started for the tick.
+    if (window.__tcVs && window.__tcVs.onFrame) window.__tcVs.onFrame();
     if (gfxPending && gameState !== 'PLAYING') { gfxPending(); gfxPending = null; }
     const delta = Math.min(clock.getDelta(), 0.1);
     const t = clock.getElapsedTime();
@@ -4135,7 +4149,6 @@ function animate() {
             if (steps === 6) simAcc = 0;
             drainSimEvents();
             syncFromSim(delta);
-            if (window.__tcVs && window.__tcVs.onFrame) window.__tcVs.onFrame(); // versus: throttled score tick
             if (simState.state === 'GAMEOVER') gameOver(simState.reason);
         }
         updateBirdVisual(delta, t);

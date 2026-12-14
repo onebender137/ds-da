@@ -65,12 +65,20 @@ All in `src/versus.js`. None of this is in the current branch.
      Update `stats[seat].score` and relay to the opponent as
      `{t:'score', seat, score}`. Throttle: drop ticks that arrive < 150 ms apart
      (the client already batches).
-   - **`over`** — client sends `{t:'over', score:int}` at game over. Record the
-     final `stats[seat].score` and mark the seat finished; relay
+   - **`over`** — client sends `{t:'over', score:int, log}` at game over (the run
+     log rides along — the recorder already exists, so the DO stores it beside
+     the result for later replayd verification). Record the final
+     `stats[seat].score` and mark the seat finished; relay
      `{t:'opp_over', seat, score}`.
-   - **Race finish rule** — when **both** seats are finished, or a **time cap**
-     elapses (e.g. 5:00, same base as checkmate's clock), compare
-     `stats.A.score` vs `stats.B.score` and call
+   - **Race finish rule** — the match ends on the FIRST of:
+     - **clinch**: one seat is `over` AND the other seat's live score already
+       passes it → end immediately (no waiting for the AFK seat to finish);
+     - **both finished**: both seats `over` → compare final scores;
+     - **time cap**: 5:00 from match start, counted on the DO, as a backstop for
+       a stalled/AFK seat (revisit the value once challenge logs show real
+       TappyCat run lengths — the envelope ticks).
+     
+     On finish, compare `stats.A.score` vs `stats.B.score` and call
      `_finish(winnerSeat, 'score')` (equal → `null` winner, a draw). A seat that
      disconnects before finishing is scored at its last reported tick
      (`reason:'left'` path already exists).
@@ -111,8 +119,9 @@ All in `src/versus.js`. None of this is in the current branch.
 
 ## 6. Protocol messages (race)
 
-Client → DO: `{t:'ready'}` · `{t:'score', score:int}` · `{t:'over', score:int}` ·
-`{t:'pause'}` · `{t:'chat', …}` (quick + text, per `chatTextAnytime`)
+Client → DO: `{t:'ready'}` · `{t:'score', score:int}` · `{t:'over', score:int,
+log}` · `{t:'pause'}` / `{t:'resume'}` · `{t:'chat', …}` (quick + text, per
+`chatTextAnytime`)
 
 DO → client: `{t:'room'}` · `{t:'start', seed}` · `{t:'opp'}` ·
 `{t:'score', seat, score}` · `{t:'opp_over', seat, score}` · `{t:'lobby'}` ·
@@ -147,13 +156,17 @@ the finish rule.)
 **Not in this branch:** any `dsda-board` (Worker) change. That is the follow-up
 gated by Bender's go.
 
-## 9. Open questions for Bender
+## 9. Bender's answers (decided, 2026-12-14)
 
-- **Time cap**: 5:00 (matching checkmate's base) or a TappyCat-tuned value?
-  TappyCat runs are short-to-medium; a cap mostly bounds a stalled/AFK seat.
-- **winRule**: `bestScore` now; is `fastest` (first to finish wins, score as
-  tiebreak) wanted for the Slipstream-style time races, or a separate knob per
-  game?
-- **Replay-verified result**: worth wiring in V1 (DO requests the run log at
-  `over`, verifies via replayd) now that the TappyCat challenge exists, or keep
-  V1 client-trusted and add verification in V2?
+- **Time cap**: 5:00 from match start, counted on the DO, as a backstop for a
+  stalled/AFK seat. **Plus a clinch rule**: once one seat is `over` and the other
+  seat's live score already passes it, end the match immediately. Revisit the
+  5:00 once challenge logs show real TappyCat run lengths (the envelope ticks).
+- **Best score vs fastest**: a **per-game `winRule` knob** in `GAME_RULES` (as
+  the plan already has it). `bestScore` for TappyCat, `fastest` for Slipstream
+  when it comes.
+- **Replay verification**: don't build full verification into V1, but **send the
+  run log with `over` now** (the recorder already exists, so the DO stores the
+  log beside the result). Keep V1 results **friendly only** — no season points,
+  trophies or bounties — because a client-trusted score can be typed into the
+  console. Turn on replayd verification **before anything rides on a race result**.

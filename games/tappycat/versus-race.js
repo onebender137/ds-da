@@ -30,10 +30,16 @@
   var V = { ws: null, base: '', apiBase: '', room: null, code: null, ticket: null,
     mySeat: null, opp: null, active: false, started: false, readySent: false,
     overSent: false, lastTickSent: 0, lastSentScore: -1, lastPing: 0, _reconT: null,
-    oppScore: 0, oppOver: false };
+    oppScore: 0, oppOver: false, paused: false };
   window.__tcVs = V;
   window.__tcVsOn = false;    // index.html startGame reads this to use the DO seed
   window.__tcVsSeed = null;   // the DO-generated seed
+
+  // The race kind is NOT live on the Worker yet — the VERSUS button stays hidden
+  // until the dsda-board half (GAME_RULES.tappycat + score/over _handle + finish
+  // rule) deploys. Flip RACE_LIVE to true (or load with ?vs=1) for staging.
+  var RACE_LIVE = false;
+  V.enabled = RACE_LIVE || /[?&]vs=1/.test(location.search);
 
   var q = new URLSearchParams(location.search);
   V.apiBase = (q.get('api') || window.DSDA_API_BASE || '');
@@ -113,10 +119,24 @@
   }
 
   function onRoom(m) {
-    V.room = m.room || V.room; V.code = m.code || V.code;
-    V.mySeat = m.seat || V.mySeat;
+    V.room = V.room || m.room; V.code = m.code || V.code;
+    // seat comes from the DO's `you.id` (NOT m.seat) — the joiner gets 'B'.
+    if (m.you && m.you.id) V.mySeat = m.you.id;
+    V.opp = m.opp || V.opp;
+    // A finished room on reconnect: show the result and stop.
+    if (m.over) { V.active = false; V.started = false; onResult({ winner: m.over.winner, reason: m.over.reason }); return; }
+    // Mid-match reconnect (phase playing/paused): the DO keeps the room + seed.
+    if (m.phase === 'playing' || m.phase === 'paused') {
+      V.active = true;
+      if (m.phase === 'paused') { V.paused = true; onPaused({}); }
+      // Keep the live sim; resync the opponent HUD. (No snap in a race — the
+      // opponent score is re-sent as a tick.)
+      return;
+    }
+    // Lobby phase: seated, waiting for both ready. Resend ready only here (the
+    // DO may have lost it during a socket drop) — never mid-match.
     renderLobby();
-    if (V.readySent) send({ t: 'ready' });
+    if (V.readySent && !V.started) send({ t: 'ready' });
   }
   function onOppJoin(m) { V.opp = m.opp || V.opp; renderLobby(); toast('OPPONENT JOINED · READY?'); }
   function onLobby(m) { V.opp = m.opp || V.opp; renderLobby(); }
@@ -136,39 +156,51 @@
 
   // ---- race: score tick + game over ----
   function onFrame() {
-    if (!V.active || !V.started || V.overSent) return;
     var now = Date.now();
+    // keepalive ping ~ every 20 s — whenever the socket is open (lobby AND
+    // mid-match), so an idle lobby seat doesn't get reaped.
+    if (V.ws && V.ws.readyState === 1 && now - V.lastPing > 20000) { V.lastPing = now; send({ t: 'ping' }); }
+    if (!V.started || V.overSent) return;
     var sc = simScore();
     // batch: send at most every 150 ms, and only when the score changed
     if (sc !== V.lastSentScore && now - V.lastTickSent >= 150) {
       send({ t: 'score', score: sc });
       V.lastSentScore = sc; V.lastTickSent = now;
     }
-    // keepalive ping ~ every 20 s
-    if (now - V.lastPing > 20000) { V.lastPing = now; send({ t: 'ping' }); }
   }
   function onSimOver() {
     if (!V.active || V.overSent) return;
     V.overSent = true;
-    send({ t: 'over', score: simScore() });
+    // Send the run log alongside the final score: the recorder already exists,
+    // so the DO can store the log beside the result. V1 results stay friendly
+    // (client-trusted); replayd verification turns on before anything rides on
+    // a race result.
+    var log = null;
+    try { if (window.__dsdaGetRunLog) log = window.__dsdaGetRunLog(); } catch (e) {}
+    send({ t: 'over', score: simScore(), log: log });
     // DO drives the result screen — do NOT show a local "you win/lose" here.
   }
 
   function onScore(m) {
-    if (m.seat && m.seat !== 'B') return; // only the opponent's tick (seat A is me when I'm B)
+    // The DO relays only the opponent's ticks; ignore any of our own (by seat).
+    if (m.seat && V.mySeat && m.seat === V.mySeat) return;
     V.oppScore = (m.score | 0);
     renderOppHud();
   }
   function onOppOver(m) { V.oppOver = true; V.oppScore = (m.score | 0); renderOppHud(); }
 
-  function onPaused(m) { if (window.__tcVsPaused) window.__tcVsPaused(true); }
-  function onResumed(m) { if (window.__tcVsPaused) window.__tcVsPaused(false); }
+  function onPaused(m) { V.paused = true; if (window.__tcVsPause) window.__tcVsPause(); }
+  function onResumed(m) { V.paused = false; if (window.__tcVsResume) window.__tcVsResume(); }
 
   function onResult(m) {
     V.active = false; V.started = false;
+    // Clear the match seed so a solo PLAY after the match uses a fresh random
+    // seed (not the known match seed posting to TOP CATS).
+    window.__tcVsOn = false; window.__tcVsSeed = null;
     hideOppHud();
-    var iWon = m.winner && m.winner.seat === V.mySeat;
-    var theyWon = m.winner && m.winner.seat !== V.mySeat;
+    // winner.id is a seat id ('A'/'B') — compare against our own seat.
+    var iWon = m.winner && m.winner.id && V.mySeat && (m.winner.id === V.mySeat);
+    var theyWon = m.winner && m.winner.id && V.mySeat && (m.winner.id !== V.mySeat);
     showResultCard(iWon, theyWon, m.winner, m.reason);
     if (window.__tcVsOnResult) window.__tcVsOnResult(m);
   }
@@ -186,11 +218,13 @@
   function onChat(m) { if (window.__tcVsOnChat) window.__tcVsOnChat(m); }
 
   // ---- lobby (create / join / ready) ----
-  function openLobby() {
+  V.openLobby = function () {
+    if (!V.enabled) { toast('VERSUS RACE COMING SOON'); return; }
+    if (!tok()) { toast('SIGN IN FIRST (DSDA ACCOUNT)'); if (window.DSDA && window.DSDA.account && window.DSDA.account.login) window.DSDA.account.login(); return; }
     ensureLobbyDom();
     showLobby();
     setLobbyStatus('CREATE A ROOM OR JOIN WITH A CODE');
-  }
+  };
   async function createRoom() {
     setLobbyStatus('CREATING…');
     try {
@@ -206,7 +240,7 @@
     setLobbyStatus('JOINING…');
     try {
       var j = await rest('/join', { code: code });
-      V.room = j.room; V.code = j.code; V.ticket = j.ticket;
+      V.room = j.room; V.code = j.code; V.ticket = j.ticket; V.mySeat = 'B';
       connect();
       setLobbyStatus('JOINED ' + j.code);
     } catch (e) { setLobbyStatus('JOIN FAILED: ' + e.message); }
@@ -295,18 +329,38 @@
       '</div>';
   }
 
-  // ---- keyboard: route P/Esc/R/Enter through the DO while active ----
+  // ---- keyboard: route P/Esc/R/Enter through the DO (mirrors bioblocks) ----
   function onKey(e) {
+    var lobby = el('tcvs-lobby');
+    // In the lobby (not active): P/Esc = cancel.
+    if (!V.active && lobby && lobby.style.display !== 'none') {
+      if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); endMatch(); return true; }
+      return false;
+    }
     if (!V.active) return false;
-    var k = (e.key || '').toLowerCase();
-    if (k === 'p' || k === 'escape') { send({ t: 'pause' }); return true; }
-    if (k === 'r' && V.overSent) { send({ t: 'ready' }); return true; }
+    if (e.code === 'KeyP' || e.code === 'Escape') {
+      // Route pause through the DO — never the local toggle mid-race.
+      e.preventDefault();
+      if (V.paused) send({ t: 'resume' }); else send({ t: 'pause' });
+      return true;
+    }
+    if (e.code === 'KeyR' || (e.code === 'Enter' && V.overSent)) {
+      // R / Enter after we're over = request a rematch (the DO re-seeds).
+      e.preventDefault();
+      send({ t: 'ready' });
+      return true;
+    }
     return false;
   }
 
   // expose a few internals for index.html / dev
-  V.openLobby = openLobby; V.startMatch = startMatch; V.onFrame = onFrame;
+  V.startMatch = startMatch; V.onFrame = onFrame;
   V.onSimOver = onSimOver; V.onKey = onKey;
-  V.endMatch = function () { V.active = false; V.started = false; hideLobby(); hideOppHud(); };
+  V.endMatch = function () {
+    V.active = false; V.started = false; V.paused = false;
+    // Clear the match seed so a solo PLAY after the match uses a fresh seed.
+    window.__tcVsOn = false; window.__tcVsSeed = null;
+    hideLobby(); hideOppHud();
+  };
   V.sendChat = function (key, text) { send(text ? { t: 'chat', key: key, text: text } : { t: 'chat', key: key }); };
 })();
