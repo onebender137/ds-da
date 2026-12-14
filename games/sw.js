@@ -92,7 +92,11 @@
 //      arcade-social.js v32 (cabinet name/emoji + two badges) and gamepad.js v38
 //      (myco-merge entry). Bump the cache key so returning players get both.
 //      (v93 was taken by the countdown cancel-on-hide fix in the same stack.)
-const CACHE = 'dsda-arcade-v99';
+// v100: TappyCat VERSUS RACE release — the race kind goes live (RACE_LIVE on).
+//      versus-race.js v20 (DO-seeded same-seed run, score ticks, best-score
+//      result, rematch, reconnect, lobby leave). Bump the cache key so
+//      returning players pick up the race client.
+const CACHE = 'dsda-arcade-v100';
 const CORE = [
   './',
   './manifest.webmanifest',
