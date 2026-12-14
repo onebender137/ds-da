@@ -43,9 +43,25 @@
 
   var q = new URLSearchParams(location.search);
   V.apiBase = (q.get('api') || window.DSDA_API_BASE || '');
-  // SECURITY: only honour ?api= on dev (tailnet/localhost). On ds-da.ca it's a
-  // token leak — every call sends Authorization: Bearer *** to the ?api= origin.
-  if (V.apiBase && (location.hostname === 'ds-da.ca' || location.hostname === 'www.ds-da.ca')) V.apiBase = '';
+  // SECURITY: only honour ?api= on dev (tailnet/localhost), and only to a
+  // trusted origin — one of the dev hosts (localhost/127.0.0.1/bigboy/
+  // *.ts.net/100.x) or the staging workers.dev. On any other host (ds-da.ca),
+  // ?api= is ignored (same-origin default) — a token leak otherwise.
+  function _apiTrusted(h) {
+    return h === 'localhost' || h === '127.0.0.1' || h === 'bigboy' ||
+      /\.ts\.net$/.test(h) || /^100\./.test(h);
+  }
+  if (V.apiBase) {
+    var _apiOk = _apiTrusted(location.hostname);
+    if (_apiOk) {
+      try {
+        var _apiHost = new URL(V.apiBase).hostname;
+        _apiOk = _apiTrusted(_apiHost) ||
+          _apiHost === 'dsda-board-staging.cory-ruller.workers.dev';
+      } catch (e) { _apiOk = false; }
+    }
+    if (!_apiOk) V.apiBase = '';
+  }
   V.base = V.apiBase + '/api/versus';
 
   function tok() {
@@ -115,8 +131,24 @@
       case 'opp_over': onOppOver(m); break;
       case 'paused': onPaused(m); break;
       case 'resumed': onResumed(m); break;
+      // item 10: toast the silent rejects (no pauses left; non-pauser < 2 min).
+      case 'pause_reject':
+        toast(m.reason === 'no_pauses' ? 'NO PAUSES LEFT' : 'CAN\'T PAUSE');
+        break;
+      case 'resume_reject':
+        toast(m.reason === 'away' ? 'WAITING FOR OPPONENT' :
+              m.reason === 'too_soon' ? 'TOO SOON · WAIT FOR 2 MIN' : 'CAN\'T RESUME');
+        break;
       case 'opp_away': toast('OPPONENT AWAY'); break;
-      case 'opp_back': toast('OPPONENT BACK'); break;
+      // item 11: after a real away the room stays paused — the opponent needs
+      // to tap resume.
+      case 'opp_back': toast('OPPONENT BACK · TAP RESUME'); break;
+      // item 6: opponent left (SOLO/Esc) — toast + disable REMATCH (the DO
+      // won't restart the room).
+      case 'opp_left':
+        toast('OPPONENT LEFT');
+        { var rb = el('tcvs-result-race'); if (rb) { rb.textContent = 'OPPONENT LEFT'; rb.disabled = true; } }
+        break;
       case 'opp_join': onOppJoin(m); break;
       case 'lobby': onLobby(m); break;
       case 'result': onResult(m); break;
@@ -133,10 +165,20 @@
     V.opp = m.opp || V.opp;
     // A finished room on reconnect: show the result and stop.
     if (m.over) { V.active = false; V.started = false; onResult({ winner: m.over.winner, reason: m.over.reason }); return; }
+    // item 2: this seat was marked over by grace (we were away too long). Stop
+    // ticking + show "DROPPED · WAITING FOR RESULT" (the DO will send the
+    // result when the match finishes).
+    if (m.youOver) {
+      V.overSent = true; // stop sending score ticks
+      toast('DROPPED · WAITING FOR RESULT', 4000);
+    }
     // Mid-match reconnect (phase playing/paused): the DO keeps the room + seed.
     if (m.phase === 'playing' || m.phase === 'paused') {
       V.active = true;
       if (m.phase === 'paused') { V.paused = true; onPaused({}); }
+      // item 5: if we're paused locally but the DO is playing (we missed the
+      // resume during a socket drop), clear the pause.
+      if (m.phase === 'playing' && V.paused) { V.paused = false; onResumed({}); }
       // Keep the live sim; resync the opponent HUD. (No snap in a race — the
       // opponent score is re-sent as a tick.)
       return;
@@ -155,6 +197,7 @@
   function startMatch(seed, resync) {
     V.active = true; V.started = true; V.overSent = false; V.resultShown = false;
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
+    V.paused = false; // item 5: reset pause state (a match can start while paused)
     window.__tcVsOn = true; window.__tcVsSeed = seed >>> 0;
     hideLobby(); showOppHud();
     // Remove the result card (rematch: the DO sent a fresh {t:'start'} — the
@@ -180,8 +223,10 @@
     if (V.ws && V.ws.readyState === 1 && now - V.lastPing > 20000) { V.lastPing = now; send({ t: 'ping' }); }
     if (!V.started || V.overSent) return;
     var sc = simScore();
-    // batch: send at most every 150 ms, and only when the score changed
-    if (sc !== V.lastSentScore && now - V.lastTickSent >= 150) {
+    // item 9: client tick throttle = 100 ms (was 150, matching the DO's
+    // throttle — jitter dropped ticks, so the chip lagged + the clinch waited
+    // for the next point). 100 ms keeps the chip live.
+    if (sc !== V.lastSentScore && now - V.lastTickSent >= 100) {
       send({ t: 'score', score: sc });
       V.lastSentScore = sc; V.lastTickSent = now;
       renderOppHud(); // update the chip color (green ahead / red behind)
@@ -213,18 +258,27 @@
 
   function onResult(m) {
     V.active = false; V.started = false; V.resultShown = true;
+    V.paused = false; // item 5: reset pause state (a match can end while paused)
     // Clear the match seed so a solo PLAY after the match uses a fresh random
     // seed (not the known match seed posting to TOP CATS). resultShown also
     // tells gameOver() to skip the local over panel + the TOP CATS post for a
     // clinch/time result (the winner's sim is still finishing — its death
     // must not post the race-seed run as a solo run).
     window.__tcVsOn = false; window.__tcVsSeed = null;
+    // item 8: stop the run recorder. Clinch/time results never ran
+    // onSimOver, so the recorder would keep wrapping TappySim.step into
+    // later solo games.
+    try { if (window.__dsdaGetRunLog) window.__dsdaGetRunLog(); } catch (e) {}
     hideOppHud();
     // winner.id is a seat id ('A'/'B') — compare against our own seat.
     var iWon = m.winner && m.winner.id && V.mySeat && (m.winner.id === V.mySeat);
     var theyWon = m.winner && m.winner.id && V.mySeat && (m.winner.id !== V.mySeat);
-    // Final scores: my last reported score + the opponent's last reported score.
-    showResultCard(iWon, theyWon, m.winner, m.reason, V.lastSentScore, V.oppScore, V.opp);
+    // item 4: final scores from the DO's result frame (authoritative — the
+    // client's lastSentScore can lag the final by a point, 150 ms throttle).
+    var myScore = (typeof m.you === 'number') ? m.you : V.lastSentScore;
+    var oppScore = (typeof m.opp === 'number') ? m.opp : V.oppScore;
+    showResultCard(iWon, theyWon, m.winner, m.reason, myScore, oppScore,
+      V.opp && V.opp.handle ? V.opp.handle : 'OPP');
     if (window.__tcVsOnResult) window.__tcVsOnResult(m);
   }
   function onRematchOffer(m) {
@@ -318,7 +372,7 @@
     var h = el('tcvs-hud'); if (!h) return;
     h.style.display = 'block';
     var hd = el('tcvs-opp-handle');
-    if (hd) hd.textContent = V.opp ? V.opp : 'OPP';
+    if (hd) hd.textContent = V.opp && V.opp.handle ? V.opp.handle : 'OPP';
     var s = el('tcvs-opp-score'); if (!s) return;
     // Green when ahead, red when behind, neutral when tied.
     var myScore = Math.max(0, V.lastSentScore | 0);
@@ -345,14 +399,16 @@
     t._t = setTimeout(function () { t.style.opacity = '0'; }, ms || 1800);
   }
 
-  function reasonToText(reason) {
+  function reasonToText(reason, winner) {
+    if (!winner) return 'TIED'; // item 3: draw (winner null)
     if (reason === 'time') return "TIME'S UP";
     if (reason === 'left') return 'OPPONENT LEFT';
     if (reason === 'draw') return 'DRAW';
     if (reason === 'score') {
-      // 'score' = one seat crashed (clinch) OR both crashed (higher score).
-      // V.oppOver tells us if the opponent crashed first (clinch).
-      if (V.oppOver) return 'CLINCHED';
+      // item 3: CLINCHED only if the opponent crashed first AND I didn't send
+      // my own over (both crashed = HIGHER SCORE). Both clients get opp_over
+      // before the result in a both-crashed case, so V.overSent distinguishes.
+      if (V.oppOver && !V.overSent) return 'CLINCHED';
       return 'HIGHER SCORE';
     }
     return reason ? reason.toUpperCase() : '';
@@ -368,7 +424,7 @@
     }
     var title = iWon ? 'YOU WIN' : (theyWon ? 'YOU LOSE' : 'DRAW');
     var col = iWon ? '#39e07a' : (theyWon ? '#ff3d9a' : '#e8c15a');
-    var reasonText = reasonToText(reason);
+    var reasonText = reasonToText(reason, winner);
     // Winner highlighted (green/pink), loser muted, draw both gold.
     var myCol = iWon ? '#39e07a' : (theyWon ? '#5a6578' : '#e8c15a');
     var oppCol = theyWon ? '#ff3d9a' : (iWon ? '#5a6578' : '#e8c15a');
@@ -420,10 +476,12 @@
       if (V.paused) send({ t: 'resume' }); else send({ t: 'pause' });
       return true;
     }
-    if (e.code === 'KeyR' || (e.code === 'Enter' && V.overSent)) {
-      // R / Enter after we're over = request a rematch (the DO re-seeds).
+    if (e.code === 'Enter' && V.resultShown) {
+      // item 7: Enter on the result card = REMATCH (the dead R/Enter
+      // {t:'ready'} mid-match is dropped — the DO ignores 'ready' in 'over').
       e.preventDefault();
-      send({ t: 'ready' });
+      var rb = el('tcvs-result-race');
+      if (rb && !rb.disabled) rb.click();
       return true;
     }
     return false;
@@ -450,6 +508,10 @@
                            // stale true leaked into the next solo game).
     // Clear the match seed so a solo PLAY after the match uses a fresh seed.
     window.__tcVsOn = false; window.__tcVsSeed = null;
+    // item 8: stop the run recorder (a clinch/time result never ran
+    // onSimOver, so the recorder would keep wrapping TappySim.step into
+    // later solo games).
+    try { if (window.__dsdaGetRunLog) window.__dsdaGetRunLog(); } catch (e) {}
     // Guard the Esc lobby-close: cancel the pending reconnect and close the
     // socket so the room doesn't stay open on the DO. A live socket that keeps
     // receiving `room`/`lobby` frames after the lobby is dismissed is what
