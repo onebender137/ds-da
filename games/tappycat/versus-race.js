@@ -30,7 +30,7 @@
   var V = { ws: null, base: '', apiBase: '', room: null, code: null, ticket: null,
     mySeat: null, opp: null, active: false, started: false, readySent: false,
     oppReady: false, overSent: false, lastTickSent: 0, lastSentScore: -1, lastPing: 0, _reconT: null,
-    oppScore: 0, oppOver: false, paused: false, resultShown: false };
+    oppScore: 0, oppOver: false, paused: false, resultShown: false, oppAwayUntil: null, _awayCdT: null };
   window.__tcVs = V;
   window.__tcVsOn = false;    // index.html startGame reads this to use the DO seed
   window.__tcVsSeed = null;   // the DO-generated seed
@@ -99,6 +99,14 @@
   }
 
   // ---- socket ----
+  function sendLeave() {
+    // Explicit leave (SOLO/Esc/tab close): tell the DO BEFORE the socket
+    // closes, so the other seat hears opp_left immediately (not via the racy
+    // close handler). No-op if there's no live socket / room.
+    if (V.ws && V.room) {
+      try { V.ws.send(JSON.stringify({ t: 'leave' })); } catch (e) {}
+    }
+  }
   function connect() {
     if (V.ws) { try { V.ws.close(); } catch (e) {} V.ws = null; }
     var url = wsBase() + '/api/versus/ws?room=' + encodeURIComponent(V.room) +
@@ -139,15 +147,38 @@
         toast(m.reason === 'away' ? 'WAITING FOR OPPONENT' :
               m.reason === 'too_soon' ? 'TOO SOON · WAIT FOR 2 MIN' : 'CAN\'T RESUME');
         break;
-      case 'opp_away': toast('OPPONENT AWAY'); break;
+      // Drop without a clean leave (tab killed / signal lost): the DO keeps
+      // the grace rule, but the stayer sees it at once — the chip counts down
+      // "DISCONNECTED · M:SS" and returns to the score on reconnect.
+      case 'opp_away':
+        V.oppAwayUntil = Date.now() + (m.grace || 120) * 1000;
+        _startAwayCd();
+        renderOppHud();
+        break;
       // item 11: after a real away the room stays paused — the opponent needs
       // to tap resume.
-      case 'opp_back': toast('OPPONENT BACK · TAP RESUME'); break;
-      // item 6: opponent left (SOLO/Esc) — toast + disable REMATCH (the DO
-      // won't restart the room).
+      case 'opp_back':
+        V.oppAwayUntil = null;
+        _stopAwayCd();
+        renderOppHud();
+        toast('OPPONENT BACK · TAP RESUME');
+        break;
+      // item 6: opponent left (SOLO/Esc/tab close) — tell the other seat.
+      // Lobby: turn the opp seat back to EMPTY SEAT / WAITING… + reset READY.
+      // Result card: disable REMATCH (the DO won't restart a one-seat room).
       case 'opp_left':
-        toast('OPPONENT LEFT');
-        { var rb = el('tcvs-result-race'); if (rb) { rb.textContent = 'OPPONENT LEFT'; rb.disabled = true; } }
+        V.opp = null; V.oppReady = false;
+        if (V.code && !V.started) {
+          // In the lobby: reset the opp seat + my READY (a fresh start).
+          V.readySent = false;
+          renderLobby();
+          toast('OPPONENT LEFT');
+        } else if (V.resultShown) {
+          toast('OPPONENT LEFT');
+          { var rb = el('tcvs-result-race'); if (rb) { rb.textContent = 'OPPONENT LEFT'; rb.disabled = true; } }
+        } else {
+          toast('OPPONENT LEFT');
+        }
         break;
       case 'opp_join': onOppJoin(m); break;
       case 'lobby': onLobby(m); break;
@@ -255,6 +286,7 @@
     V.active = true; V.started = true; V.overSent = false; V.resultShown = false;
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
     V.paused = false; // item 5: reset pause state (a match can start while paused)
+    V.oppAwayUntil = null; _stopAwayCd(); // fresh match: no disconnect chip
     window.__tcVsOn = true; window.__tcVsSeed = seed >>> 0;
     hideLobby(); showOppHud();
     // Remove the result card (rematch: the DO sent a fresh {t:'start'} — the
@@ -355,9 +387,11 @@
     showLobby();
     setLobbyStatus('CREATE A ROOM OR JOIN');
     // item 3: share link (?vs=1&room=MXY8) auto-fills the code + joins.
+    // Accept ONLY 4 letters/digits (uppercase); reject anything else before
+    // it touches the DOM or the join call.
     var q = new URLSearchParams(location.search);
     var room = (q.get('room') || '').toUpperCase().trim();
-    if (room && room.length === 4 && !V.code) {
+    if (/^[A-Z0-9]{4}$/.test(room) && !V.code) {
       var ci = el('tcvs-code');
       if (ci) { ci.value = room; el('tcvs-join').disabled = false; }
       setLobbyStatus('JOINING ' + room + '…');
@@ -596,6 +630,15 @@
     var hd = el('tcvs-opp-handle');
     if (hd) hd.textContent = V.opp && V.opp.handle ? V.opp.handle : 'OPP';
     var s = el('tcvs-opp-score'); if (!s) return;
+    // Disconnect chip: while the opp is away (no clean leave), count down the
+    // grace "DISCONNECTED · M:SS" (amber); back to the live score on reconnect.
+    if (V.oppAwayUntil) {
+      var remain = Math.max(0, V.oppAwayUntil - Date.now());
+      var mm = Math.floor(remain / 60000), ss = Math.floor((remain % 60000) / 1000);
+      s.textContent = 'DISCONNECTED · ' + mm + ':' + (ss < 10 ? '0' : '') + ss;
+      s.style.color = '#ffb020'; // amber (a live problem, not a crash)
+      return;
+    }
     // Green when ahead, red when behind, neutral when tied.
     var myScore = Math.max(0, V.lastSentScore | 0);
     var oppScore = V.oppScore | 0;
@@ -607,6 +650,16 @@
     } else {
       s.textContent = String(oppScore);
     }
+  }
+  function _startAwayCd() {
+    _stopAwayCd();
+    V._awayCdT = setInterval(function () {
+      if (!V.oppAwayUntil) { _stopAwayCd(); return; }
+      renderOppHud();
+    }, 250);
+  }
+  function _stopAwayCd() {
+    if (V._awayCdT) { clearInterval(V._awayCdT); V._awayCdT = null; }
   }
 
   function toast(msg, ms) {
@@ -728,6 +781,8 @@
                            // the match shows the normal over panel + posts to
                            // TOP CATS (it was only reset in startMatch, so a
                            // stale true leaked into the next solo game).
+    // Clear the disconnect-chip countdown (no leak into the next game).
+    V.oppAwayUntil = null; _stopAwayCd();
     // Clear the match seed so a solo PLAY after the match uses a fresh seed.
     window.__tcVsOn = false; window.__tcVsSeed = null;
     // item 8: stop the run recorder (a clinch/time result never ran
@@ -740,6 +795,9 @@
     // crashed the close (onRoom re-ready'd a room the player just left). Reset
     // the room state so a fresh openLobby() starts clean.
     if (V._reconT) { clearTimeout(V._reconT); V._reconT = null; }
+    // Explicit leave BEFORE the socket closes (the DO sends opp_left to the
+    // other seat immediately — a bare close is racy / phase-dependent).
+    sendLeave();
     if (V.ws) { try { V.ws.onclose = null; V.ws.close(); } catch (e) {} V.ws = null; }
     V.room = null; V.code = null; V.ticket = null; V.mySeat = null; V.opp = null;
     // Remove the full-screen result card (it's fixed, z 9200 — hiding the
@@ -752,4 +810,16 @@
     hideLobby(); hideOppHud();
   };
   V.sendChat = function (key, text) { send(text ? { t: 'chat', key: key, text: text } : { t: 'chat', key: key }); };
+  // pagehide fires on tab close / mobile navigate-away: send an explicit
+  // {t:'leave'} so the DO tells the other seat immediately (a bare socket
+  // close on tab-kill is the racy path). Only if in a room.
+  window.addEventListener('pagehide', function () {
+    if (V.room) sendLeave();
+  });
+  // visibilitychange (mobile: app backgrounded) — best-effort leave hint.
+  // pagehide is the authoritative one; this covers the cases where pagehide
+  // is delayed.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden' && V.room) sendLeave();
+  });
 })();
