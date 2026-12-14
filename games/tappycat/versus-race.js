@@ -172,10 +172,23 @@
           toast('OPPONENT LEFT');
           { var rb = el('tcvs-result-race'); if (rb) { rb.textContent = 'OPPONENT LEFT'; rb.disabled = true; } }
         } else if (V.code && !V.started) {
-          // In the lobby: reset the opp seat + my READY (a fresh start).
-          V.readySent = false;
-          renderLobby();
-          toast('OPPONENT LEFT');
+          // In the lobby: the opp left.
+          if (V.mySeat === 'B') {
+            // I'm the guest — the HOST left, which CLOSES the room (the DO
+            // deleteAll's it). READY does nothing now; go back to create/join.
+            toast('HOST CLOSED THE ROOM');
+            if (V._reconT) { clearTimeout(V._reconT); V._reconT = null; }
+            if (V.ws) { try { V.ws.onclose = null; V.ws.close(); } catch (e) {} V.ws = null; }
+            V.room = null; V.code = null; V.ticket = null; V.mySeat = null;
+            V.readySent = false;
+            renderLobby(); // back to create/join
+          } else {
+            // I'm the host — the guest left, the seat is freed (a new guest can
+            // join). Reset my READY.
+            V.readySent = false;
+            renderLobby();
+            toast('OPPONENT LEFT');
+          }
         } else {
           toast('OPPONENT LEFT');
         }
