@@ -1012,13 +1012,16 @@
     if (name === 'START' && inMenu) {
       // START on a PAUSE screen resumes (console convention: START toggles pause);
       // on any other menu (title / game over) it opens the live leaderboards.
+      // On release, clear the held key (P/Esc): a START that paused the game
+      // otherwise never sends its keyup, so held stays 1 and swallows every
+      // later keydown (keyMenus cabinets never hit the frame-loop releaseAll).
       var st = menuTop();
-      if (st && /pause/i.test((st.id || '') + ' ' + (typeof st.className === 'string' ? st.className : ''))) { if (down) resumeFrom(st); return; }
-      if (down && !cab.page) openBoard(); return;
+      if (st && /pause/i.test((st.id || '') + ' ' + (typeof st.className === 'string' ? st.className : ''))) { if (down) resumeFrom(st); if (!down) send('keyup', cab[name]); return; }
+      if (down && !cab.page) openBoard(); if (!down) send('keyup', cab[name]); return;
     }
     if (name === 'B' && inMenu) {
       var mt = menuTop();
-      if (/pause/i.test((mt.id || '') + ' ' + (typeof mt.className === 'string' ? mt.className : ''))) { if (down) resumeFrom(mt); return; }
+      if (/pause/i.test((mt.id || '') + ' ' + (typeof mt.className === 'string' ? mt.className : ''))) { if (down) resumeFrom(mt); if (!down) send('keyup', cab[name]); return; }
     }
     if (name === 'START' && cab.pause && !inMenu) {
       if (down) { var pb = document.querySelector(cab.pause); if (pb && visible(pb)) pb.click(); }
