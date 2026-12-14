@@ -187,182 +187,7 @@
 <!-- DSDA Radio network widget (shared cross-game dial). This cabinet has no music of its own: the radio is the soundtrack. -->
 <div id="radioBox"></div>
 
-<script>
-// ==SIM START==
-// Deterministic fixed-step circle physics. No DOM, no Math.random, no trig.
-// A run = seed + log of [step, x] drops and [step, -1] shakes (sim.log), so it can be replayed exactly:
-//   MYCO.replay(seed, log, extraSteps).score === the score the player saw.
-// Daily seed = local date as YYYYMMDD. Everything below this block is presentation only.
-var MYCO = (function(){
-  var W = 380, H = 560, DROP_Y = 38, LINE_Y = 88;
-  var TIERS = [
-    {n:'Spore',          r:13},
-    {n:'Puffball',       r:18},
-    {n:'Ink Cap',        r:24},
-    {n:'Glow Bell',      r:31},
-    {n:'Chanterelle',    r:38},
-    {n:'Pink Morel',     r:46},
-    {n:'Fly Agaric',     r:55},
-    {n:"Lion's Mane",    r:64},
-    {n:'Elf Cap',        r:74},
-    {n:'Nebula Cap',     r:85},
-    {n:'Great Toadstool',r:97}
-  ];
-  var MAXT = TIERS.length - 1;
-  var PTS = [0, 2, 4, 8, 14, 22, 32, 44, 58, 74, 92];
-  var BLOOM = 300;              // two Great Toadstools meet
-  var DROP_W = [34, 28, 20, 11, 7]; // drop odds for tiers 0..4
-  var G = 2300, SUB = 8, DT = 1/60, H_ = DT/SUB;
-  var REST = 0.12, MU = 0.2, COOL = 28, GROW = 7;
-  var DANGER_AGE = 75, DANGER_STEPS = 150, CHAIN_WIN = 75;
-  var SHAKE_START = 1, SHAKE_MAX = 2, SHAKE_EARN = 8; // a shake charge; earn one more per Elf Cap or bigger
-
-  function rng32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; var t=Math.imul(a^a>>>15,1|a);
-    t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
-
-  function roll(s){
-    var tot=0,i; for(i=0;i<DROP_W.length;i++) tot+=DROP_W[i];
-    var r=s.rng()*tot; for(i=0;i<DROP_W.length;i++){ r-=DROP_W[i]; if(r<0) return i; }
-    return 0;
-  }
-
-  function create(seed){
-    var s = {seed:seed>>>0, rng:rng32(seed>>>0), bodies:[], id:1, step:0, score:0,
-      chain:0, bestChain:0, lastMerge:-9999, over:false, overT:0, cool:0, top:0, merges:0, drops:0, shakes:SHAKE_START,
-      log:[], events:[]};
-    s.cur = roll(s); s.next = roll(s);
-    return s;
-  }
-
-  function addBody(s, t, x, y, vx, vy, r0){
-    var b = {id:s.id++, t:t, x:x, y:y, vx:vx, vy:vy, w:0, a:0, r:r0||TIERS[t].r, rt:TIERS[t].r, age:0, dead:false};
-    s.bodies.push(b); if(t>s.top) s.top=t; return b;
-  }
-
-  function clampX(t, x){ var r=TIERS[t].r; return x<r?r:(x>W-r?W-r:x); }
-
-  function drop(s, x){
-    if(s.over || s.cool>0) return false;
-    x = Math.round(clampX(s.cur, x)*16)/16;
-    addBody(s, s.cur, x, DROP_Y, 0, 0);
-    s.log.push([s.step, x]); s.drops++;
-    s.events.push({k:'drop', t:s.cur, x:x});
-    s.cur = s.next; s.next = roll(s); s.cool = COOL;
-    return true;
-  }
-
-  // Jar shake: every piece hops up with a small fixed sideways nudge. Logged as [step, -1].
-  function shake(s){
-    if(s.over || s.shakes<=0) return false;
-    s.shakes--;
-    for(var i=0;i<s.bodies.length;i++){ var b=s.bodies[i];
-      b.vy -= 380 + 2400/b.r;
-      b.vx += ((b.id*7)%5 - 2) * 55;
-    }
-    s.log.push([s.step, -1]);
-    s.events.push({k:'shake', n:s.shakes});
-    return true;
-  }
-
-  function wall(b, nx, ny){ // n points out of the wall into the body; wall is static
-    var vn = b.vx*nx + b.vy*ny;
-    if(vn >= 0) return;
-    var tx=-ny, ty=nx;
-    var vt = b.vx*tx + b.vy*ty;
-    var dn = -(1+REST)*vn;
-    var dt = -vt, lim = MU*dn; if(dt>lim) dt=lim; else if(dt<-lim) dt=-lim;
-    b.vx += dn*nx + dt*tx; b.vy += dn*ny + dt*ty;
-  }
-
-  function mergePair(s, a, b){
-    a.dead = b.dead = true;
-    var x=(a.x+b.x)/2, y=(a.y+b.y)/2;
-    var cm = (s.step - s.lastMerge <= CHAIN_WIN) ? s.chain+1 : 1;
-    s.chain = cm; s.lastMerge = s.step; s.merges++; if(cm>s.bestChain) s.bestChain=cm;
-    var mult = 1 + Math.min(cm-1, 8)*0.25, pts;
-    if(a.t === MAXT){
-      pts = Math.floor(BLOOM*mult);
-      s.events.push({k:'bloom', x:x, y:y, pts:pts, chain:cm, ax:a.x, ay:a.y, bx:b.x, by:b.y, ot:a.t});
-    } else {
-      var nt = a.t+1;
-      var nb = addBody(s, nt, x, y, (a.vx+b.vx)/2, (a.vy+b.vy)/2, Math.max(a.r,b.r));
-      nb.age = DANGER_AGE; // merged pieces count for danger straight away
-      pts = Math.floor(PTS[nt]*mult);
-      s.events.push({k:'merge', t:nt, x:x, y:y, pts:pts, chain:cm, ax:a.x, ay:a.y, bx:b.x, by:b.y, ot:a.t, id:nb.id});
-      if(nt>=SHAKE_EARN && s.shakes<SHAKE_MAX){ s.shakes++; s.events.push({k:'charge', n:s.shakes}); }
-    }
-    s.score += pts;
-  }
-
-  function step(s){
-    if(s.over) return;
-    var B = s.bodies, n, i, j, k;
-    if(s.cool>0) s.cool--;
-    for(i=0;i<B.length;i++){ var bb=B[i]; bb.age++; bb.px=bb.x; if(bb.r<bb.rt){ bb.r+= (bb.rt-bb.r)/GROW + 0.2; if(bb.r>bb.rt) bb.r=bb.rt; } }
-    for(k=0;k<SUB;k++){
-      n = B.length;
-      for(i=0;i<n;i++){ var b=B[i]; if(b.dead) continue;
-        b.vy += G*H_; b.vx *= 0.9995; b.vy *= 0.9995; b.w *= 0.998;
-        b.x += b.vx*H_; b.y += b.vy*H_;
-      }
-      for(i=0;i<n;i++){ var p=B[i]; if(p.dead) continue;
-        for(j=i+1;j<n;j++){ var q=B[j]; if(q.dead) continue;
-          var dx=q.x-p.x, dy=q.y-p.y, rr=p.r+q.r, d2=dx*dx+dy*dy;
-          if(d2 >= rr*rr) continue;
-          if(p.t===q.t){ mergePair(s,p,q); break; }
-          var d=Math.sqrt(d2), nx, ny;
-          if(d<1e-9){ nx=0; ny=-1; d=0; } else { nx=dx/d; ny=dy/d; }
-          var pen=rr-d, wp=1/(p.r*p.r), wq=1/(q.r*q.r), ws=wp+wq;
-          var c=pen*0.85/ws;
-          p.x-=nx*c*wp; p.y-=ny*c*wp; q.x+=nx*c*wq; q.y+=ny*c*wq;
-          var rvx=q.vx-p.vx, rvy=q.vy-p.vy, vn=rvx*nx+rvy*ny;
-          if(vn<0){
-            var jn=-(1+REST)*vn/ws;
-            p.vx-=jn*nx*wp; p.vy-=jn*ny*wp; q.vx+=jn*nx*wq; q.vy+=jn*ny*wq;
-            var tx=-ny, ty=nx;
-            var vt=(q.vx-p.vx)*tx+(q.vy-p.vy)*ty;
-            var jt=-vt/ws, lim=MU*jn; if(jt>lim) jt=lim; else if(jt<-lim) jt=-lim;
-            p.vx-=jt*tx*wp; p.vy-=jt*ty*wp; q.vx+=jt*tx*wq; q.vy+=jt*ty*wq;
-          }
-        }
-      }
-      for(i=0;i<B.length;i++){ var e=B[i]; if(e.dead) continue;
-        if(e.x-e.r<0){ e.x=e.r; wall(e,1,0); }
-        else if(e.x+e.r>W){ e.x=W-e.r; wall(e,-1,0); }
-        if(e.y+e.r>H){ e.y=H-e.r; wall(e,0,-1); }
-      }
-      if(s.bodies.length !== n || hasDead(B)) { s.bodies = B = B.filter(alive); }
-    }
-    for(i=0;i<B.length;i++){ var rb=B[i]; if(rb.px!==undefined){ var mvx=rb.x-rb.px; if(mvx>0.05||mvx<-0.05) rb.a += mvx/rb.r*0.8; } } // visual roll from real motion
-    // danger: anything settled poking above the line for too long ends the run
-    var danger=false;
-    for(i=0;i<B.length;i++){ var o=B[i]; if(o.age>DANGER_AGE && o.y-o.r<LINE_Y){ danger=true; break; } }
-    s.overT = danger ? s.overT+1 : 0;
-    if(s.overT>=DANGER_STEPS){ s.over=true; s.events.push({k:'over'}); }
-    s.step++;
-  }
-  function alive(b){ return !b.dead; }
-  function hasDead(B){ for(var i=0;i<B.length;i++) if(B[i].dead) return true; return false; }
-
-  // Replay a recorded run: same seed + same drops = same score.
-  function replay(seed, log, extraSteps){
-    var s=create(seed), li=0, guard=0;
-    while(li<log.length && guard<2e6){
-      while(li<log.length && log[li][0]===s.step){ if(log[li][1]===-1) shake(s); else drop(s, log[li][1]); li++; }
-      step(s); guard++; s.events.length=0;
-      if(s.over) break;
-    }
-    for(var e=0;e<(extraSteps||0) && !s.over;e++){ step(s); s.events.length=0; }
-    return s;
-  }
-
-  return {W:W,H:H,DROP_Y:DROP_Y,LINE_Y:LINE_Y,TIERS:TIERS,MAXT:MAXT,COOL:COOL,DANGER_STEPS:DANGER_STEPS,
-    SHAKE_MAX:SHAKE_MAX,
-    create:create, step:step, drop:drop, shake:shake, clampX:clampX, replay:replay, rng32:rng32};
-})();
-if(typeof module!=='undefined') module.exports = MYCO;
-// ==SIM END==
-</script>
+<script src="sim.js?v=1"></script>
 
 <script>
 (function(){
@@ -754,6 +579,7 @@ function safeBottom(){ var d=document.createElement('div'); d.style.cssText='pos
 // ---------- state ----------
 var sim = null, demo = null, mode = 'menu', paused = false, aimX = W/2, best = +lsGet('myco_best')||0;
 var seedLabel = '', isDaily = true, shownScore = 0, overT = 0, dayKey = '', resumeCd = 0, cdShown = 0, runPosted = false;
+var lastSeed = null;   // set in start() — the challenge recorder reads it at stop
 var parts = [], pops = [], rings = [], flares = [], ghosts = [], meta = {}, motes = null;
 var hitstop = 0, cam = {y:0, vy:0, s:1, vs:0}, orbs = [], iris = 1, pressT = 0, orbTickT = 0, scoreRect = {x:60, y:30}, hudFlash = 0, rays = null;
 var shake = 0, flash = 0, flashCol = '255,240,255', edge = 0, edgeCol = '#ff5ad8', time = 0, bestTierSeen = 0, dangerBeep = 0, lastShakeT = -9, startT = 0;
@@ -766,7 +592,7 @@ function dailyNo(k){ var S = SOCd(); try{ return S ? S.daily.number(k) : 0; }cat
 function view(){ return mode==='menu' ? demo : sim; }
 function clearFx(){ orbs.length = 0; parts.length = 0; pops.length = 0; rings.length = 0; flares.length = 0; ghosts.length = 0; meta = {}; }
 function start(seed, daily){
-  sim = M.create(seed); isDaily = daily; dayKey = daily ? String(seed) : ''; runPosted = false; resumeCd = 0; cdOff();
+  sim = M.create(seed); lastSeed = seed; isDaily = daily; dayKey = daily ? String(seed) : ''; runPosted = false; resumeCd = 0; cdOff();
   seedLabel = daily ? ('Daily #'+(dailyNo(dayKey)||seed)) : ('Seed '+seed);
   clearFx(); iris = 0; hitstop = 0; cam.y = cam.vy = cam.vs = 0; cam.s = 1; mode = 'play'; paused = false; bestTierSeen = 0; shownScore = 0; overT = 0; startT = time;
   overlay.classList.add('hide'); elScore.textContent = '0'; drawNext(); acc = 0; updShake(); shakeBtn.style.display = 'block';
@@ -775,6 +601,21 @@ function start(seed, daily){
   banner(daily ? 'DAILY JAR' : 'NEW JAR', seedLabel, '#5affc8');
   sfx.start();
   track('game_start', {mode: daily ? 'daily' : 'free'});
+}
+// Run entry (Phase 1 challenges): challenge runs consult the seed provider,
+// which burns an attempt on the Worker and returns the per-attempt seed.
+// Normal play is untouched — the provider is only registered on ?c=. A
+// challenge run is a free-form run (NOT daily): it skips the daily streak and
+// the daily board. fixedSeed lets the over-card "again" button retry the exact
+// seed that just ended.
+async function beginRun(daily, fixedSeed){
+  if (typeof window.__dsdaGetChallengeSeed === 'function') {
+    var cs = await window.__dsdaGetChallengeSeed('myco-merge');
+    if (cs && cs.blocked) return;                 // run/start failed — modal is showing
+    if (cs != null) { start(cs >>> 0, false); return; }  // challenge-seeded run
+  }
+  var seed = (fixedSeed != null) ? fixedSeed : (daily ? todaySeed() : ((Math.random()*1e9)>>>0));
+  start(seed, daily);
 }
 
 // ---------- audio: layered synthesis, all generated in code ----------
@@ -1066,7 +907,7 @@ function menu(){
     '<div class="row"><button class="btn" id="daily">Play daily · '+esc(ds)+'</button><button class="btn alt" id="rand">Random seed</button></div>'+
     '<div class="row" style="margin-top:8px"><button class="btn alt" id="board" style="min-height:44px;font-size:15px">Leaderboard</button><button class="btn alt" id="opts" style="min-height:44px;font-size:15px">Settings</button></div>'+
     '<div class="how"><b>Drag</b> to aim, <b>let go</b> to drop. Keep the jar under the line.<br><b>Shake</b> the jar when you\'re stuck: one to start, another for every Elf Cap.<br>Keys: ← → Space, X to shake, P to pause · Pad: stick, A, X, Start</div>',
-    {daily:function(){ start(seed, true); }, rand:function(){ start((Math.random()*1e9)>>>0, false); }, opts:settings, board:function(){ boardCard(null, menu); }}, true);
+    {daily:function(){ beginRun(true); }, rand:function(){ beginRun(false); }, opts:settings, board:function(){ boardCard(null, menu); }}, true);
   // back to the hall, under the card (same link every cabinet carries)
   var row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px';
   row.innerHTML = '<a class="btn alt" id="btnArcade" href="../" style="min-height:42px;font-size:14px;flex:0 1 240px">Back to DSDA Arcade</a>';
@@ -1105,7 +946,7 @@ function gameOver(){
       '<div class="row"><button class="btn" id="again">'+(daily?'Retry daily':'Same seed')+'</button><button class="btn alt" id="rand2">Random seed</button></div>'+
       '<div class="row" style="margin-top:8px"><button class="btn alt" id="lb2" style="min-height:44px;font-size:15px">Leaderboard</button><button class="btn alt" id="home" style="min-height:44px;font-size:15px">Menu</button></div>'+
       '<div class="seed">'+esc(seedLabel)+(streak>1?' · daily streak '+streak:'')+' · '+Math.round(s.step/60)+' seconds</div>',
-      {again:function(){ start(seed, daily); }, rand2:function(){ start((Math.random()*1e9)>>>0, false); }, home:menu,
+      {again:function(){ beginRun(daily, seed); }, rand2:function(){ beginRun(false); }, home:menu,
        lb2:function(){ boardCard(daily ? 'daily' : 'free', lastOverCard); }});
     wirePost(s.score, daily, dk);
     countUp(document.getElementById('goScore'), s.score);
@@ -1141,6 +982,7 @@ function fetchTimeout(url, opts, ms){
 }
 var lastPostedBy = {};
 function submitScore(inits, sc, gid){
+  if(window.__dsdaChallengeActive) return Promise.resolve('challenge');  // challenge runs never post to the public board
   if(!sc || sc<=0) return Promise.resolve('local');
   if(sc <= (lastPostedBy[gid]||0)) return Promise.resolve('deduped');  // already posted a higher score to this board this visit
   inits = cleanInits(inits);
@@ -1172,6 +1014,7 @@ function postHTML(sc){
     '<button class="btn" id="post">Post score</button></div><div class="pstat" id="pstat"></div>';
 }
 function postResult(res, member){
+  if(res==='challenge') return 'CHALLENGE RUN · NOT ON THE PUBLIC BOARD';
   if(res==='ok') return member ? 'POSTED AS '+member.toUpperCase()+' <span class="mb">◆</span>' : 'ON THE BOARD ✓';
   if(res==='deduped') return 'PERSONAL BEST STANDS';
   if(res==='http-429') return 'RATE LIMITED · QUEUED FOR RETRY';
@@ -1498,7 +1341,7 @@ function frameBody(ts){
   pollInput(dt);
   var rdt = dt;
   if(mode==='play' && paused && resumeCd>0) stepCountdown(dt);
-  if(mode==='play' && !paused){
+  if(mode==='play' && !paused && !window.__mycoFreeze){
     if(hitstop>0){ hitstop -= dt; rdt = dt*0.15; } else acc += dt;
     var n = 0;
     while(acc >= 1/60 && n < 6){ M.step(sim); acc -= 1/60; n++; handleEvents(sim, false); if(mode!=='play') break; }
@@ -1516,9 +1359,49 @@ requestAnimationFrame(frame);
 window.__myco = {get sim(){return sim;}, get mode(){return mode;}, get paused(){return paused;}, get resumeCd(){return resumeCd;},
   start:start, drop:function(x){ aimX=x; tryDrop(); }, shake:tryShake, settings:settings, setQ:setQ, pause:togglePause, board:boardCard,
   end:function(){ if(mode==='play'){ paused = false; resumeCd = 0; cdOff(); gameOver(); } }};
+// ---------- challenge run log (Phase 1) ----------
+// MYCO's sim records its own [step,x] drop / [step,-1] shake log in sim.log,
+// so the recorder just reads it at stop (the seed is captured in start()).
+// UNCONDITIONAL (not dev-gated): the challenge finish path reads
+// __dsdaGetRunLog on the prod page (no ?dev=1).
+window.__dsdaStartRunLog = function(){ window.__rec = { on: true }; return 'recording'; };
+window.__dsdaGetRunLog = function(){
+  window.__rec = null;
+  return {
+    seed: lastSeed != null ? lastSeed : (sim ? sim.seed : null),
+    events: sim ? sim.log.slice() : [],
+    score: sim ? sim.score : 0,
+    ticks: sim ? sim.step : 0,
+    phase: sim ? (sim.over ? 'over' : 'play') : null
+  };
+};
+// ---------- dev harness (?dev=1): deterministic tick driving for the gate ----------
+// freeze() stops the rAF sim step; tick(action) applies one action then advances
+// the sim exactly one 60 Hz tick — identical to the Node replay driver.
+var DEV = /[?&]dev=1/.test(location.search);
+if (DEV) {
+  window.__myco = Object.assign(window.__myco, {
+    dev: true,
+    freeze: function(on){ window.__mycoFreeze = !!on; if(on) acc = 0; return 'freeze=' + window.__mycoFreeze; },
+    tick: function(actions){
+      if (!window.__mycoFreeze || !sim || sim.over) return sim ? sim.step : -1;
+      const list = Array.isArray(actions) ? actions : (actions ? [actions] : []);
+      for (let i=0;i<list.length;i++){ const a=list[i];
+        if (a.type === 'drop') M.drop(sim, a.x);
+        else if (a.type === 'shake') M.shake(sim); }
+      M.step(sim);
+      handleEvents(sim, false);
+      if (sim.next !== lastNext) { lastNext = sim.next; drawNext(); }
+      return sim.step;
+    },
+    state: function(){ return sim ? { step: sim.step, score: sim.score, over: sim.over, cool: sim.cool, shakes: sim.shakes, cur: sim.cur,
+      bodies: sim.bodies.map(function(b){ return { t: b.t, x: b.x, y: b.y, age: b.age }; }), log: sim.log.slice() } : null; }
+  });
+}
 })();
 </script>
 <script src="../arcade-social.js?v=32"></script>
+<script src="../arcade-challenge.js?v=10"></script>
 <script src="../../radio/radio.js?v=13"></script>
 <script>
   DSDARadio.init({ mount: 'radioBox', manifest: '../../radio/stations.json' });

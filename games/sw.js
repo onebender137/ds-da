@@ -92,7 +92,11 @@
 //      arcade-social.js v32 (cabinet name/emoji + two badges) and gamepad.js v38
 //      (myco-merge entry). Bump the cache key so returning players get both.
 //      (v93 was taken by the countdown cancel-on-hide fix in the same stack.)
-const CACHE = 'dsda-arcade-v99';
+// v100: MYCO MERGE challenge eligibility — challenge-ui.js v10 (CABS entry),
+//       arcade-challenge.js v10 (EM), arcade-notify.js v7 (GAMES),
+//       account/index.html CHAL_ELIGIBLE + new.html picker. Bump so cached
+//       phones pick up the shared libs + the myco-merge cabinet card.
+const CACHE = 'dsda-arcade-v100';
 const CORE = [
   './',
   './manifest.webmanifest',
