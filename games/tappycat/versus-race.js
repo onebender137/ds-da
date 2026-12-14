@@ -335,7 +335,14 @@
       '  <div style="font-size:40px;font-weight:800;letter-spacing:.06em;color:' + col + ';">' + title + '</div>' +
       '  <div style="margin-top:8px;font-size:13px;color:#8b96a8;letter-spacing:.14em;">' +
       (reason ? ('REASON · ' + reason.toUpperCase()) : '') + '</div>' +
+      '  <div style="margin-top:24px;display:flex;gap:12px;justify-content:center;">' +
+      '    <button id="tcvs-result-solo" class="tcvs-btn" style="background:#2a3346;color:#e8edf5;">SOLO</button>' +
+      '  </div>' +
       '</div>';
+    // SOLO: dismiss the result card + close the room (the player goes back to
+    // a fresh solo PLAY — V.endMatch clears resultShown + the match seed).
+    var solo = el('tcvs-result-solo');
+    if (solo) solo.addEventListener('click', function () { V.endMatch(); });
   }
 
   // ---- keyboard: route P/Esc/R/Enter through the DO (mirrors bioblocks) ----
@@ -377,6 +384,10 @@
     V.active = false; V.started = false; V.paused = false;
     V.oppScore = 0; V.oppOver = false; V.readySent = false;
     V.lastSentScore = -1; V.lastTickSent = 0;
+    V.resultShown = false; // clear the race-result flag so a solo PLAY after
+                           // the match shows the normal over panel + posts to
+                           // TOP CATS (it was only reset in startMatch, so a
+                           // stale true leaked into the next solo game).
     // Clear the match seed so a solo PLAY after the match uses a fresh seed.
     window.__tcVsOn = false; window.__tcVsSeed = null;
     // Guard the Esc lobby-close: cancel the pending reconnect and close the
