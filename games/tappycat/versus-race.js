@@ -28,7 +28,7 @@
 (function () {
   'use strict';
   var V = { ws: null, base: '', apiBase: '', room: null, code: null, ticket: null,
-    mySeat: null, opp: null, active: false, started: false, readySent: false,
+    mySeat: null, myId: null, opp: null, active: false, started: false, readySent: false,
     oppReady: false, overSent: false, lastTickSent: 0, lastSentScore: -1, lastPing: 0, _reconT: null,
     oppScore: 0, oppOver: false, paused: false, resultShown: false, oppAwayUntil: null, _awayCdT: null };
   window.__tcVs = V;
@@ -191,9 +191,11 @@
 
   function onRoom(m) {
     V.room = V.room || m.room; V.code = m.code || V.code;
-    // V.mySeat stays the seat LETTER ('A'/'B') set by createRoom/joinRoom —
-    // the DO's `you.id` is the account id (used for identity, NOT the seat
-    // letter). Overwriting it with the account id broke the seat-card mapping.
+    // item 2: V.mySeat comes from the welcome's m.seat — the DO's authoritative
+    // letter (a host who reloads + rejoins by code is seat A, not B). V.myId is
+    // the account id (m.you.id) — used to compare the live result's winner.id.
+    if (m.seat) V.mySeat = m.seat;
+    if (m.you && m.you.id) V.myId = m.you.id;
     V.opp = m.opp || V.opp;
     // A finished room on reconnect: show the result and stop.
     if (m.over) { V.active = false; V.started = false; onResult({ winner: m.over.winner, reason: m.over.reason }); return; }
@@ -235,10 +237,16 @@
     showCountdown(function () { startMatch(m.seed, false); });
   }
   var _cdT = null;
+  function cancelCountdown() {
+    // item 5: stop a running 3-2-1-GO (clear the timer + remove the overlay)
+    // so a leave/result during the countdown doesn't start a sim in a
+    // finished room.
+    if (_cdT) { clearTimeout(_cdT); _cdT = null; }
+    var cd = el('tcvs-cd'); if (cd) cd.remove();
+  }
   function showCountdown(cb) {
     // Remove any existing countdown
-    var old = el('tcvs-cd'); if (old) old.remove();
-    if (_cdT) { clearTimeout(_cdT); _cdT = null; }
+    cancelCountdown();
     var cd = document.createElement('div');
     cd.id = 'tcvs-cd';
     cd.className = 'tcvs-cd';
@@ -283,6 +291,10 @@
   }
   function tickSound() { _beep(660, 0.12, 0.18); }
   function goSound() { _beep(990, 0.28, 0.22); }
+  // item 8: create/resume the AudioContext on a USER TAP (CREATE/JOIN/READY) —
+  // a context made on a socket message (no tap) stays suspended on phones and
+  // the countdown beeps are silent.
+  function warmAudio() { _ac(); }
   function startMatch(seed, resync) {
     V.active = true; V.started = true; V.overSent = false; V.resultShown = false;
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
@@ -349,6 +361,7 @@
   function onResult(m) {
     V.active = false; V.started = false; V.resultShown = true;
     V.paused = false; // item 5: reset pause state (a match can end while paused)
+    cancelCountdown(); // item 5: a result during the 3-2-1-GO cancels it
     // Clear the match seed so a solo PLAY after the match uses a fresh random
     // seed (not the known match seed posting to TOP CATS). resultShown also
     // tells gameOver() to skip the local over panel + the TOP CATS post for a
@@ -360,9 +373,15 @@
     // later solo games.
     try { if (window.__dsdaGetRunLog) window.__dsdaGetRunLog(); } catch (e) {}
     hideOppHud();
-    // winner.id is a seat id ('A'/'B') — compare against our own seat.
-    var iWon = m.winner && m.winner.id && V.mySeat && (m.winner.id === V.mySeat);
-    var theyWon = m.winner && m.winner.id && V.mySeat && (m.winner.id !== V.mySeat);
+    // item 1: the live result's winner is a seat object {id, handle, avatar}
+    // (compare the account id to V.myId); the finished-room reconnect passes
+    // st.over.winner, a seat LETTER (compare to V.mySeat). null = a draw.
+    var iWon = false, theyWon = false;
+    if (m.winner && typeof m.winner === 'object' && m.winner.id) {
+      iWon = m.winner.id === V.myId; theyWon = !iWon;
+    } else if (typeof m.winner === 'string' && m.winner) {
+      iWon = m.winner === V.mySeat; theyWon = !iWon;
+    }
     // item 4: final scores from the DO's result frame (authoritative — the
     // client's lastSentScore can lag the final by a point, 150 ms throttle).
     var myScore = (typeof m.you === 'number') ? m.you : V.lastSentScore;
@@ -500,9 +519,11 @@
       '@keyframes tcvsSeatPulse{0%,100%{opacity:.45}50%{opacity:1}}' +
       '#tcvs-lobby #tcvs-code:focus{border-color:#5ad1ff;box-shadow:0 0 12px rgba(90,209,255,.4);}' +
       '#tcvs-lobby #tcvs-ready:disabled{opacity:.55;cursor:default;animation:none;}' +
-      '#tcvs-lobby .tcvs-cd{position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(3,4,8,.5);font-family:\'Press Start 2P\',monospace;pointer-events:none;}' +
-      '#tcvs-lobby .tcvs-cd-num{font-size:92px;color:#5ad1ff;text-shadow:0 0 34px rgba(90,209,255,.85);line-height:1;}' +
-      '#tcvs-lobby .tcvs-cd-num.go{color:#39e07a;text-shadow:0 0 34px rgba(57,224,122,.9);}' +
+      // item 5: the countdown overlay is appended to BODY (not #tcvs-lobby),
+      // so these rules must be UNSCOPED (a #tcvs-lobby prefix would not match).
+      '.tcvs-cd{position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(3,4,8,.5);font-family:\'Press Start 2P\',monospace;pointer-events:none;}' +
+      '.tcvs-cd-num{font-size:92px;color:#5ad1ff;text-shadow:0 0 34px rgba(90,209,255,.85);line-height:1;}' +
+      '.tcvs-cd-num.go{color:#39e07a;text-shadow:0 0 34px rgba(57,224,122,.9);}' +
       // Landscape (Claw): keep the panel compact + no wrap
       '@media (orientation:landscape) and (max-height:520px){' +
       '  #tcvs-lobby .tcvs-seat{min-height:52px;padding:8px 12px;}' +
@@ -510,10 +531,12 @@
       '  #tcvs-lobby #tcvs-roomcode{font-size:34px;}' +
       '}';
     document.head.appendChild(style);
-    // Wire up the buttons + the code input
-    el('tcvs-create').onclick = createRoom;
-    el('tcvs-join').onclick = joinRoom;
-    el('tcvs-ready').onclick = sendReady;
+    // Wire up the buttons + the code input. item 8: warmAudio() on each tap so
+    // the AudioContext is created/resumed on a user gesture (the countdown
+    // beeps fire later, on a socket message, with no tap).
+    el('tcvs-create').onclick = function () { warmAudio(); createRoom(); };
+    el('tcvs-join').onclick = function () { warmAudio(); joinRoom(); };
+    el('tcvs-ready').onclick = function () { warmAudio(); sendReady(); };
     el('tcvs-copy').onclick = copyCode;
     el('tcvs-share').onclick = shareCode;
     el('tcvs-code').addEventListener('input', function () {
@@ -535,12 +558,15 @@
     var seatA = el('tcvs-seat-a'), seatB = el('tcvs-seat-b');
     // Seat A = the room creator. If I'm A, my card is A; else A is the opp.
     var iAmA = V.mySeat === 'A';
+    var oppHandle = V.opp && V.opp.handle ? V.opp.handle : 'WAITING…';
+    var oppAvatar = V.opp && V.opp.avatar;
+    var oppId = V.opp && V.opp.id;
     if (seatA) seatA.innerHTML = iAmA
-      ? seatCard(myHandle, myAvatar, true, V.readySent)
-      : seatCard(V.opp && V.opp.handle ? V.opp.handle : 'WAITING…', V.opp && V.opp.avatar, false, V.oppReady);
+      ? seatCard(myHandle, myAvatar, V.myId, true, V.readySent)
+      : seatCard(oppHandle, oppAvatar, oppId, false, V.oppReady);
     if (seatB) seatB.innerHTML = iAmA
-      ? seatCard(V.opp && V.opp.handle ? V.opp.handle : 'WAITING…', V.opp && V.opp.avatar, false, V.oppReady)
-      : seatCard(myHandle, myAvatar, true, V.readySent);
+      ? seatCard(oppHandle, oppAvatar, oppId, false, V.oppReady)
+      : seatCard(myHandle, myAvatar, V.myId, true, V.readySent);
     // Room code box vs create/join
     var roombox = el('tcvs-roombox'), createjoin = el('tcvs-createjoin');
     if (V.code) {
@@ -572,11 +598,23 @@
     else if (V.opp && V.opp.handle) setLobbyStatus('OPPONENT IN · HIT READY');
     else setLobbyStatus('SHARE THE CODE');
   }
-  function seatCard(handle, avatar, isMe, isReady) {
+  // item 6: account avatars are 'p:<preset>' (emoji) or 'img:<version>' (a URL
+  // under /api/account/avatar/<id>?v=<v>) — NOT a bare URL. Map them; else emoji.
+  var TC_PRESETS = { frog: '🐸', dragon: '🐉', cat: '🐱', beaver: '🦫', elf: '🧝', bomb: '💣', ghost: '👻', robot: '🤖',
+    fox: '🦊', alien: '👽', wrench: '🔧', star: '🌟', coin: '🪙', map: '🗺️', joystick: '🕹️', crown: '👑', runner: '🏃',
+    hundred: '💯', diver: '🤿', fire: '🔥', comet: '☄️' };
+  function avatarHtml(avatar, pid, isMe, waiting) {
+    var a = (avatar && typeof avatar === 'string') ? avatar : '';
+    if (a.indexOf('p:') === 0 && TC_PRESETS[a.slice(2)]) return TC_PRESETS[a.slice(2)];
+    if (a.indexOf('img:') === 0 && pid) {
+      var src = V.apiBase + '/api/account/avatar/' + encodeURIComponent(pid) + '?v=' + encodeURIComponent(a.slice(4));
+      return '<img src="' + src.replace(/"/g, '&quot;') + '" style="width:100%;height:100%;object-fit:cover;" alt="">';
+    }
+    return isMe ? '🐱' : (waiting ? '·' : '👤');
+  }
+  function seatCard(handle, avatar, pid, isMe, isReady) {
     var waiting = !handle || handle === 'WAITING…';
-    var av = (avatar && typeof avatar === 'string' && avatar.length > 0)
-      ? '<img src="' + avatar.replace(/"/g, '&quot;') + '" style="width:100%;height:100%;object-fit:cover;" alt="">'
-      : (isMe ? '🐱' : (waiting ? '·' : '👤'));
+    var av = avatarHtml(avatar, pid, isMe, waiting);
     var nameLine = waiting ? 'EMPTY SEAT' : (handle || '???');
     var status = isReady ? 'READY ✓' : (waiting ? 'WAITING…' : 'NOT READY');
     var cls = isReady ? 'tcvs-seat ready' : (waiting ? 'tcvs-seat waiting' : 'tcvs-seat');
@@ -784,6 +822,7 @@
                            // stale true leaked into the next solo game).
     // Clear the disconnect-chip countdown (no leak into the next game).
     V.oppAwayUntil = null; _stopAwayCd();
+    cancelCountdown(); // item 5: a leave during the 3-2-1-GO cancels it
     // Clear the match seed so a solo PLAY after the match uses a fresh seed.
     window.__tcVsOn = false; window.__tcVsSeed = null;
     // item 8: stop the run recorder (a clinch/time result never ran
@@ -812,15 +851,11 @@
   };
   V.sendChat = function (key, text) { send(text ? { t: 'chat', key: key, text: text } : { t: 'chat', key: key }); };
   // pagehide fires on tab close / mobile navigate-away: send an explicit
-  // {t:'leave'} so the DO tells the other seat immediately (a bare socket
-  // close on tab-kill is the racy path). Only if in a room.
-  window.addEventListener('pagehide', function () {
-    if (V.room) sendLeave();
-  });
-  // visibilitychange (mobile: app backgrounded) — best-effort leave hint.
-  // pagehide is the authoritative one; this covers the cases where pagehide
-  // is delayed.
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden' && V.room) sendLeave();
+  // {t:'leave'} so the DO tells the other seat immediately. item 3: only when
+  // !e.persisted — a persisted pagehide (bfcache / app backgrounded / screen
+  // lock / a notification / the SHARE sheet) must NOT end the match, or it
+  // forfeits (stayer wins) / marks the host away. No visibilitychange leave.
+  window.addEventListener('pagehide', function (e) {
+    if (V.room && !e.persisted) sendLeave();
   });
 })();
