@@ -218,7 +218,8 @@
     // winner.id is a seat id ('A'/'B') — compare against our own seat.
     var iWon = m.winner && m.winner.id && V.mySeat && (m.winner.id === V.mySeat);
     var theyWon = m.winner && m.winner.id && V.mySeat && (m.winner.id !== V.mySeat);
-    showResultCard(iWon, theyWon, m.winner, m.reason);
+    // Final scores: my last reported score + the opponent's last reported score.
+    showResultCard(iWon, theyWon, m.winner, m.reason, V.lastSentScore, V.oppScore, V.opp);
     if (window.__tcVsOnResult) window.__tcVsOnResult(m);
   }
   function onRematchOffer(m) {
@@ -321,10 +322,16 @@
     t._t = setTimeout(function () { t.style.opacity = '0'; }, ms || 1800);
   }
 
-  function showResultCard(iWon, theyWon, winner, reason) {
+  function reasonToText(reason) {
+    if (reason === 'time') return "TIME'S UP";
+    if (reason === 'left') return 'OPPONENT LEFT';
+    if (reason === 'draw') return 'DRAW';
+    if (reason === 'score') return 'HIGHER SCORE';
+    return reason ? reason.toUpperCase() : '';
+  }
+
+  function showResultCard(iWon, theyWon, winner, reason, myScore, oppScore, oppHandle) {
     hideLobby();
-    // `title` is a static enum; `reason` is DO-derived (a short server-controlled
-    // string like 'score'/'left'/'time'), not user input — safe to interpolate.
     var c = el('tcvs-result');
     if (!c) {
       c = document.createElement('div'); c.id = 'tcvs-result';
@@ -333,19 +340,40 @@
     }
     var title = iWon ? 'YOU WIN' : (theyWon ? 'YOU LOSE' : 'DRAW');
     var col = iWon ? '#39e07a' : (theyWon ? '#ff3d9a' : '#e8c15a');
+    var reasonText = reasonToText(reason);
+    // Winner highlighted (green/pink), loser muted, draw both gold.
+    var myCol = iWon ? '#39e07a' : (theyWon ? '#5a6578' : '#e8c15a');
+    var oppCol = theyWon ? '#ff3d9a' : (iWon ? '#5a6578' : '#e8c15a');
     c.innerHTML =
-      '<div style="text-align:center;color:#e8edf5;">' +
-      '  <div style="font-size:40px;font-weight:800;letter-spacing:.06em;color:' + col + ';">' + title + '</div>' +
-      '  <div style="margin-top:8px;font-size:13px;color:#8b96a8;letter-spacing:.14em;">' +
-      (reason ? ('REASON · ' + reason.toUpperCase()) : '') + '</div>' +
-      '  <div style="margin-top:24px;display:flex;gap:12px;justify-content:center;">' +
-      '    <button id="tcvs-result-solo" class="tcvs-btn" style="background:#2a3346;color:#e8edf5;">SOLO</button>' +
+      '<div style="text-align:center;color:#e8edf5;font-family:\'Press Start 2P\',monospace;">' +
+      '  <div style="font-size:28px;font-weight:800;letter-spacing:.06em;color:' + col + ';">' + title + '</div>' +
+      '  <div style="margin-top:10px;font-size:10px;color:#8b96a8;letter-spacing:.14em;">' + reasonText + '</div>' +
+      '  <div style="margin-top:28px;display:flex;gap:24px;justify-content:center;align-items:center;">' +
+      '    <div style="text-align:center;">' +
+      '      <div style="font-size:10px;color:' + myCol + ';margin-bottom:10px;">YOU</div>' +
+      '      <div style="font-size:22px;font-weight:800;color:' + myCol + ';">' + (myScore || 0) + '</div>' +
+      '    </div>' +
+      '    <div style="font-size:14px;color:#3a4558;font-weight:800;">VS</div>' +
+      '    <div style="text-align:center;">' +
+      '      <div style="font-size:10px;color:' + oppCol + ';margin-bottom:10px;">' + (oppHandle || 'OPP') + '</div>' +
+      '      <div style="font-size:22px;font-weight:800;color:' + oppCol + ';">' + (oppScore || 0) + '</div>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div style="margin-top:32px;display:flex;gap:14px;justify-content:center;">' +
+      '    <button id="tcvs-result-race" class="btn" style="margin:0;">NEW RACE</button>' +
+      '    <button id="tcvs-result-solo" class="btn secondary" style="margin:0;">SOLO</button>' +
       '  </div>' +
       '</div>';
-    // SOLO: dismiss the result card + close the room (the player goes back to
-    // a fresh solo PLAY — V.endMatch clears resultShown + the match seed).
+    // SOLO: dismiss the result card + close the room (fresh solo PLAY).
     var solo = el('tcvs-result-solo');
     if (solo) solo.addEventListener('click', function () { V.endMatch(); });
+    // NEW RACE: dismiss the card + open the lobby for a fresh match.
+    var race = el('tcvs-result-race');
+    if (race) race.addEventListener('click', function () {
+      c.remove();
+      V.resultShown = false;
+      openLobby();
+    });
   }
 
   // ---- keyboard: route P/Esc/R/Enter through the DO (mirrors bioblocks) ----
