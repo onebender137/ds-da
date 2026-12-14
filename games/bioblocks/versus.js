@@ -25,10 +25,25 @@
   var q = new URLSearchParams(location.search);
   var VS_CODE = (q.get('vs') || '').trim().toUpperCase();
   var API = (q.get('api') || window.DSDA_API_BASE || '');
-  // SECURITY: only honour ?api= on dev (tailnet/localhost). On ds-da.ca it's a
-  // token leak — every call sends Authorization: Bearer *** to the ?api= origin
-  // (ds-da.ca/games/bioblocks/?api=https://attacker.example leaks the token).
-  if (API && (location.hostname === 'ds-da.ca' || location.hostname === 'www.ds-da.ca')) API = '';
+  // SECURITY: only honour ?api= on dev (tailnet/localhost), and only to a
+  // trusted origin — one of the dev hosts (localhost/127.0.0.1/bigboy/
+  // *.ts.net/100.x) or the staging workers.dev. On any other host (ds-da.ca),
+  // ?api= is ignored (same-origin default) — a token leak otherwise.
+  function _apiTrusted(h) {
+    return h === 'localhost' || h === '127.0.0.1' || h === 'bigboy' ||
+      /\.ts\.net$/.test(h) || /^100\./.test(h);
+  }
+  if (API) {
+    var _apiOk = _apiTrusted(location.hostname);
+    if (_apiOk) {
+      try {
+        var _apiHost = new URL(API).hostname;
+        _apiOk = _apiTrusted(_apiHost) ||
+          _apiHost === 'dsda-board-staging.cory-ruller.workers.dev';
+      } catch (e) { _apiOk = false; }
+    }
+    if (!_apiOk) API = '';
+  }
 
   // quick-chat chips (VS_QUICK_KEYS in the DO). quick = any phase; text = paused/over.
   var QUICK = {
