@@ -83,6 +83,18 @@ let match=null,timer=null;
 
 function vs(f){return f.contentWindow.__lkVs;}
 function ready(f){try{return !!f.contentWindow.__lkVs;}catch(e){return false;}}
+/* headless rAF runs ~8 fps inside iframes and each 3D frame costs ~125 ms on
+   the shared main thread — kill the rAF render loop and pump the sim
+   physics-only (~4x) so a full 9-hole match finishes in a few minutes */
+function speedUp(f){
+  const w=f.contentWindow;
+  try{
+    if(!w.__origRAF)w.__origRAF=w.requestAnimationFrame;
+    w.requestAnimationFrame=function(cb){return 0;};   // chain dies after one last frame
+    if(w.__spdInt)clearInterval(w.__spdInt);
+    w.__spdInt=setInterval(()=>{try{w.__lkVs.pump(5,20);}catch(e){}},25);
+  }catch(e){}
+}
 
 let _g2=null;
 function gauss(){
@@ -200,6 +212,7 @@ async function startMatch(){
   for(let i=0;i<300&&!ready(A);i++)await new Promise(r=>setTimeout(r,150));
   for(let i=0;i<300&&!ready(B);i++)await new Promise(r=>setTimeout(r,150));
   if(!ready(A)||!ready(B)){log('iframes failed to boot','m');stopMatch();return;}
+  speedUp(A);speedUp(B);
   vs(A).begin(courseIdx,seed);
   vs(B).begin(courseIdx,seed);
   await skipIntros();

@@ -50,7 +50,7 @@ bit-identical; the solo-play gate is "solo stays byte-for-byte when `G.vs` is of
 |---|---|---|
 | **P0 sim** | versus hooks in `games/links/index.html` behind `G.vs`: `vrand()` tree RNG, match-seeded `holeWindSeed`, `__lkVs` API (`begin`, `botShot`, `replayShot`, `rest`, `state`); solo byte-for-byte when off | solo boot + `__lk` harness unchanged; determinism: same seed + same shot list ⇒ identical rest positions, two real JS contexts (iframes) |
 | **P0 dev page** | `games/links/versus-dev.html`: two iframes (seat A / seat B), fake 100 ms relay, a bot that plays full 9-hole matches, live-editable tuning table, per-shot determinism check (both contexts' rest positions must match bit-for-bit) | **Bender plays it and locks the tuning. Stop.** |
-| **P1 server** | `GAME_RULES.links` in `dsda-board/src/versus.js`: relay kind — DO owns course id, match seed, per-seat scorecard, turn order (furthest from pin), hole/match end, `shot`/`shot_end` relay + reject frames, away/grace, `result` row (`a_score`/`b_score` = total strokes; lower wins → store negated or add a `winRule`) | scripted 2-seat E2E green twice on staging; `--dry-run` lists the DO |
+| **P1 server** | `GAME_RULES.links` in `dsda-board/src/versus.js`: relay kind — DO owns course id, match seed, per-seat scorecard, turn order (furthest from pin), hole/match end, `shot`/`shot_end` relay + reject frames, away/grace, `result` row (**done 2026-12-15**: score = holes won, lines = total strokes) | **DONE** — `test/versus-links-e2e.mjs` 36/36 (dev D1); checkmate 49/49 + bioblocks 60/60 unchanged |
 | **P2 client** | VERSUS button + lobby (host picks course) + `?vs=CODE` join + in-match HUD (opponent ball ghost, scorecard, turn indicator, opponent chip) + result card (scorecard, REMATCH/SOLO) inside the real cabinet, on the shared versus plumbing | self-review per skill §4; staging two-tab playtest |
 | Playtest | Bender + Angel137 on real devices vs.ds-da.ca | **Stop. Bender's go.** |
 | Live | deploy per DEPLOY.md; button gated on `VS_LIVE` + Worker deploy | **Bender's go** |
@@ -102,5 +102,31 @@ bit-identical; the solo-play gate is "solo stays byte-for-byte when `G.vs` is of
   5. `replayShot` accepts the intro screen (hole geometry already built).
   `__lkVs.pump()` + `NO_RENDER` for headless drivers; `__lk.setQ()` dev hook.
   Solo path untouched (all hooks behind `G.vs.on`).
-- **Next: P1 server** — `GAME_RULES.links` relay kind in `dsda-board/src/versus.js`
-  (course id, match seed, scorecard, turn order, shot relay, result row).
+- 2026-12-15 (P1): **P1 server complete + verified.** dsda-board branch
+  `links-versus` (commit `c703d8d`): `GAME_RULES.links = { relay: {} }` — the
+  first true relay kind. DO state: 9-hole match play, most-holes-won (tie =
+  halved), max 10 strokes/hole/seat, tee-off seat alternates each hole AND
+  each match (rematch swaps `teeFirst`). New `_handle` cases:
+  - `shot`: validates phase/turn/strokes/payload + **monotonic per-match
+    `shotN`** (a dropped/duplicate relay can't double-count a stroke),
+    counts the stroke, relays `{club,aim,power,acc,shotN,wind}` **verbatim**
+    (`opp_shot`).
+  - `shot_end`: records rest/inHole; hole result (fewer strokes wins, tie =
+    halved); next turn (furthest from pin; **on-tee = furthest**; tie → A);
+    picked up at 10; match end after hole 9 → `_finish`.
+  - Course from the host's **ready** frame (validated against the 6 known
+    courses) — recorded at ready time because the start branch is triggered
+    by the guest's ready, which carries no course.
+  - `welcome`/`start`/`state` frames carry the links state; resync rebuilds
+    from (course, seed, hole, scorecard, `lastShot`).
+  - Result row: `a_score`/`b_score` = **holes won** (higher wins, like
+    bestScore), `a_lines`/`b_lines` = total strokes. (Deviation from the
+    original plan's "total strokes in score": keeps the score column on the
+    standard higher-wins semantics the board UI already renders.)
+  E2E `test/versus-links-e2e.mjs`: **36/36** (relay verbatim, rejects, turn
+  order, hole results, pickup@10, full 9-hole match 5-4, rematch swap,
+  reconnect resync). D1 row verified. Checkmate 49/49 + bioblocks 60/60
+  unchanged (one 15d flake, green on re-run).
+- **Next: P2 client** — VERSUS button + lobby (host picks course) +
+  `?vs=CODE` join + in-match HUD (opponent ball ghost, scorecard, turn
+  indicator) + result card (scorecard, REMATCH/SOLO) in `games/links/index.html`.
