@@ -91,6 +91,9 @@
   // No skip: on 'ended' the position is recomputed from the shared program
   // clock, so an embedded listener can never drift off the broadcast.
   const MANIFEST = '/radio/stations/artificial-black/manifest.json';
+  // absolute form — new URL(rel, base) needs an absolute base, and track urls
+  // in the manifest are relative to the MANIFEST's directory, not this page
+  const MANIFEST_URL = new URL(MANIFEST, location.href).href;
   const POPOUT_WIN = 'dsda-ab-radio';
   const isPopout = new URLSearchParams(location.search).get('popout') === '1';
   const audio=document.getElementById('audio'),gate=document.getElementById('gate'),
@@ -119,7 +122,9 @@
   async function loadManifest(){try{const resp=await fetch(MANIFEST,{cache:'no-store'});manifest=await resp.json();
     curIdx=clockIdx();if(curIdx<0)curIdx=0;}catch(e){console.error('Manifest load failed',e);}}
   function playIdx(idx){if(!manifest)return;curIdx=idx;const item=manifest.program[idx];
-    audio.src=item.url;audio.currentTime=0;nowTrack.textContent=item.title;
+    // track urls in the manifest are relative to the MANIFEST's directory
+    // (/radio/stations/artificial-black/), not to this embed page
+    audio.src=new URL(item.url,MANIFEST_URL).href;audio.currentTime=0;nowTrack.textContent=item.title;
     nowArtist.textContent=item.artist||(item.type==='announcement'?'Artificial Black FM':'');
     if(item.credit)creditBox.innerHTML=item.credit+'<br>Host: bm_lewis (Kokoro TTS) &middot; DSDA Radio Network';
     audio.play().then(()=>{playing=true;btnPlay.innerHTML='&#10074;&#10074;';
