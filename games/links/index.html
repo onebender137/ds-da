@@ -505,6 +505,7 @@ kbd{font-family:var(--sans);font-size:10px;font-weight:700;padding:3px 8px;borde
     <div class="lobby-tools">
       <button class="icon-btn" id="btnSoundLobby" aria-label="Toggle sound"></button>
       <button class="icon-btn" id="btnQualityLobby" aria-label="Graphics quality" style="width:auto;padding:0 14px;font-size:11px;font-weight:700;letter-spacing:.14em">HIGH</button>
+      <button class="icon-btn" id="btnVs" aria-label="1P vs 2P match" title="1P vs 2P match" style="width:auto;padding:0 12px;font-size:13px;font-weight:700;letter-spacing:.1em">⚔ VS</button>
       <button class="icon-btn" id="btnHelp" aria-label="How to play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.7 2.4c-.9.4-1.2 1-1.2 1.8"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
     </div>
   </header>
@@ -2746,6 +2747,7 @@ function updateGaugeUI(){
 function shotAction(){
   if(G.screen==='intro'){skipIntro();return;}
   if(G.screen!=='play'||G.paused)return;
+  if(G.vs.on&&!G.vs.myTurn&&G.phase==='AIM')return; // VERSUS: not my turn
   if(G.phase==='DONE'){nextHole();return;}
   if(G.camMode==='overview'&&G.phase==='AIM'){G.camMode='orbit';updateGaugeUI();A.ui();return;}
   if(G.camMode==='target'&&G.phase==='AIM'){G.camMode='orbit';$('tgtInfo').classList.remove('on');$('btnTarget').classList.remove('on');}
@@ -2821,6 +2823,9 @@ function strike(){
   {const r=$('gResult');r.textContent=perfect?'PURE':acc>0?(acc>.3?'WAY EARLY':'EARLY'):(acc<-.2?'WAY LATE':'LATE');
    r.className='g-result show '+(perfect?'pure':Math.abs(acc)>.25?'bad':'ok');clearTimeout(G._resT);G._resT=setTimeout(()=>r.classList.remove('show'),1600);}
   launchShot(G.ball,true,perfect,acc,power);
+  // VERSUS relay: hand the DO the exact relayable input (it relays it
+  // verbatim to the opponent, who replays it in their own sim).
+  if(G.vs.on&&window.__lkNet)window.__lkNet.onStrike(__lkVs.input());
   updateHUD();updateGaugeUI();
 }
 /* VERSUS (type-C relay): the shared launch math. `mine` = the local player's
@@ -3043,6 +3048,8 @@ function onRest(fromPenalty,b){
   if(G.lie==='water'){doPenalty('Penalty area',waterDrop(b),b);return;}
   trail.visible=false;
   if(G.strokes>=10){finishHole(true);return;}
+  // VERSUS relay: my shot is at rest — tell the DO (it picks the next turn).
+  if(G.vs.on&&window.__lkNet)window.__lkNet.onShotEnd(false);
   G.phase='AIM';G.camMode='orbit';
   G.cam.yawOff=0;
   // aim toward pin (or layup point on doglegs)
@@ -3076,6 +3083,9 @@ function doCup(b){
 }
 function finishHole(pickedUp){
   G.phase='DONE';G.doneT=0;G.camMode='cup';
+  // VERSUS relay: my shot is in (or picked up) — tell the DO (hole result +
+  // next hole are driven by the DO's state, not the solo auto-advance).
+  if(G.vs.on&&window.__lkNet)window.__lkNet.onShotEnd(true);
   const sc=G.scores[G.holeIdx];
   if(pickedUp)sc.strokes=Math.max(sc.strokes,10);
   const diff=sc.strokes-H.par;
@@ -3098,7 +3108,7 @@ function finishHole(pickedUp){
   if(diff<G.stats.bestDiff){G.stats.bestDiff=diff;G.stats.bestHole=H.name;}
   updateHUD();updateGaugeUI();
   $('btnNext').textContent=G.holeIdx>=G.course.holes-1?'Finish round ▸':'Continue ▸';
-  $('btnNext').classList.remove('hidden');
+  if(!G.vs.on)$('btnNext').classList.remove('hidden'); // VERSUS: the DO drives hole advance
   prevPts.visible=false;ring.visible=false;aimGroup.visible=false;tgtMark.visible=false;arcMin.visible=arcMax.visible=false;
 }
 function nextHole(){
@@ -3108,6 +3118,7 @@ function nextHole(){
   fadeSwap(()=>loadHole(G.holeIdx+1));
 }
 function finishRound(){
+  if(G.vs.on)return; // VERSUS: the DO drives the match end (result frame)
   setScreen('summary');
   const total=G.scores.reduce((a,s)=>a+(s?s.strokes:0),0);
   const toPar=total-G.course.par;
@@ -3473,6 +3484,8 @@ function toggleOverview(){
   $('tgtInfo').classList.remove('on');$('btnTarget').classList.remove('on');
 }
 function togglePause(){
+  // VERSUS: route pause/resume through the DO (both seats pause together).
+  if(G.vs.on&&window.__lkNet&&window.__lkNet.togglePause())return;
   if(G.screen!=='play'&&G.screen!=='intro'&&!G.paused)return;
   G.paused=!G.paused;
   $('pauseModal').classList.toggle('hidden',!G.paused);
@@ -3587,6 +3600,7 @@ let NO_RENDER=false;   /* dev pump: advance the sim without the 3D frame (headle
 const FIXED=1/120;
 function loop(now){
   requestAnimationFrame(loop);
+  if(window.__lkNet&&window.__lkNet.onFrame)window.__lkNet.onFrame();
   let dt=Math.min((now-lastT)/1000,.1);lastT=now;
   const active=!G.paused;
   uTime.value+=dt;
@@ -3715,7 +3729,7 @@ function loop(now){
   if(!window.__linksBoot){window.__linksBoot=true;}
 }
 
-window.__lk={get G(){return G;},get H(){return H;},start:i=>startRound(COURSES[i||0]),finish:()=>{for(let i=0;i<G.course.holes;i++)G.scores[i]={strokes:G.course.rows[i][2]-(i%3===0?1:0),putts:2,fw:true};finishRound();},
+window.__lk={get G(){return G;},get H(){return H;},start:i=>startRound(COURSES[i||0]),pause:()=>togglePause(),vsToTitle:()=>{G.vs.on=false;G.opp=null;G.vs.myTurn=undefined;setScreen('lobby');},finish:()=>{for(let i=0;i<G.course.holes;i++)G.scores[i]={strokes:G.course.rows[i][2]-(i%3===0?1:0),putts:2,fw:true};finishRound();},
   shot:()=>shotAction(),golfer,simShot,solveTarget,setTargetPoint,adjustTarget,groundHit,computePreview,project:P=>{const v=new THREE.Vector3(P.x,P.y,P.z).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height];},placeGolfer,hole:i=>loadHole(i),
   step:ms=>{lastT=performance.now()-(ms||16);loop(performance.now());},
   phys:()=>{physStep(1/120);},
@@ -3775,6 +3789,12 @@ window.__lkVs={
     __lkVs.teeOpp();
   },
   teeOpp:teeOppBall,
+  /* VERSUS: start a match by course id (the DO's course key maps to the
+     cabinet's COURSES id) — the relay lib calls this from the start frame. */
+  beginId:(id,seed)=>{
+    const i=COURSES.findIndex(c=>c.id===id);
+    __lkVs.begin(i<0?0:i,seed);
+  },
   hole:i=>{loadHole(i);},   /* loadHole tees both balls (my ball + G.opp via teeOppBall) */
   /* dev: advance the sim manually (headless drivers — rAF throttles); n fake
      timestamps of stepMs each keep dt under the 100 ms clamp, all positive */
@@ -3792,11 +3812,12 @@ window.__lkVs={
     return __lkVs.input();
   },
   /* replay the opponent's relayed shot on the opponent's ball */
-  replayShot:s=>{
+  replayShot:(s,mine)=>{
     /* intro allowed: loadHole already ran (ball + geometry ready); the flight
        just waits for the screen to flip to 'play' — fixed-timestep keeps it
        deterministic either way */
-    if(!G.vs.on||(G.screen!=='play'&&G.screen!=='intro')||!G.opp)return false;
+    const b=mine?G.ball:G.opp;
+    if(!G.vs.on||(G.screen!=='play'&&G.screen!=='intro')||!b)return false;
     /* same perfect-strike rule as strike(): |acc|<=.07 → power×1.03 (cap 1), acc→0 */
     let acc=s.acc,power=s.power;
     if(Math.abs(acc)<=.07){power=Math.min(power*1.03,1);acc=0;}
@@ -3804,7 +3825,11 @@ window.__lkVs={
     G.gauge.locked=power;G.gauge.acc=acc;
     const ms=Math.hypot(s.wind.x,s.wind.z);
     G.wind.cur=Math.max(0,ms*3.6);G.wind.curDir=Math.atan2(s.wind.x,s.wind.z);
-    launchShot(G.opp,false,Math.abs(acc)<=.07,acc,power,s.wind,s.shotN);
+    /* the relayed shotN is the DO's GLOBAL shot counter (strictly
+       alternating across seats) — keep the local counter in lockstep so the
+       next strike() sends exactly shotSeq+1 */
+    G.vs.shotN=Math.max(G.vs.shotN||0,s.shotN);
+    launchShot(b,!!mine,Math.abs(acc)<=.07,acc,power,s.wind,s.shotN);
     return true;
   },
   rest:seat=>{
@@ -3858,6 +3883,23 @@ boot();
 <!-- DSDA Radio: the arcade-wide music dial. Links keeps its own SFX + ambience; its pads rest while the radio plays. -->
 <div id="radioBox" class="dsda-radio"></div>
 <script src="../arcade-social.js?v=32"></script>
+<!-- Links VERSUS (type C relay): the 1P vs 2P match net lib (window.__lkNet). -->
+<script src="versus-relay.js?v=1"></script>
+<script>
+  // VERSUS (type C relay): the cabinet's 1P vs 2P match. The relay lib
+  // (versus-relay.js, window.__lkNet) owns the socket/lobby/HUD; the cabinet
+  // hooks it at strike/settle/finish and the shot/turn gates.
+  // (The main game code is a module script — its `const $` is not global, so
+  // this wiring uses document.getElementById directly.)
+  if(window.__lkNet){
+    var __lkVsBtn=document.getElementById('btnVs');
+    if(__lkVsBtn)__lkVsBtn.onclick=function(){__lkNet.openLobby();};
+    // Back to the solo lobby after a match (the net lib calls this on endMatch).
+    window.__lkNetToTitle=function(){if(window.__lk&&window.__lk.vsToTitle)window.__lk.vsToTitle();};
+    window.__lkNetPause=function(){if(window.__lk&&window.__lk.G&&!window.__lk.G.paused)window.__lk.pause();};
+    window.__lkNetResume=function(){if(window.__lk&&window.__lk.G&&window.__lk.G.paused)window.__lk.pause();};
+  }
+</script>
 <script src="../../radio/radio.js?v=13"></script>
 <script>
   DSDARadio.init({ mount: 'radioBox', manifest: '../../radio/stations.json' });
