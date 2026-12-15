@@ -867,7 +867,7 @@
   .console #pane-wallet .k .dtp-unit { margin-left: auto; }
 
   /* 10) boot sting (first load per session) + radio widget placement */
-  .console-label { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); z-index: 2147481200;
+  .console-label { position: fixed; top: calc(var(--sb-h, 72px) + 20px); left: 50%; transform: translateX(-50%); z-index: 2147481200;
     font-size: 10px; letter-spacing: 3px; color: var(--muted); background: rgba(4,8,15,.8);
     border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 5px 14px; pointer-events: none; }
   html[data-theme="light"] .console-label { background: rgba(250,247,240,.9); color: #8a7a5a; border-color: rgba(154,123,26,.3); }
@@ -1146,7 +1146,16 @@
     /* title rides up over the bottom of the art instead of sitting under a gap */
     .hero { height: 48vh; }
     .console-body { padding-top: 0; margin-top: -15vh; }
+    /* PROFILE hides the hero (it has its own banner), so nothing is left for the
+       -15vh pull-up to ride over: the banner, pfp and name slid up under the two-row
+       bar. Start PROFILE below the bar instead (--sb-h = the bar's real height). */
+    .console:has(#pane-profile.active) .console-body { margin-top: 0; padding-top: calc(var(--sb-h, 100px) + 10px); }
+    /* the banner bleeds to the screen edge: match the 14px phone gutter (was 16px, 2px past each side) */
+    .pf-head { margin: 0 -14px; }
+    .pf-id { margin-left: 14px; margin-right: 14px; }
   }
+  /* pad / keyboard focus scrolls an item into view: keep it out from under the fixed bar */
+  html:has(body.console-mode) { scroll-padding-top: calc(var(--sb-h, 72px) + 8px); }
 
   /* ============ hub polish 2 (Claude, Dec 4): readable tabs + challenges layout ============ */
   /* active tab = underline only (the old Phase 1 gold pill was leaking through in light theme) */
@@ -3583,11 +3592,30 @@
     window._bannerEl = banner;
   })();
 
+  // the fixed system bar wraps to two rows on a phone: publish its real height
+  // as --sb-h so PROFILE and pad-focus scrolling start below it, not under it
+  (function () {
+    var bar = $('c-sysbar');
+    if (!bar) return;
+    function setH() { if (bar.offsetHeight) document.documentElement.style.setProperty('--sb-h', bar.offsetHeight + 'px'); }
+    setH();
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(setH).observe(bar);
+    else window.addEventListener('resize', setH);
+  })();
+
   // ---- score chart ----
   (function () {
     var canvas = $('c-chart');
     var ctx = canvas.getContext('2d');
     var data = [];
+
+    // 950 · 12.5k · 384k · 1.3M · 24M — at most 4 characters of number
+    function chartNum(v) {
+      function t(n, d) { return n.toFixed(d).replace(/\.0$/, ''); }
+      if (v >= 999500) return t(v / 1e6, v >= 1e7 ? 0 : 1) + 'M';
+      if (v >= 1e3) return t(v / 1e3, v >= 1e5 ? 0 : 1) + 'k';
+      return String(v);
+    }
 
     function drawChart() {
       var w = canvas.clientWidth;
@@ -3606,18 +3634,28 @@
         return;
       }
 
-      var pad = { top: 10, right: 10, bottom: 22, left: 36 };
-      var plotW = w - pad.left - pad.right;
-      var plotH = h - pad.top - pad.bottom;
-
       var maxScore = 0;
       data.forEach(function (d) { if (d.score > maxScore) maxScore = d.score; });
       maxScore = Math.max(maxScore, 100);
 
+      // Y labels: short form (24M, 17.9M, 11.9k…) and the left gutter sized to the
+      // widest one, so big totals never run off the left edge of the canvas
+      var gridLines = 4;
+      ctx.font = '9px Inter, sans-serif';
+      var yLabels = [], labelW = 0;
+      for (var li = 0; li <= gridLines; li++) {
+        var lt = chartNum(Math.round(maxScore - (maxScore / gridLines) * li));
+        yLabels.push(lt);
+        labelW = Math.max(labelW, ctx.measureText(lt).width);
+      }
+
+      var pad = { top: 10, right: 10, bottom: 22, left: Math.max(28, Math.ceil(labelW) + 8) };
+      var plotW = w - pad.left - pad.right;
+      var plotH = h - pad.top - pad.bottom;
+
       // Grid lines
       ctx.strokeStyle = 'rgba(201,162,39,0.1)';
       ctx.lineWidth = 0.5;
-      var gridLines = 4;
       for (var i = 0; i <= gridLines; i++) {
         var y = pad.top + (plotH / gridLines) * i;
         ctx.beginPath();
@@ -3625,11 +3663,10 @@
         ctx.lineTo(w - pad.right, y);
         ctx.stroke();
         // Y labels
-        var val = Math.round(maxScore - (maxScore / gridLines) * i);
         ctx.fillStyle = 'rgba(139,147,163,0.7)';
         ctx.font = '9px Inter, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(val >= 1000 ? (val / 1000).toFixed(1) + 'k' : val, pad.left - 4, y + 3);
+        ctx.fillText(yLabels[i], pad.left - 4, y + 3);
       }
 
       // X labels (dates)
