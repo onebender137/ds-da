@@ -112,6 +112,10 @@ const DSDARadio = {
     // station box that opens over the page (see _buildCompact).
     this.persistent = !!opts.persistent;
     this.compact = !this.persistent;
+    // defaultStation: station id (e.g. 'artificial-black') to tune to when
+    // there is no restorable saved state (embed pages). Unknown id -> the
+    // current default behaviour. No effect for pages that don't pass it.
+    this.defaultStation = opts.defaultStation || null;
     // navTrigger: the page's header "📻" (a.nav-radio) opens the station box and
     // the corner button hides — one radio button per page (hub + leaderboards).
     this._navSel = opts.navTrigger ? (typeof opts.navTrigger === 'string' ? opts.navTrigger : '.nav a.nav-radio') : null;
@@ -152,19 +156,30 @@ const DSDARadio = {
   async _restoreState() {
     let s = null;
     try { s = JSON.parse(localStorage.getItem('dsda_radio_state') || 'null'); } catch (e) {}
-    if (!s || !s.playing || !this.manifest || Date.now() - (s.t || 0) > 30 * 60 * 1000) return;
-    const i = this.manifest.stations.findIndex(st => String(st.frequency || st.name) === s.key);
+    let i = -1, hasSaved = false;
+    if (s && s.playing && this.manifest && Date.now() - (s.t || 0) <= 30 * 60 * 1000) {
+      i = this.manifest.stations.findIndex(st => String(st.frequency || st.name) === s.key);
+      hasSaved = i >= 0;
+    }
+    if (!hasSaved && this.defaultStation) {
+      // No restorable state: the defaultStation option (embed pages) tunes to
+      // the given station. Unknown id -> current default behaviour.
+      i = this.manifest.stations.findIndex(st => st.id === this.defaultStation);
+      if (i < 0) return;
+    }
     if (i < 0) return;
     const st = this.manifest.stations[i];
     this.station = i; this._src = null; this._resume = null;
     if (this._isBroadcast(st)) {
       this._bcast = null;              // live clock: re-tunes to wherever the broadcast is now
-    } else {
+    } else if (hasSaved) {
       const n = st.tracks.length;
       this.track = (Number.isInteger(s.track) && s.track >= 0 && s.track < n) ? s.track : 0;
       const url = st.tracks[this.track].url;
       const at = (s.at != null && s.url === url) ? s.at + (Date.now() - s.t) / 1000 : null;
       if (at != null) { if (this._isSeamless(st)) this._resume = { url, at }; else this._startAt = at; }
+    } else {
+      this.track = 0;
     }
     // some browsers leave Web Audio's resume() pending (not rejected) until a tap, so don't wait forever
     const done = await Promise.race([this._loadAndPlay().then(() => true), new Promise(r => setTimeout(() => r(false), 2500))]);
@@ -1531,9 +1546,28 @@ const DSDARadio = {
     else this.next();
   },
   async _advanceBroadcast() {
+    const st = this.manifest && this.manifest.stations[this.station];
+    // Re-fetch the station manifest (no-store) at every track boundary so a
+    // listener who tuned in before a station update picks up new tracks /
+    // totalDuration; on fetch failure keep the old manifest and carry on.
+    if (st) {
+      try {
+        const m = await fetch(st.manifest, { cache: 'no-store' }).then(r => r.json());
+        if (m && this._bcastProg(m).length) {
+          this._bcastCache[st.manifest] = m;
+          this._bcast.manifest = m;
+        }
+      } catch (e) { /* keep the old manifest */ }
+    }
     const m = this._bcast.manifest;
     const r = this._bcastItemAt(m, this._bcastPos(m));
-    if (r.index === this._bcast.itemIdx) r.index = (this._bcast.itemIdx + 1) % this._bcastProg(m).length;
+    if (r.index === this._bcast.itemIdx) {
+      // Clock is still on this track (manifest duration longer than the real
+      // file): advance to the next program item at 0 — keeping r.offset would
+      // start the next song near its end (offset is a position in the OLD track).
+      r.index = (this._bcast.itemIdx + 1) % this._bcastProg(m).length;
+      r.offset = 0;
+    }
     this._bcast.itemIdx = r.index;
     if (this.playing) await this._playBroadcastItem(r.offset);
     else this.render();
