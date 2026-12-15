@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="../gfx.js?v=3"></script><!-- shared gfx setting (arcade-wide AUTO/HIGH/LOW); this 2D cabinet only reads it for its default quality -->
-<script src="../gamepad.js?v=40" defer></script><!-- shared controller support (games/gamepad.js, entry: myco-merge) -->
+<script src="../gamepad.js?v=41" defer></script><!-- shared controller support (games/gamepad.js, entry: myco-merge) -->
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#120626">
 <title>MYCO MERGE · physics merge puzzle · ds-da.ca arcade</title>
@@ -19,7 +19,7 @@
 <meta name="twitter:description" content="Drop spores. Two alike fuse. Grow the Great Toadstool.">
 <meta name="twitter:image" content="https://ds-da.ca/games/myco-merge/og.png">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"VideoGame","name":"MYCO MERGE","description":"A psychedelic physics merge puzzle: drop spores into a glass jar and fuse matching mushrooms up an eleven-step chain to the Great Toadstool. Daily Jar and free play. A DSDA arcade cabinet.","genre":"Puzzle","platform":"Web","image":"https://ds-da.ca/games/myco-merge/screenshot.png","url":"https://ds-da.ca/games/myco-merge/","offers":{"@type":"Offer","price":"0","priceCurrency":"CAD"}}
+{"@context":"https://schema.org","@type":"VideoGame","name":"MYCO MERGE","description":"A psychedelic physics merge puzzle: drop spores into a glass jar and fuse matching mushrooms up an eleven-step chain to the Great Toadstool. Arcade mode and the Daily Jar. A DSDA arcade cabinet.","genre":"Puzzle","platform":"Web","image":"https://ds-da.ca/games/myco-merge/screenshot.png","url":"https://ds-da.ca/games/myco-merge/","offers":{"@type":"Offer","price":"0","priceCurrency":"CAD"}}
 </script>
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-M9D0GNYMWJ"></script>
 <script>
@@ -904,7 +904,7 @@ function menu(){
   var seed = todaySeed(), dn = dailyNo(String(seed)), ds = dn ? ('#'+dn) : new Date().toLocaleDateString(undefined,{month:'short', day:'numeric'});
   showCard(titleHTML()+'<p class="sub">Drop spores. Two alike fuse.<br>Grow the Great Toadstool.</p>'+
     '<img class="chain" alt="The eleven mushrooms, from Spore to Great Toadstool" src="'+chainImg(null)+'">'+
-    '<div class="row"><button class="btn" id="daily">Play daily · '+esc(ds)+'</button><button class="btn alt" id="rand">Random seed</button></div>'+
+    modeRow(ds)+
     '<div class="row" style="margin-top:8px"><button class="btn alt" id="board" style="min-height:44px;font-size:15px">Leaderboard</button><button class="btn alt" id="opts" style="min-height:44px;font-size:15px">Settings</button></div>'+
     '<div class="how"><b>Drag</b> to aim, <b>let go</b> to drop. Keep the jar under the line.<br><b>Shake</b> the jar when you\'re stuck: one to start, another for every Elf Cap.<br>Keys: ← → Space, X to shake, P to pause · Pad: stick, A, X, Start</div>',
     {daily:function(){ beginRun(true); }, rand:function(){ beginRun(false); }, opts:settings, board:function(){ boardCard(null, menu); }}, true);
@@ -912,6 +912,15 @@ function menu(){
   var row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px';
   row.innerHTML = '<a class="btn alt" id="btnArcade" href="../" style="min-height:42px;font-size:14px;flex:0 1 240px">Back to DSDA Arcade</a>';
   card.appendChild(row);
+}
+// Mode buttons (Bender, Dec 15): ARCADE (a fresh random jar, the 'myco-merge'
+// board) is the default pick; DAILY stays beside it. The first .btn takes
+// focus (Enter / pad A), so order = default. Arriving from the hall's 📅
+// sheet (?daily=1) keeps Daily first. Ids stay #rand / #daily.
+function modeRow(ds){
+  var arc = '<button class="btn" id="rand">Arcade</button>', day = '<button class="btn" id="daily">Daily · '+esc(ds)+'</button>';
+  var wantDaily = /[?&]daily=1(?:&|$)/.test(location.search);
+  return '<div class="row">'+(wantDaily ? day + arc.replace('class="btn"', 'class="btn alt"') : arc + day.replace('class="btn"', 'class="btn alt"'))+'</div>';
 }
 function titleHTML(){
   var w = ['MYCO','MERGE'], cols = [3,5,8,9,4,1,6,10,0], k = 0, h = '<div class="title" role="heading" aria-level="1" aria-label="MYCO MERGE">';
@@ -943,7 +952,7 @@ function gameOver(){
       '<div class="stats"><div>Biggest<b>'+esc(NAMES[s.top])+'</b></div><div>Best chain<b>×'+Math.max(1,s.bestChain)+'</b></div>'+
       '<div>Merges<b>'+s.merges+'</b></div><div>Drops<b>'+s.drops+'</b></div></div>'+
       postHTML(s.score)+
-      '<div class="row"><button class="btn" id="again">'+(daily?'Retry daily':'Same seed')+'</button><button class="btn alt" id="rand2">Random seed</button></div>'+
+      '<div class="row"><button class="btn" id="again">'+(daily?'Retry daily':'Same seed')+'</button><button class="btn alt" id="rand2">Arcade</button></div>'+
       '<div class="row" style="margin-top:8px"><button class="btn alt" id="lb2" style="min-height:44px;font-size:15px">Leaderboard</button><button class="btn alt" id="home" style="min-height:44px;font-size:15px">Menu</button></div>'+
       '<div class="seed">'+esc(seedLabel)+(streak>1?' · daily streak '+streak:'')+' · '+Math.round(s.step/60)+' seconds</div>',
       {again:function(){ beginRun(daily, seed); }, rand2:function(){ beginRun(false); }, home:menu,
@@ -1051,14 +1060,14 @@ function wirePost(sc, daily, dk){
     go(v);
   });
 }
-// leaderboard card: Daily Jar (today) / Free play
+// leaderboard card: Daily Jar (today) / Arcade (the 'myco-merge' board; was "Free play")
 var lbTab = 'daily';
 function boardCard(tab, back){
   if(tab) lbTab = tab;
   var k = todayKey(), dn = dailyNo(k);
   showCard('<h1 class="small">LEADERBOARD</h1>'+
     '<div class="tabs" role="tablist"><button id="tday" role="tab" aria-selected="'+(lbTab==='daily')+'" class="'+(lbTab==='daily'?'on':'')+'">Daily'+(dn?' #'+dn:'')+'</button>'+
-    '<button id="tfree" role="tab" aria-selected="'+(lbTab==='free')+'" class="'+(lbTab==='free'?'on':'')+'">Free play</button></div>'+
+    '<button id="tfree" role="tab" aria-selected="'+(lbTab==='free')+'" class="'+(lbTab==='free'?'on':'')+'">Arcade</button></div>'+
     '<div class="lbst" id="lbst">LOADING…</div><div class="lb" id="lbl"></div>'+
     '<div class="row"><button class="btn" id="lbback">Back</button></div>',
     {tday:function(){ boardCard('daily', back); }, tfree:function(){ boardCard('free', back); }, lbback:function(){ (back||menu)(); }}, true, !!tab);
@@ -1066,7 +1075,7 @@ function boardCard(tab, back){
   fetchBoard(gid).then(function(b){
     var st = document.getElementById('lbst'), box = document.getElementById('lbl');
     if(!st || !box || want !== lbTab) return;
-    var lab = lbTab==='daily' ? ('DAILY'+(dn?' #'+dn:'')) : 'FREE PLAY';
+    var lab = lbTab==='daily' ? ('DAILY'+(dn?' #'+dn:'')) : 'ARCADE';
     if(b && b.top && b.top.length){
       st.textContent = (b.live ? 'LIVE · ' : 'LAST SYNC · ') + lab;
       box.innerHTML = b.top.slice(0,10).map(function(e,i){

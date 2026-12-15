@@ -106,7 +106,10 @@
 //       result card open the arcade tip sheet (versus-race.js v22, tappycat
 //       now loads arcade-tips.js v17; v17 drops vs/room/api from the phone
 //       handoff link, so challenge + account refs bump too).
-const CACHE = 'dsda-arcade-v103';
+// v104: daily boards on the leaderboards page (Daily #N tab, loads
+//       dailies.js v1), MYCO MERGE "Arcade" default mode, guide overlay shows
+//       the hall feed (guide-overlay.js v7, gamepad.js v41 everywhere).
+const CACHE = 'dsda-arcade-v104';
 const CORE = [
   './',
   './manifest.webmanifest',
