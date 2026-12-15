@@ -114,14 +114,18 @@
 //       builds its Shout button as icon + label spans for it.
 // v106: the guide overlay's hall section gets a box + Send, so you can post
 //       to the hall mid-game (guide-overlay.js v8, gamepad.js v42 everywhere).
-const CACHE = 'dsda-arcade-v106';
+// v107: DSDA Radio becomes a round 📻 button that opens a station box (now
+//       playing, play/pause, volume, station tiles); the header 📻 opens it on
+//       the hub + leaderboards (radio.js v14, nav-radio.js v1, site-bar.js v5,
+//       style.css 2.1.0, gamepad.js v43: hold Select = station box).
+const CACHE = 'dsda-arcade-v107';
 const CORE = [
   './',
   './manifest.webmanifest',
   './three.module.js',
   './icon-192.png',
   './icon-512.png',
-  '../style.css?v=2.0.7',
+  '../style.css?v=2.1.0',
   '../theme.js?v=1'
 ];
 
