@@ -404,10 +404,26 @@
     var R = (typeof DSDARadio !== 'undefined') ? DSDARadio : null;
     if (!R || !R.manifest || !R.nextStation) return false;
     try { R.nextStation(); } catch (e) { return false; }
+    // the radio's own "tuned to" card (radio.js v14); older radio.js: the small pad toast
+    if (R.showTuned) { try { R.showTuned(); return true; } catch (e) {} }
     var st = R.manifest.stations && R.manifest.stations[R.station];
     var nm = (st && st.name) || 'DSDA Radio', fq = st && st.frequency ? String(st.frequency) : '';
     toast('📻 ' + nm + (fq && nm.indexOf(fq) < 0 ? ' · ' + fq : ''));
     setTimeout(function () { if (!R.playing) toast('🔇 Tap the screen once to let the radio play'); }, 1200);
+    return true;
+  }
+  /* 📻 station box (radio.js compact mode): hold Select opens it; while it's open
+     it owns the pad (A pick · B close · LB/RB or Select = station · ☰ / X play-pause ·
+     D-pad move, ←/→ on the volume slider = volume). */
+  function radioOk() { var R = (typeof DSDARadio !== 'undefined') ? DSDARadio : null; return !!(R && R.manifest && R.nextStation); }
+  function radioBoxOpen() { return typeof DSDARadio !== 'undefined' && DSDARadio.isOpen && DSDARadio.isOpen(); }
+  function radioBox() {
+    var R = (typeof DSDARadio !== 'undefined') ? DSDARadio : null;
+    if (!R || !R.openPanel || !R.compact) return false;
+    releaseAll();
+    // mid-run: pause first, the same way the 🏠 Guide does (☰ resumes after)
+    if (!cab.page && !board.open && !menuActive() && !(window.__bbVs && window.__bbVs.active)) tryPause();
+    try { R.openPanel({ pad: true }); } catch (e) { return false; }
     return true;
   }
 
@@ -976,6 +992,12 @@
   function onButton(name, down) {
     // 🏠 Guide overlay: while it's open it eats the pad (page-mode style focus)
     if (window.DSDAGuide && window.DSDAGuide.isOpen()) { if (window.DSDAGuide.pad(name, down)) return; }
+    // 📻 station box: while it's open it eats the pad (🏠 closes it and carries on to the Guide)
+    if (radioBoxOpen()) {
+      if (down && (name === 'GUIDE' || name === 'R3')) DSDARadio.closePanel();
+      else { if (down) { prev['_rp_' + name] = true; DSDARadio.pad(name); } else delete prev['_rp_' + name]; return; }
+    }
+    if (prev['_rp_' + name] && !down) { delete prev['_rp_' + name]; return; }   // release of a press the box took
     // versus: while a match is live, send only the raw game-action keys
     // (rotate CW/CCW, soft drop, hard drop) so they reach the sim through the
     // cabinet's normal keyboard path. P/Esc/R/Enter are routed through the DO by
@@ -1034,8 +1056,9 @@
     }
     if (typing()) return;
     if (name === 'BACK') {
-      if (down && radioNext()) { prev._radio = true; return; }
-      if (!down && prev._radio) { delete prev._radio; return; }
+      // tap Select = next station (on release), hold Select = the 📻 station box (frame loop)
+      if (down && radioOk()) { prev._radio = true; prev._selAt = performance.now(); return; }
+      if (!down && prev._radio) { delete prev._radio; var tapped = prev._selAt; prev._selAt = 0; if (tapped) radioNext(); return; }
     }
     if (cab.cursor && name === 'A') { cursorButton(down); return; }
     if (name === 'A' || name === 'START') {
@@ -1105,8 +1128,8 @@
     if (!announced) {
       announced = true;
       toast(cab.page ? '🎮 Controller · A = select · B = back · LB/RB = tabs · right stick = scroll'
-          : cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click · ☰ = boards · Select = radio · 🏠 = profile'
-                       : '🎮 Controller connected · A = select · B = back · ☰ = pause / boards · Select = radio · 🏠 = profile');
+          : cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click · ☰ = boards · Select = radio (hold = stations) · 🏠 = profile'
+                       : '🎮 Controller connected · A = select · B = back · ☰ = pause / boards · Select = radio (hold = stations) · 🏠 = profile');
       // the reveal press is swallowed: mark everything currently down as seen
       Object.keys(BTN).forEach(function (n) { prev[n] = pressed(gp, BTN[n]); });
     }
@@ -1119,6 +1142,29 @@
 
     var now = performance.now();
     var dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
+
+    // hold Select ≥ 450 ms = 📻 station box (Select + ☰ is the pad readout combo: no box)
+    if (prev._selAt) {
+      if (pressed(gp, BTN.START)) prev._selAt = 0;
+      else if (now - prev._selAt >= 450) { prev._selAt = 0; if (!radioBox()) radioNext(); }
+    }
+    // ---- 📻 STATION BOX directions (edge + hold-repeat) ----
+    if (radioBoxOpen()) {
+      if (focusEl) setFocus(null);
+      var rx0 = gp.axes[0] || 0, ry0 = gp.axes[1] || 0;
+      var rd = {
+        left: pressed(gp, BTN.LEFT) || rx0 < -ON, right: pressed(gp, BTN.RIGHT) || rx0 > ON,
+        up: pressed(gp, BTN.UP) || ry0 < -ON, down: pressed(gp, BTN.DOWN) || ry0 > ON
+      };
+      ['left', 'right', 'up', 'down'].forEach(function (d) { if (prev['dir_' + d]) { prev['dir_' + d] = false; send('keyup', (cab.dirKeys && cab.dirKeys[d]) || d); } });
+      Object.keys(rd).forEach(function (d) {
+        var k = '_rd_' + d;
+        if (rd[d] && !prev[k]) { prev[k] = now + 300; DSDARadio.pad(d.toUpperCase()); }
+        else if (rd[d] && now >= prev[k]) { prev[k] = now + 140; DSDARadio.pad(d.toUpperCase()); }
+        else if (!rd[d]) prev[k] = 0;
+      });
+      requestAnimationFrame(frame); return;
+    }
 
     // ---- 🏠 GUIDE PANEL directions (edge + hold-repeat) ----
     // While the panel is open it owns the D-pad / left stick too, not just the

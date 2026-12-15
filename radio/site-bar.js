@@ -56,11 +56,14 @@
         '.dsda-bar .dsda-bar-link{color:#6b7280;text-decoration:none;font-size:.88rem;font-weight:500;letter-spacing:.5px;white-space:nowrap;transition:color .2s ease}' +
         '.dsda-bar .dsda-bar-link:hover{color:#a8861f}' +
         /* .nav a.nav-radio */
-        '.dsda-bar .dsda-bar-radio{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;' +
-            'border:1px solid rgba(201,162,39,.55);color:#a8861f;font-weight:600;' +
-            'transition:background .2s ease,color .2s ease,border-color .2s ease}' +
-        '.dsda-bar .dsda-bar-radio:hover{background:#c9a227;border-color:#c9a227;color:#0a1628}' +
-        '.dsda-bar-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#e5484d;box-shadow:0 0 8px rgba(229,72,77,.8);animation:dsdaBarOnAir 1.8s ease-in-out infinite}' +
+        '.dsda-bar .dsda-bar-radio{position:relative;display:inline-grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border-radius:50%;' +
+            'border:1px solid rgba(201,162,39,.55);font-size:18px;line-height:1;letter-spacing:0;' +
+            'transition:background .2s ease,border-color .2s ease,transform .15s ease}' +
+        '.dsda-bar .dsda-bar-radio:hover{background:#c9a227;border-color:#c9a227;transform:scale(1.06)}' +
+        '.dsda-bar .dsda-bar-radio-ico{line-height:1}' +
+        /* the radio pages are on air: the live dot stays lit here */
+        '.dsda-bar-dot{position:absolute;top:-1px;right:-1px;width:9px;height:9px;border-radius:50%;border:1.5px solid #fafaf8;' +
+            'background:#e5484d;box-shadow:0 0 8px rgba(229,72,77,.8);animation:dsdaBarOnAir 1.8s ease-in-out infinite}' +
         '@keyframes dsdaBarOnAir{50%{opacity:.35}}' +
         /* .theme-toggle */
         '.dsda-bar .dsda-bar-theme{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;' +
@@ -75,8 +78,7 @@
         D + '.dsda-bar .dsda-bar-logo{color:#e2e8f0}' +
         D + '.dsda-bar .dsda-bar-link{color:#94a3b8}' +
         D + '.dsda-bar .dsda-bar-link:hover{color:#c9a227}' +
-        D + '.dsda-bar .dsda-bar-radio{color:#c9a227}' +
-        D + '.dsda-bar .dsda-bar-radio:hover{color:#0a1628}' +
+        D + '.dsda-bar-dot{border-color:#0a1628}' +
         D + '.dsda-bar .dsda-bar-theme{background:#132038;border-color:#1e293b;color:#94a3b8}' +
         D + '.dsda-bar .dsda-bar-theme:hover{border-color:#c9a227;color:#e2e8f0}' +
         /* make room under the fixed bar (height is measured after mount) */
@@ -88,13 +90,13 @@
             '.dsda-bar .dsda-bar-logo{align-self:center;font-size:1.75rem;letter-spacing:10px;text-indent:10px}' +
             '.dsda-bar-nav{flex-wrap:nowrap;justify-content:center;gap:8px 10px}' +
             '.dsda-bar .dsda-bar-link{font-size:.72rem;letter-spacing:.3px}' +
-            '.dsda-bar .dsda-bar-radio{padding:3px 8px;gap:5px}' +
+            '.dsda-bar .dsda-bar-radio{width:30px;height:30px;font-size:15px}' +
             '.dsda-bar .dsda-bar-theme .theme-label{display:none}' +
             /* style.css's base .theme-toggle rule sits after its phone media query, so on the live
                site the pill keeps its desktop padding/gap/icon size on phones — match what renders. */
             '.dsda-bar .dsda-bar-theme{position:absolute;top:10px;right:12px;z-index:2}' +
         '}' +
-        '@media (max-width:350px){.dsda-bar-nav{gap:8px 7px}.dsda-bar .dsda-bar-link{font-size:.66rem;letter-spacing:0}.dsda-bar .dsda-bar-radio{padding:3px 6px}}' +
+        '@media (max-width:350px){.dsda-bar-nav{gap:8px 7px}.dsda-bar .dsda-bar-link{font-size:.66rem;letter-spacing:0}.dsda-bar .dsda-bar-radio{width:28px;height:28px;font-size:14px}}' +
         '@media (prefers-reduced-motion:reduce){.dsda-bar-dot{animation:none}}';
 
     var head = document.head || document.documentElement;
@@ -117,8 +119,8 @@
             '<nav class="dsda-bar-nav" aria-label="ds-da.ca">' +
                 (themed ? '<button class="dsda-bar-theme" id="themeToggle" aria-label="Toggle theme"><span class="theme-icon">☀️</span><span class="theme-label">Light</span></button>' : '') +
                 LINKS.map(function (l) { return '<a class="dsda-bar-link" href="' + l.href + '">' + l.html + '</a>'; }).join('') +
-                '<a class="dsda-bar-link dsda-bar-radio" href="/radio/stations/"' + (onHub ? ' aria-current="page"' : '') + '>' +
-                    '<span class="dsda-bar-dot" aria-hidden="true"></span><span><span class="dsda-bar-wide">DSDA </span>Radio</span></a>' +
+                '<a class="dsda-bar-link dsda-bar-radio" href="/radio/stations/" aria-label="DSDA Radio" title="DSDA Radio"' + (onHub ? ' aria-current="page"' : '') + '>' +
+                    '<span class="dsda-bar-radio-ico" aria-hidden="true">📻</span><span class="dsda-bar-dot" aria-hidden="true"></span></a>' +
             '</nav>' +
         '</div>';
 
