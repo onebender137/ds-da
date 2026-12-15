@@ -655,6 +655,64 @@ const DSDARadio = {
     if (best) this._padFocus(best);
   },
 
+  // 📻 "tuned to" card: a controller's Select (or anything else that changes station
+  // without the box open) shows which station it landed on. Top centre, the station's
+  // colour, 2.6 s; if the browser hasn't let audio start yet it says so on the same card.
+  showTuned() {
+    const c = this.cur;
+    if (!c || !c.station || !document.body) return;
+    if (this.isOpen && this.isOpen()) return;          // the box already shows it
+    if (!document.getElementById('dsda-radio-tune-css')) {
+      const s = document.createElement('style');
+      s.id = 'dsda-radio-tune-css';
+      s.textContent =
+        '.dsda-rt{position:fixed;left:50%;top:max(12px,env(safe-area-inset-top));z-index:2147483002;display:flex;align-items:center;gap:12px;' +
+        'max-width:calc(100vw - 24px);padding:10px 18px 10px 12px;border-radius:16px;box-sizing:border-box;pointer-events:none;' +
+        'background:linear-gradient(135deg,rgba(18,20,38,.96),rgba(8,9,18,.96));color:#f2f4fb;' +
+        'border:1.5px solid var(--radio-accent,#00e5ff);box-shadow:0 10px 30px rgba(0,0,0,.5),0 0 18px color-mix(in srgb,var(--radio-accent,#00e5ff) 35%,transparent);' +
+        'font:600 15px/1.25 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;opacity:0;transform:translate(-50%,-14px) scale(.96);' +
+        'transition:opacity .2s ease,transform .25s cubic-bezier(.2,.9,.3,1.2);}' +
+        '.dsda-rt.show{opacity:1;transform:translate(-50%,0) scale(1);}' +
+        '.dsda-rt .rt-ico{font-size:28px;line-height:1;flex:none;}' +
+        '.dsda-rt .rt-txt{display:flex;flex-direction:column;min-width:0;}' +
+        '.dsda-rt .rt-f{font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--radio-accent,#00e5ff);font-variant-numeric:tabular-nums;}' +
+        '.dsda-rt .rt-n{font-size:17px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+        '.dsda-rt .rt-h{font-size:12px;font-weight:500;color:rgba(242,244,251,.7);}' +
+        '.dsda-rt .rt-h:empty{display:none;}' +
+        '@media (prefers-reduced-motion:reduce){.dsda-rt{transition:opacity .2s;transform:translate(-50%,0);}}';
+      document.head.appendChild(s);
+    }
+    let t = document.getElementById('dsdaRadioTune');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'dsdaRadioTune'; t.className = 'dsda-rt';
+      t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite');
+      t.innerHTML = '<span class="rt-ico" aria-hidden="true">📻</span><span class="rt-txt"><span class="rt-f"></span><span class="rt-n"></span><span class="rt-h"></span></span>';
+      document.body.appendChild(t);
+    }
+    const st = c.station;
+    t.style.setProperty('--radio-accent', st.accent || '#00e5ff');
+    t.querySelector('.rt-f').textContent = st.frequency ? st.frequency + ' FM' : 'DSDA RADIO';
+    // the number is already on the top line ("Jungle Massive FM 88.3" -> "Jungle Massive")
+    let nm = String(st.name || 'DSDA Radio');
+    if (st.frequency) {
+      const fq = String(st.frequency).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      nm = nm.replace(new RegExp('\\w?' + fq), '').replace(/\s*\bFM\b\s*/, ' ').trim() || st.name;
+    }
+    t.querySelector('.rt-n').textContent = nm;
+    t.querySelector('.rt-h').textContent = '';
+    void t.offsetWidth;
+    t.classList.add('show');
+    const hide = (ms) => { clearTimeout(this._rtT); this._rtT = setTimeout(() => t.classList.remove('show'), ms); };
+    hide(2600);
+    clearTimeout(this._rtP);
+    this._rtP = setTimeout(() => {
+      if (this.playing || !t.classList.contains('show')) return;
+      t.querySelector('.rt-h').textContent = 'Tap the screen once to let it play';
+      hide(3000);
+    }, 1500);
+  },
+
   _injectCompactStyle() {
     if (this._compactStyled) return;
     this._compactStyled = true;

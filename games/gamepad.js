@@ -404,6 +404,8 @@
     var R = (typeof DSDARadio !== 'undefined') ? DSDARadio : null;
     if (!R || !R.manifest || !R.nextStation) return false;
     try { R.nextStation(); } catch (e) { return false; }
+    // the radio's own "tuned to" card (radio.js v14); older radio.js: the small pad toast
+    if (R.showTuned) { try { R.showTuned(); return true; } catch (e) {} }
     var st = R.manifest.stations && R.manifest.stations[R.station];
     var nm = (st && st.name) || 'DSDA Radio', fq = st && st.frequency ? String(st.frequency) : '';
     toast('📻 ' + nm + (fq && nm.indexOf(fq) < 0 ? ' · ' + fq : ''));
