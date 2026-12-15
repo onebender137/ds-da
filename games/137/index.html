@@ -1430,7 +1430,31 @@ window.__dsdaGetRunLog=function(){
 window.__137={N,get S(){return S},get P(){return P},get mode(){return mode},
   get state(){return{playing,done,paused,busy,top:topOv()||null,lastRes}},goDaily,goPractice,pause,resume,board:showBoard};
 
-goDaily();
+/* init guard: the puzzle is seeded locally (sim.js), so a failed subresource —
+   transient network, Tailscale flap, stale SW — must never leave an empty board.
+   First failure: one-shot auto-retry after clearing any SW registration/cache.
+   Persistent failure: a visible retry card instead of a dead board. */
+function initFail(e){
+  console.error('[137] init failed:',e);
+  const K='dsda137.initretry';
+  let used=false;try{used=!!sessionStorage.getItem(K);sessionStorage.setItem(K,'1')}catch(_){}
+  if(!used){
+    const bust=async()=>{try{
+      if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}
+      const ks=await caches.keys();for(const x of ks)await caches.delete(x);
+    }catch(_){}};
+    bust().then(()=>location.reload());
+    return;
+  }
+  const ov=$('ovStart');
+  ov.innerHTML='<div class="card"><p class="kick">Daily</p><div class="big num">⚛️</div>'  /* static literal only — no user input, no XSS surface */
+    +'<h2>Couldn\u2019t load today\u2019s puzzle</h2>'
+    +'<p>The page loaded but a game file didn\u2019t \u2014 usually a dropped connection. The puzzle itself is local, so a retry should fix it.</p>'
+    +'<div class="row"><button class="key btn pri" id="stRetry">Retry</button></div></div>';
+  ov.classList.add('on');
+  $('stRetry').onclick=()=>{try{sessionStorage.removeItem(K)}catch(_){}location.reload()};
+}
+try{goDaily()}catch(e){initFail(e)}
 FX.start();
 }
 </script>
