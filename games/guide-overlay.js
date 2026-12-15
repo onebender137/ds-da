@@ -19,6 +19,10 @@
  * /api/shoutbox (everyone; the bare GET is the Worker's 5 s edge-cached read,
  * the same one the hall polls). Dec 15: the hall feed replaced the old
  * "latest DM thread" preview (Bender: it always showed some old message).
+ * v8: signed in, the hall section has a box + Send (POST /api/shoutbox, same
+ * rules as the hall chat), so you can talk to the room mid-game. Pad: A on the
+ * box puts the cursor in it (phones pop the keyboard), A/Enter sends, B/Esc
+ * leaves the box. Typed keys never reach the paused game.
  * Any endpoint 404/fail = that section says so, no errors thrown.
  *
  * XSS line: post text + every user string go through textContent only.
@@ -103,6 +107,14 @@
       '.gd-sh .nm{font-weight:700;color:#ff8ad8;margin-right:6px}' +
       '.gd-sh .tm{color:#5f7378;font-size:10px;margin-left:6px}' +
       '.gd-sh.sys{color:#ffd54a;font-weight:700;padding:4px 6px;border:1px solid rgba(255,213,74,.35);border-radius:8px;background:rgba(255,213,74,.06)}' +
+      '.gd-say-wrap{display:flex;flex-direction:column;gap:4px}' +
+      '.gd-say{display:flex;gap:6px;align-items:center}' +
+      '.gd-say input{flex:1;min-width:0;font:13px/1.2 ui-monospace,monospace;color:#e8f5f0;background:rgba(0,0,0,.35);border:1px solid rgba(108,255,178,.35);border-radius:8px;padding:9px 10px;outline:none}' +
+      '.gd-say input:focus{border-color:#35e0ff;box-shadow:0 0 0 2px rgba(53,224,255,.25)}' +
+      '.gd-say .gd-btn{padding:9px 12px}' +
+      '.gd-say-note{font-size:11px;color:#9fb3ad}' +
+      '.gd-say-note:empty{display:none}' +
+      '.gd-say-note.err{color:#ff8a8a}' +
       '.gd-actions{display:flex;flex-direction:column;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid rgba(108,255,178,.2)}' +
       '.gd-actions .gd-btn{padding:12px;font-size:13px}' +
       '.gd-sigin{width:100%;padding:12px;font:600 12px/1.3 ui-monospace,monospace;letter-spacing:.03em;color:#6cffb2;background:rgba(108,255,178,.06);border:1px dashed rgba(108,255,178,.45);border-radius:10px;text-align:center;cursor:pointer}' +
@@ -250,6 +262,7 @@
       });
       hsec.appendChild(box);
     }
+    if (!d.anon) hsec.appendChild(buildSay().wrap);
     var go = el('button', 'gd-btn sec', '📣 Open the hall');
     go.setAttribute('data-gd', 'shout');
     go.addEventListener('click', function () { askLeave('shout'); });
@@ -259,6 +272,55 @@
     var m = Math.floor((Date.now() - Number(ts || 0)) / 6e4);
     if (!(m >= 1)) return 'now'; if (m < 60) return m + 'm';
     var h = Math.floor(m / 60); return h < 24 ? h + 'h' : Math.floor(h / 24) + 'd';
+  }
+  // ---- say something to the hall without leaving the game ----
+  // Same endpoint and rules as the hall chat (POST /api/shoutbox: signed in,
+  // wallet-linked, 1 play, 280 chars, ds-da.ca links only, rate limit, slow mode,
+  // mutes); the Worker's error text is shown as-is. Built once and re-attached
+  // on each render, so a half-typed line survives a refresh.
+  function sayNote(t, err) {
+    var n = state.say && state.say.note; if (!n) return;
+    n.textContent = t || ''; n.className = 'gd-say-note' + (err ? ' err' : '');
+  }
+  function buildSay() {
+    if (state.say) return state.say;
+    var wrap = el('div', 'gd-say-wrap');
+    var row = el('div', 'gd-say');
+    var inp = el('input');
+    inp.type = 'text'; inp.maxLength = 280; inp.placeholder = 'Say something to the hall…';
+    inp.autocomplete = 'off'; inp.enterKeyHint = 'send'; inp.setAttribute('aria-label', 'Message to the hall');
+    inp.setAttribute('data-gd', 'say');
+    var go = el('button', 'gd-btn', 'Send');
+    go.type = 'button'; go.setAttribute('data-gd', 'say-send');
+    go.addEventListener('click', function () { sendSay(); });
+    row.appendChild(inp); row.appendChild(go);
+    var note = el('div', 'gd-say-note');
+    wrap.appendChild(row); wrap.appendChild(note);
+    state.say = { wrap: wrap, input: inp, go: go, note: note, sending: false };
+    return state.say;
+  }
+  function sendSay() {
+    var S = state.say; if (!S || S.sending) return;
+    var text = String(S.input.value || '').trim();
+    if (!text) { sayFocus(); return; }
+    S.sending = true; S.go.disabled = true; sayNote('Posting…');
+    api('/shoutbox', 'POST', { text: text }).then(function (r) {
+      S.sending = false; S.go.disabled = false;
+      if (!r.ok || !r.j || !r.j.ok) {
+        sayNote((r.j && r.j.error) || (r.status === 0 ? 'No connection, try again' : 'Couldn’t post, try again'), true);
+        return;
+      }
+      S.input.value = ''; sayNote('Posted ✓');
+      try { S.input.blur(); } catch (e) {}
+      // the POST answers with the fresh (uncached) page, so your line shows at once
+      if (Array.isArray(r.j.posts)) { state.data.shout = r.j.posts; state.data.t = Date.now(); renderData(); }
+      if (state.open) { state.focusEl = S.go; markFocus(); }
+    });
+  }
+  function sayFocus() {
+    var S = state.say; if (!S) return;
+    state.focusEl = S.input; markFocus();
+    try { S.input.focus({ preventScroll: true }); } catch (e) { try { S.input.focus(); } catch (e2) {} }
   }
 
   function doLeave() {
@@ -329,7 +391,11 @@
     state.focusEl = state.focusEl || null;
     if (state.focusEl) {
       state.focusEl.classList.add('dsda-pad-focus');
-      try { state.focusEl.focus({ preventScroll: true }); } catch (e) {}
+      // the hall box only gets the cursor on A (sayFocus): a D-pad pass over it
+      // must not pop a phone's keyboard or turn A into Send
+      if (!(state.say && state.focusEl === state.say.input)) {
+        try { state.focusEl.focus({ preventScroll: true }); } catch (e) {}
+      }
       try { state.focusEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
     }
   }
@@ -369,6 +435,8 @@
     if (gd === 'profile') { askLeave('profile'); return; }
     if (gd === 'hall') { askLeave('hall'); return; }
     if (gd === 'shout') { askLeave('shout'); return; }
+    if (gd === 'say') { sayFocus(); return; }
+    if (gd === 'say-send') { sendSay(); return; }
     if (gd === 'join') { askLeave('join', f.getAttribute('data-game')); return; }
     if (gd === 'leave-yes') { doLeave(); return; }
     if (gd === 'leave-no') { cancelLeave(); return; }
@@ -386,6 +454,12 @@
       if (name === 'B') { cancelLeave(); return true; }
       return true;
     }
+    var typing = state.say && document.activeElement === state.say.input;
+    if (typing && name === 'B') { try { state.say.input.blur(); } catch (e) {} return true; }
+    if (typing && name === 'A') { sendSay(); return true; }
+    // a D-pad move while the box has the cursor leaves the box first, so A then
+    // presses whatever the highlight lands on (not Send)
+    if (typing && (name === 'UP' || name === 'DOWN' || name === 'LEFT' || name === 'RIGHT')) { try { state.say.input.blur(); } catch (e) {} }
     if (name === 'A') { activate(); return true; }
     if (name === 'B' || name === 'GUIDE') { close(); return true; }
     if (name === 'UP') { moveFocus('up'); return true; }
@@ -445,6 +519,15 @@
     NumpadEnter: 'A', Escape: 'B', Backspace: 'B', Backquote: 'GUIDE', PageUp: 'LT', PageDown: 'RT' };
   function onKey(e) {
     if (!state.open || !e.isTrusted) return;
+    // typing in the hall box: the letters go into the box and nowhere else
+    // (never to the paused game, never to the panel's own key map).
+    // Enter sends, Esc leaves the box (the panel stays open).
+    if (state.say && e.target === state.say.input) {
+      e.stopImmediatePropagation();
+      if (e.type === 'keydown' && (e.key === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); if (!e.repeat) sendSay(); }
+      else if (e.type === 'keydown' && e.code === 'Escape') { e.preventDefault(); try { state.say.input.blur(); } catch (x) {} state.focusEl = state.say.input; markFocus(); }
+      return;
+    }
     var n = KEYMAP[e.code];
     if (!n) { e.stopImmediatePropagation(); return; }   // eat the rest too: the game is paused
     e.preventDefault(); e.stopImmediatePropagation();
