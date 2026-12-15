@@ -175,7 +175,11 @@
       // Y = cycle camera (C), START = pause (P, routes through the DO in versus), mouse wheel = zoom
       stick: 'all', A: 'enter', B: 'esc', Y: 'c', START: 'p', BACK: 'm',
       confirm: ['#startBtn', '#goAgain', '#pauseResume', '#vsReady', '#vsResume', '#vsRematch', '#vsChatSend', '#vsJoinBtn']
-    }
+    },
+    // 137: number-fuse daily. A = enter (select/confirm), B = backspace (undo),
+    // X = r (reset the day), Y = l (two-tap lock-in), START = pause (P). B on the
+    // start card walks the [id^="ov"] menu (watch BACK_RE picking the arcade link)
+    '137': { menus: ['[id^="ov"]', '#ovPause'], stick: 'all', A: 'enter', B: 'backspace', X: 'r', Y: 'l', START: 'p', BACK: 'm', pause: '#bPause' }
   };
 
   var m = location.pathname.match(/\/games\/([^\/]+)\//);
@@ -592,7 +596,7 @@
     stunts: 'STUNTS', blockcrush: 'BlockCrush', 'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom',
     tappycat: 'TappyCat', 'angry-nerds': 'Angry Nerds', 'cookie-frog': 'Cookie Frog', beaverz: 'Beaverz',
     'neon-circuit': 'Neon Circuit', 'poke-it': 'Poke It', pipebombs: 'Pipebombs', chicken: 'Chicken', links: 'Links',
-    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE' };
+    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE', '137': '137' };
   var board = { open: false, el: null, tabs: [], tab: 0, all: null, daily: null, timer: 0, at: 0 };
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function fmtN(n) { try { return Number(n).toLocaleString(); } catch (e) { return String(n); } }
