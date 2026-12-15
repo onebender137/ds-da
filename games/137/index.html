@@ -1431,19 +1431,29 @@ window.__137={N,get S(){return S},get P(){return P},get mode(){return mode},
   get state(){return{playing,done,paused,busy,top:topOv()||null,lastRes}},goDaily,goPractice,pause,resume,board:showBoard};
 
 /* init guard: the puzzle is seeded locally (sim.js), so a failed subresource —
-   transient network, Tailscale flap, stale SW — must never leave an empty board.
-   First failure: one-shot auto-retry after clearing any SW registration/cache.
+   transient network, Tailscale flap — must never leave an empty board.
+   First failure: one-shot auto-retry (plain reload; SW + caches left intact —
+   on ds-da.ca the arcade SW is shared across the origin, so a bad load in 137
+   must not unregister the site's SW or wipe its offline cache).
    Persistent failure: a visible retry card instead of a dead board. */
 function initFail(e){
   console.error('[137] init failed:',e);
   const K='dsda137.initretry';
   let used=false;try{used=!!sessionStorage.getItem(K);sessionStorage.setItem(K,'1')}catch(_){}
   if(!used){
-    const bust=async()=>{try{
-      if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}
-      const ks=await caches.keys();for(const x of ks)await caches.delete(x);
-    }catch(_){}};
-    bust().then(()=>location.reload());
+    // A failed sim.js is a load failure (window.N137 undefined), so a plain
+    // reload re-fetches it — the SW's cache-first serves a cached copy if one
+    // exists, else hits the network. Best-effort reg.update() re-checks the
+    // SW script for the (rare) stale-copy case WITHOUT purging anything;
+    // fire-and-forget, the reload proceeds regardless.
+    try{
+      if(navigator.serviceWorker){
+        navigator.serviceWorker.getRegistrations()
+          .then(rs=>Promise.all(rs.map(r=>r.update().catch(()=>{}))))
+          .catch(()=>{});
+      }
+    }catch(_){}
+    location.reload();
     return;
   }
   const ov=$('ovStart');
