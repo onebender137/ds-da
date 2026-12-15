@@ -124,41 +124,65 @@
   function clockIdx(){return clockPos().idx;}
   async function loadManifest(){try{const resp=await fetch(MANIFEST,{cache:'no-store'});manifest=await resp.json();
     curIdx=clockIdx();if(curIdx<0)curIdx=0;}catch(e){console.error('Manifest load failed',e);}}
+  // Safari ignores seeks issued before metadata is loaded, so apply the
+  // offset in a one-shot loadedmetadata listener (clamped to duration-0.5)
+  function seekTo(off){const a=audio;
+    function apply(){const d=isFinite(a.duration)&&a.duration>0?a.duration:Infinity;
+      a.currentTime=Math.max(0,Math.min(off,d-0.5));}
+    if(a.readyState>=1)apply();
+    else a.addEventListener('loadedmetadata',apply,{once:true});}
   function playIdx(idx,offset=0){if(!manifest)return;curIdx=idx;const item=manifest.program[idx];
     // track urls in the manifest are relative to the MANIFEST's directory
     // (/radio/stations/artificial-black/), not to this embed page
-    audio.src=new URL(item.url,MANIFEST_URL).href;audio.currentTime=offset;nowTrack.textContent=item.title;
+    audio.src=new URL(item.url,MANIFEST_URL).href;seekTo(offset);nowTrack.textContent=item.title;
     nowArtist.textContent=item.artist||(item.type==='announcement'?'Artificial Black FM':'');
     if(item.credit)creditBox.innerHTML=item.credit+'<br>Host: bm_lewis (Kokoro TTS) &middot; DSDA Radio Network';
     audio.play().then(()=>{playing=true;btnPlay.innerHTML='&#10074;&#10074;';
       if(window.gtag)gtag('event','play',{station:'artificial-black',embed:true,track:item.title});}).catch(e=>{console.warn('Play failed',e);});}
+  // Re-fetch the manifest (no-store) at every track boundary so a listener
+  // who tuned in before a station update picks up new tracks/totalDuration;
+  // on fetch failure keep the old manifest and carry on.
+  async function refreshManifest(){try{const resp=await fetch(MANIFEST,{cache:'no-store'});
+      const m=await resp.json();if(m&&Array.isArray(m.program)&&m.program.length)manifest=m;
+    }catch(e){console.warn('Manifest refresh failed, keeping old',e);}}
   // No-skip drift guard: when a track ends, re-seek to the shared clock's
   // position — including the offset WITHIN the track — so a listener who
   // joined mid-song resyncs to the broadcast instead of falling behind.
-  audio.addEventListener('ended',()=>{const p=clockPos();playIdx(p.idx,p.offset);});
+  // If the clock is still on the same track (manifest duration longer than
+  // the real file), advance to the next program entry at 0 instead of
+  // re-seeking past EOF, which would fire 'ended' again and spin.
+  audio.addEventListener('ended',async()=>{
+    await refreshManifest();
+    const p=clockPos();
+    if(p.idx===curIdx)playIdx((curIdx+1)%manifest.program.length,0);
+    else playIdx(p.idx,p.offset);});
   audio.addEventListener('timeupdate',()=>{const m=Math.floor(audio.currentTime/60),s=Math.floor(audio.currentTime%60);
     timeDisplay.textContent=`${m}:${s.toString().padStart(2,'0')}`;});
+  // Resume = live: never continue from the paused spot — re-tune to the
+  // shared clock's current position.
   function togglePlay(){if(!playing){setupAudioCtx();if(audioCtx.state==='suspended')audioCtx.resume();
-    if(!audio.src){playIdx(curIdx>=0?curIdx:0);}else{audio.play();playing=true;btnPlay.innerHTML='&#10074;&#10074;';}}
+    const p=clockPos();playIdx(p.idx,p.offset);}
     else{audio.pause();playing=false;btnPlay.innerHTML='&#9654;';if(window.gtag)gtag('event','pause',{station:'artificial-black',embed:true});}}
   audio.addEventListener('playing',()=>{gate.classList.add('hidden');playing=true;btnPlay.innerHTML='&#10074;&#10074;';});
   audio.addEventListener('pause',()=>{if(!audio.ended)btnPlay.innerHTML='&#9654;';});
   document.addEventListener('click',()=>{if(!manifest||gate.classList.contains('hidden'))return;
     setupAudioCtx();if(audioCtx.state==='suspended')audioCtx.resume();
-    if(window.gtag)gtag('event','tune_in',{station:'artificial-black',embed:true,frequency:'113.7'});playIdx(curIdx>=0?curIdx:0);});
+    if(window.gtag)gtag('event','tune_in',{station:'artificial-black',embed:true,frequency:'113.7'});
+    const p=clockPos();playIdx(p.idx,p.offset);});
   btnPlay.addEventListener('click',togglePlay);
-  btnShare.addEventListener('click',async()=>{const url=window.location.href;
+  // Share the station's canonical page, not the embed's location
+  btnShare.addEventListener('click',async()=>{const url='https://ds-da.ca/radio/stations/artificial-black/';
     const text='113.7 Artificial Black FM — DSDA Radio. Dark electronic, glitch & wobble.';
     if(navigator.share){try{await navigator.share({title:'Artificial Black FM 113.7',text,url});}catch(e){}}
-    else{await navigator.clipboard.writeText(url);btnShare.textContent='COPIED!';
-      setTimeout(()=>{btnShare.textContent='SHARE';},1500);}
+    else{try{await navigator.clipboard.writeText(url);btnShare.textContent='COPIED!';
+      setTimeout(()=>{btnShare.textContent='SHARE';},1500);}catch(e){console.warn('Clipboard blocked',e);}}
     if(window.gtag)gtag('event','share',{station:'artificial-black',embed:true});});
   if(isPopout)btnPop.style.display='none';
   btnPop.addEventListener('click',(e)=>{e.stopPropagation();
     if(playing)audio.pause();
     window.open('/radio/embed/artificial-black/?popout=1',POPOUT_WIN,'width=420,height=220');
     if(window.gtag)gtag('event','popout',{station:'artificial-black',embed:true});});
-  loadManifest().then(()=>{setupAudioCtx();playIdx(curIdx>=0?curIdx:0);});
+  loadManifest().then(()=>{setupAudioCtx();const p=clockPos();playIdx(p.idx,p.offset);});
 })();
 </script>
 </body>
