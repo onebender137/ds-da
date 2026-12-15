@@ -1035,7 +1035,7 @@ function windFac(y){return Math.min(Math.max(.42+Math.max(y,0)*.024,.42),1.15);}
 const _fa={x:0,y:0,z:0};
 /* VERSUS determinism: tree-canopy hits are the one random draw in the ball
    physics — match-seeded in versus mode (G.vs.rng), Math.random in solo. */
-function vrand(){return G.vs.on?G.vs.rng():Math.random();}
+function vrand(b){return G.vs.on?(b&&b._rng?b._rng():Math.random()):Math.random();}
 function flightStep(p,v,w,wind,dt){
   const wf=windFac(p.yAbove!==undefined?p.yAbove:p.y);
   const rx=v.x-wind.x*wf,ry=v.y,rz=v.z-wind.z*wf;
@@ -2085,7 +2085,10 @@ function buildHole(course,idx){
   }
   /* trees */
   const trees=[];
-  const treeCount=Math.floor(course.trees.count*(SET.quality==='high'?1:.6));
+  /* trees — versus mode always uses the full count: the canopy is physics
+     (shot deflection) and both clients must build identical holes, so the
+     count can't depend on each client's own quality setting */
+  const treeCount=Math.floor(course.trees.count*(((window.__lkVs&&window.__lkVs.on)||SET.quality==='high')?1:.6));
   const trunkInst=new THREE.InstancedMesh(trunkGeo,trunkMat,treeCount);
   const pineN=Math.ceil(treeCount*course.trees.pine),leafN=treeCount-pineN;
   const pineI=PINE_GEOS.map(g=>new THREE.InstancedMesh(g,foliageMat,pineN+1));
@@ -2801,7 +2804,7 @@ function strike(){
   A.gaugeStop();
   /* VERSUS: the local striker picks this shot's canopy RNG (the shot number
      travels in the relayed input, so the replayer reseeds identically) */
-  if(G.vs.on){G.vs.shotN=(G.vs.shotN||0)+1;G.vs.rng=mulberry32((G.vs.seed^Math.imul(G.vs.shotN,0x9E3779B9))>>>0);}
+  if(G.vs.on){G.vs.shotN=(G.vs.shotN||0)+1;}
   const g=G.gauge,c=CLUBS[G.clubIdx];
   let acc=g.acc,power=g.locked;
   const perfect=Math.abs(acc)<=.07;
@@ -2825,7 +2828,7 @@ function strike(){
    from a relayed shot input (no local UI). The wind snapshot comes from
    G.wind.cur/curDir — the striker's live values, which replayShot restores
    from the relayed payload before calling this. */
-function launchShot(b,mine,perfect,acc,power,windOverride){
+function launchShot(b,mine,perfect,acc,power,windOverride,shotN){
   const c=CLUBS[G.clubIdx];
   const putt=c.id==='PT';
   /* windOverride: the replayer passes the striker's EXACT relayed wind vector
@@ -2860,6 +2863,12 @@ function launchShot(b,mine,perfect,acc,power,windOverride){
     b.wind=wind;
   }
   b.dry.x=b.p.x;b.dry.z=b.p.z;
+  /* per-ball canopy RNG: seeded from the relayed shot number so the striker's
+     ball and the replayed ball draw the same stream — and an in-flight shot's
+     stream can't be clobbered by a later reseed (one G.vs.rng shared the stream
+     and a replay mid-flight offset the draws) */
+  if(G.vs.on)b._rng=mulberry32((G.vs.seed^Math.imul(shotN||G.vs.shotN||0,0x9E3779B9))>>>0);
+  else b._rng=null;
   b.rest=false;b.landed=putt;b.reported=false;b.splash=false;b.treeHits=null;b.lipped=false;
   if(mine){G.flightT=0;G.restT=0;}else{b.flightT=0;b.restT=0;}
   if(mine){
@@ -2869,7 +2878,7 @@ function launchShot(b,mine,perfect,acc,power,windOverride){
     const tp=trailGeo.attributes.position.array;
     for(let i=0;i<TRAIL_N;i++){tp[i*3]=b.p.x;tp[i*3+1]=b.p.y;tp[i*3+2]=b.p.z;}
     trailGeo.attributes.position.needsUpdate=true;
-    {A.whoosh(eff,b.hold,putt);setTimeout(()=>A.impact(c.id,eff,lies),b.hold*1000);}
+    {A.whoosh(eff,b.hold,putt);setTimeout(()=>A.impact(c.id,eff,lie),b.hold*1000);}
     if(!putt&&lie!=='tee'){const bx=b.p.x,by=b.p.y,bz=b.p.z;setTimeout(()=>burst(bx,by-.05,bz,10,[[.4,.6,.3],[.7,.8,.5],[.55,.45,.3]],1.6,1.6,5,.5,2),b.hold*1000);}
     prevPts.visible=false;ring.visible=false;aimGroup.visible=false;tgtMark.visible=false;arcMin.visible=arcMax.visible=false;
   }
@@ -2900,8 +2909,8 @@ function physStepB(b,dt){
         (b.treeHits||(b.treeHits=new Set())).add(t);
         p.x=cx;p.z=cz;
         const sp=Math.hypot(v.x,v.z)||1,core=d2<t.cr*t.cr*.45;
-        const keep=core?.12+vrand()*.1:.35+vrand()*.2;
-        const a=(vrand()-.5)*(core?2.6:1.2);
+        const keep=core?.12+vrand(b)*.1:.35+vrand(b)*.2;
+        const a=(vrand(b)-.5)*(core?2.6:1.2);
         const nx=v.x/sp,nz=v.z/sp,ca=Math.cos(a),sa=Math.sin(a);
         v.x=(nx*ca-nz*sa)*sp*keep*(core?-.6:1);v.z=(nx*sa+nz*ca)*sp*keep*(core?-.6:1);
         v.y=Math.min(v.y,0)*.3-.5;w.multiplyScalar(.25);
@@ -2982,8 +2991,12 @@ function doSplash(b){
   burst(b.p.x,wy+.1,b.p.z,10,[[1,1,1]],1.2,2,5,.6,1);
   b.p.y=wy-.5;
   if(b===G.ball)G.phase='FLIGHT';
-  setTimeout(()=>{if(b===G.ball?G.screen==='play':G.vs.on)doPenalty('Penalty area',waterDrop(b),b);},900);
-  b.penaltyPending=true;
+  /* versus: drop immediately — the 900 ms solo delay is presentation, but a
+     delayed drop leaves the ball "settled" underwater on one client while the
+     other has already dropped, so cross-client checks (and live score sync)
+     see a transient. waterDrop() is pure, so the sync drop is deterministic. */
+  if(G.vs.on){b.penaltyPending=true;doPenalty('Penalty area',waterDrop(b),b);}
+  else{b.penaltyPending=true;setTimeout(()=>{if(b===G.ball?G.screen==='play':G.vs.on)doPenalty('Penalty area',waterDrop(b),b);},900);}
 }
 /* Rule 17: drop near where the ball last crossed into the penalty area, on dry
    land, no nearer the hole. Walk back along the line toward where the shot came
@@ -3570,6 +3583,7 @@ function goLobby(){
 
 /* ============================== MAIN LOOP ============================== */
 let lastT=performance.now(),acc=0,accOpp=0,hudTimer=0,windHudT=0;
+let NO_RENDER=false;   /* dev pump: advance the sim without the 3D frame (headless) */
 const FIXED=1/120;
 function loop(now){
   requestAnimationFrame(loop);
@@ -3616,7 +3630,7 @@ function loop(now){
         while(accOpp>=FIXED&&n++<12){physStepB(G.opp,FIXED);accOpp-=FIXED;
           if(G.opp.rest||G.opp.penaltyPending){accOpp=0;break;}}}
     }
-    if(G.phase==='DONE'){G.doneT+=0;/* cam handles */ if(G.doneT>4.2&&$('btnNext')&&!$('btnNext').classList.contains('hidden'))nextHole();}
+    if(G.phase==='DONE'){G.doneT+=0;/* cam handles */ if(!G.vs.on&&G.doneT>4.2&&$('btnNext')&&!$('btnNext').classList.contains('hidden'))nextHole();}
     // preview
     G.previewTimer-=dt;
     if((G.phase==='AIM'||G.phase==='POWER'||G.phase==='ACC')&&G.camMode!=='overview'){
@@ -3697,7 +3711,7 @@ function loop(now){
     const sp=moving?b.v.length():0,cd=camera.position.distanceTo(b.p);
     A.beds(moving&&!b.landed?(sp/60)*clamp(1.6-cd/25,0,1):0,moving&&b.landed?Math.hypot(b.v.x,b.v.z)/4:0,moving&&b.landed?H.surface(b.p.x,b.p.z):'green');}
   // render
-  if(SET.quality==='high')composer.render();else renderer.render(scene,camera);
+  if(!NO_RENDER){if(SET.quality==='high')composer.render();else renderer.render(scene,camera);}
   if(!window.__linksBoot){window.__linksBoot=true;}
 }
 
@@ -3706,6 +3720,7 @@ window.__lk={get G(){return G;},get H(){return H;},start:i=>startRound(COURSES[i
   step:ms=>{lastT=performance.now()-(ms||16);loop(performance.now());},
   phys:()=>{physStep(1/120);},
   gstep:dt=>stepGauge(dt||1/60),
+  setQ:()=>SET.quality,
   drown:()=>{const out=[];for(const c of COURSES)for(let i=0;i<c.holes;i++){const h=buildHole(c,i);
       const sy=Math.min(OUTER_Y,h.seaY()-(h.ponds.length?2.4:0));let n=0;
       for(let a=0;a<=60;a++)for(let b=0;b<=60;b++){const x=h.cx-h.W/2+h.W*a/60,z=h.cz-h.D/2+h.D*b/60;if(h.edgeD(x,z)<7.5)continue;
@@ -3761,6 +3776,9 @@ window.__lkVs={
   },
   teeOpp:teeOppBall,
   hole:i=>{loadHole(i);},   /* loadHole tees both balls (my ball + G.opp via teeOppBall) */
+  /* dev: advance the sim manually (headless drivers — rAF throttles); n fake
+     timestamps of stepMs each keep dt under the 100 ms clamp, all positive */
+  pump:(n=6,stepMs=20)=>{NO_RENDER=true;try{if(G.paused)G.paused=false;for(let i=1;i<=n;i++)loop(Math.max(lastT,performance.now())+i*stepMs);}finally{NO_RENDER=false;}},
   skip:()=>skipIntro(),
   /* the striker's live wind snapshot (m/s) — travels inside the shot input */
   wind:()=>({x:Math.sin(G.wind.curDir)*G.wind.cur/3.6,z:Math.cos(G.wind.curDir)*G.wind.cur/3.6}),
@@ -3775,8 +3793,10 @@ window.__lkVs={
   },
   /* replay the opponent's relayed shot on the opponent's ball */
   replayShot:s=>{
-    if(!G.vs.on||G.screen!=='play'||!G.opp)return false;
-    G.vs.rng=mulberry32((G.vs.seed^Math.imul(s.shotN||0,0x9E3779B9))>>>0);
+    /* intro allowed: loadHole already ran (ball + geometry ready); the flight
+       just waits for the screen to flip to 'play' — fixed-timestep keeps it
+       deterministic either way */
+    if(!G.vs.on||(G.screen!=='play'&&G.screen!=='intro')||!G.opp)return false;
     /* same perfect-strike rule as strike(): |acc|<=.07 → power×1.03 (cap 1), acc→0 */
     let acc=s.acc,power=s.power;
     if(Math.abs(acc)<=.07){power=Math.min(power*1.03,1);acc=0;}
@@ -3784,7 +3804,7 @@ window.__lkVs={
     G.gauge.locked=power;G.gauge.acc=acc;
     const ms=Math.hypot(s.wind.x,s.wind.z);
     G.wind.cur=Math.max(0,ms*3.6);G.wind.curDir=Math.atan2(s.wind.x,s.wind.z);
-    launchShot(G.opp,false,Math.abs(acc)<=.07,acc,power,s.wind);
+    launchShot(G.opp,false,Math.abs(acc)<=.07,acc,power,s.wind,s.shotN);
     return true;
   },
   rest:seat=>{

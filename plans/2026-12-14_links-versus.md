@@ -83,3 +83,24 @@ bit-identical; the solo-play gate is "solo stays byte-for-byte when `G.vs` is of
   shots bit-identical. **P0 dev page** `versus-dev.html` written — two
   independent iframe clients, parent relay + bot + per-shot `===` determinism
   check + match scorecard.
+- 2026-12-15 (late): **P0 proven across two independent browser contexts, full
+  9-hole match, 0 mismatches (4 consecutive runs).** Playwright E2E driver
+  (`scratch/links-versus-e2e.cjs`) runs two headless Chromium pages, one seed,
+  parent relay + Gaussian bots, per-shot `===` check on all four balls.
+  Fixes found by the cross-context runs (all invisible to the in-page test):
+  1. **Per-ball canopy RNG** (`b._rng`, seeded from relayed shotN at launch) —
+     one shared `G.vs.rng` meant a replay reseed mid-flight offset the
+     striker's in-flight draws (proven: same tree, same position, draw #1 vs #3).
+  2. **Splash penalty drop synchronous in versus** — the 900 ms solo delay left
+     the ball "settled" underwater on one client while the other had already
+     dropped; `waterDrop()` is pure so the sync drop is deterministic.
+  3. **`treeCount` pinned to full in versus** — it was `SET.quality`-dependent,
+     so two clients on different quality settings built different trees
+     (canopy = physics).
+  4. **Solo auto-advance gated** (`!G.vs.on` on `nextHole`) — each client was
+     independently advancing holes.
+  5. `replayShot` accepts the intro screen (hole geometry already built).
+  `__lkVs.pump()` + `NO_RENDER` for headless drivers; `__lk.setQ()` dev hook.
+  Solo path untouched (all hooks behind `G.vs.on`).
+- **Next: P1 server** — `GAME_RULES.links` relay kind in `dsda-board/src/versus.js`
+  (course id, match seed, scorecard, turn order, shot relay, result row).
