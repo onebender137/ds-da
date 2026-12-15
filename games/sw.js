@@ -102,7 +102,11 @@
 //       versus-race.js v20 (DO-seeded same-seed run, score ticks, best-score
 //       result, rematch, reconnect, lobby leave). Bump the cache key so
 //       returning players pick up the race client.
-const CACHE = 'dsda-arcade-v102';
+// v103: TappyCat race GG tips — 💸 100 / 1,000 / 10,000 pills on the race
+//       result card open the arcade tip sheet (versus-race.js v22, tappycat
+//       now loads arcade-tips.js v17; v17 drops vs/room/api from the phone
+//       handoff link, so challenge + account refs bump too).
+const CACHE = 'dsda-arcade-v103';
 const CORE = [
   './',
   './manifest.webmanifest',

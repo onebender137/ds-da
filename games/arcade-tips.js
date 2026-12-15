@@ -254,6 +254,9 @@
     var u = new URL(location.href);
     u.hash = '';
     HO_KEYS.forEach(function (k) { u.searchParams.delete(k); });
+    // Page state that must not ride to the phone: a race room (?vs=1&room=ABCD
+    // would make the phone try to join a finished room) and a dev ?api= base.
+    ['vs', 'room', 'api'].forEach(function (k) { u.searchParams.delete(k); });
     u.searchParams.set('tip_to', String(opts.to_player_id));
     u.searchParams.set('tip_sats', String(sats));
     if (opts.challenge_id) u.searchParams.set('tip_ch', String(opts.challenge_id));

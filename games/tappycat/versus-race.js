@@ -309,6 +309,7 @@
   // the countdown beeps are silent.
   function warmAudio() { _ac(); }
   function startMatch(seed, resync) {
+    ggOff();
     V.active = true; V.started = true; V.overSent = false; V.resultShown = false;
     V.oppScore = 0; V.oppOver = false; V.lastSentScore = -1;
     V.paused = false; // item 5: reset pause state (a match can start while paused)
@@ -750,6 +751,10 @@
 
   function showResultCard(iWon, theyWon, winner, reason, myScore, oppScore, oppHandle) {
     hideLobby();
+    // GG tips: capture the opponent NOW. opp_left nulls V.opp, and a tip must
+    // still reach them after they tap SOLO or close the tab (they collect it
+    // from their player card later).
+    var oppSeat = (V.opp && V.opp.id) ? { id: String(V.opp.id), handle: V.opp.handle || '' } : null;
     var c = el('tcvs-result');
     if (!c) {
       c = document.createElement('div'); c.id = 'tcvs-result';
@@ -777,6 +782,7 @@
       '      <div style="font-size:22px;font-weight:800;color:' + oppCol + ';">' + (oppScore || 0) + '</div>' +
       '    </div>' +
       '  </div>' +
+      '  <div id="tcvs-result-gg"></div>' +
       '  <div style="margin-top:32px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;">' +
       '    <button id="tcvs-result-race" class="btn" style="margin:0;">REMATCH</button>' +
       '    <button id="tcvs-result-solo" class="btn secondary" style="margin:0;">SOLO</button>' +
@@ -789,10 +795,90 @@
     // resets the match with a fresh seed + cap when both have sent it).
     var race = el('tcvs-result-race');
     if (race) race.addEventListener('click', function () {
+      // GG tips go away once REMATCH is tapped, so no tip sheet can be open
+      // when the DO's {t:'start'} lands and startMatch tears the card down.
+      ggRemove();
       send({ t: 'rematch' });
       race.textContent = 'WAITING…';
       race.disabled = true;
     });
+    renderGgTips(oppSeat);
+  }
+
+  // ---- GG tips on the result card ----
+  // Three pills that open the arcade's existing tip sheet (games/arcade-tips.js)
+  // with that amount picked. A pill never pays: the sheet's SEND TIP + the
+  // wallet do. The row is simply absent when either player can't tip (no
+  // explanation text on a fun screen): the opponent has no wallet on file
+  // (profile.address, the same rule as the player card's TIP link) or I have
+  // no wallet linked (identity_pubkey). No guests: the race needs sign-in.
+  var GG_AMOUNTS = [100, 1000, 10000];
+  var _ggGen = 0, _ggListener = null;
+  function ggOff() {
+    _ggGen++; // any profile GET still in flight is now stale
+    if (_ggListener) { window.removeEventListener('DSDA:tip-sent', _ggListener); _ggListener = null; }
+  }
+  function ggRemove() { ggOff(); var b = el('tcvs-result-gg'); if (b) b.innerHTML = ''; }
+  function ggFmt(n) { try { return Number(n).toLocaleString('en-US'); } catch (e) { return String(n); } }
+  function ggEsc(x) {
+    return String(x == null ? '' : x).replace(/[<>&"']/g, function (c) {
+      return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function ggMe() {
+    var a = null;
+    try {
+      if (window.DSDA && window.DSDA.account && window.DSDA.account.getAccount) a = window.DSDA.account.getAccount();
+    } catch (e) { a = null; }
+    if (!a) { try { a = JSON.parse(localStorage.getItem('dsda-account') || 'null'); } catch (e) { a = null; } }
+    return a;
+  }
+  function ggIsKey(k) { return typeof k === 'string' && /^0[23][0-9a-fA-F]{64}$/.test(k); }
+  function renderGgTips(oppSeat) {
+    ggOff();
+    var gen = _ggGen;
+    var box = el('tcvs-result-gg'); if (!box) return;
+    box.innerHTML = '';
+    var T = window.DSDA && window.DSDA.tips;
+    if (!T || typeof T.open !== 'function' || !oppSeat || !oppSeat.id) return;
+    var me = ggMe();
+    if (!me || !ggIsKey(me.identity_pubkey)) return;           // I can't tip
+    if (me.id != null && String(me.id) === oppSeat.id) return;  // never self
+    fetch(V.apiBase + '/api/account/profile/' + encodeURIComponent(oppSeat.id))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (j) {
+        var p = j && j.profile;
+        if (gen !== _ggGen || !V.resultShown) return;            // card moved on
+        var b = el('tcvs-result-gg');
+        if (!b || b !== box || !document.body.contains(b)) return;
+        if (!p || String(p.id) !== oppSeat.id || !p.address) return; // they can't receive
+        var who = oppSeat.handle || p.handle || 'them';
+        b.style.cssText = 'margin-top:26px;';
+        b.innerHTML =
+          '<div style="font-size:8px;letter-spacing:.16em;color:#8b96a8;margin-bottom:10px;">SAY GG WITH SATS</div>' +
+          '<div class="tcvs-gg-row" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
+          GG_AMOUNTS.map(function (n) {
+            return '<button type="button" class="tcvs-gg" data-s="' + n + '" style="margin:0;padding:10px;border-radius:999px;' +
+              'border:1px solid rgba(255,213,74,.55);background:rgba(255,213,74,.10);color:#ffd54a;' +
+              'font:inherit;font-size:10px;line-height:1.2;white-space:nowrap;cursor:pointer;">💸 ' + ggFmt(n) + '</button>';
+          }).join('') +
+          '</div>';
+        Array.prototype.forEach.call(b.querySelectorAll('.tcvs-gg'), function (btn) {
+          btn.addEventListener('click', function () {
+            T.open({ to_player_id: oppSeat.id, to_handle: who, sats: +btn.getAttribute('data-s'), label: '💸 GG' });
+          });
+        });
+        // arcade-tips fires DSDA:tip-sent once the Worker has the record.
+        _ggListener = function (e) {
+          var d = (e && e.detail) || {};
+          if (d.to !== who || gen !== _ggGen) return;
+          var bb = el('tcvs-result-gg'); if (!bb) return;
+          bb.innerHTML = '<div style="font-size:9px;letter-spacing:.08em;color:#6cffb2;">💸 YOU TIPPED ' +
+            ggEsc(String(who).toUpperCase()) + ' ' + ggFmt(d.sats) + ' SATS</div>';
+        };
+        window.addEventListener('DSDA:tip-sent', _ggListener);
+      });
   }
 
   // ---- keyboard: route P/Esc/R/Enter through the DO (mirrors bioblocks) ----
@@ -810,6 +896,9 @@
       if (V.paused) send({ t: 'resume' }); else send({ t: 'pause' });
       return true;
     }
+    // The tip sheet (arcade-tips .dtp-ov) is open over the result card:
+    // Enter belongs to it (custom-amount box), never REMATCH underneath.
+    if (e.code === 'Enter' && V.resultShown && document.querySelector('.dtp-ov')) return false;
     if (e.code === 'Enter' && V.resultShown) {
       // item 7: Enter on the result card = REMATCH (the dead R/Enter
       // {t:'ready'} mid-match is dropped — the DO ignores 'ready' in 'over').
@@ -833,6 +922,7 @@
     return true;
   };
   V.endMatch = function () {
+    ggOff();
     V.active = false; V.started = false; V.paused = false;
     V.oppScore = 0; V.oppOver = false; V.readySent = false;
     V.lastSentScore = -1; V.lastTickSent = 0;
