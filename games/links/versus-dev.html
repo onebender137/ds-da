@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Links VERSUS — P0 dev (1P vs 2P)</title>
+<style>
+  :root{--bg:#0a1420;--panel:#0e1c2e;--line:#1d3350;--gold:#F2B23E;--ok:#57C785;--warn:#F5B840;--bad:#e05555;--text:#e8e8f5;}
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif;}
+  header{padding:10px 14px;background:var(--panel);display:flex;gap:14px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);}
+  h1{font-size:15px;margin:0;color:var(--gold);letter-spacing:.08em;font-weight:700;}
+  label{font-size:12px;color:#9fb4d0;display:flex;gap:6px;align-items:center;}
+  select,input[type=number]{background:#132741;color:#fff;border:1px solid #2a4a75;padding:4px 6px;border-radius:4px;font-size:13px;}
+  input[type=number]{width:72px;}
+  button{background:#1d4ed8;color:#fff;border:0;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:13px;}
+  button:hover{background:#2563eb;}
+  button.stop{background:#7c2d2d;}
+  #status{font-size:12px;font-weight:700;letter-spacing:.05em;}
+  .st-idle{color:var(--warn);}.st-run{color:var(--ok);}.st-done{color:var(--gold);}
+  #grid{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:2px;}
+  iframe{width:100%;height:46vh;border:0;background:#000;display:block;}
+  @media(max-width:900px){#grid{grid-template-columns:1fr;}iframe{height:34vh;}}
+  #panel{padding:10px 14px 14px;background:var(--panel);border-top:1px solid var(--line);}
+  table{border-collapse:collapse;font-size:13px;width:100%;}
+  td,th{padding:4px 10px;border-bottom:1px solid var(--line);text-align:left;}
+  th{color:#9fb4d0;font-size:11px;text-transform:uppercase;letter-spacing:.06em;}
+  .ok{color:var(--ok);}.bad{color:var(--bad);}.gold{color:var(--gold);}.dim{color:#7d92b0;}
+  #log{max-height:190px;overflow:auto;font:11.5px/1.6 ui-monospace,monospace;background:#0a1626;padding:8px 10px;border-radius:6px;margin-top:10px;white-space:pre-wrap;border:1px solid var(--line);}
+  #log .m{color:var(--bad);font-weight:700;}
+  #log .h{color:var(--gold);}
+  #log .d{color:var(--ok);}
+</style>
+</head>
+<body>
+<header>
+  <h1>⛳ LINKS VERSUS · P0 DEV</h1>
+  <label>course
+    <select id="course">
+      <option value="0">Dunes</option>
+      <option value="1">Hollow</option>
+      <option value="2">Ridge</option>
+      <option value="3">Maple</option>
+      <option value="4">Canyon</option>
+      <option value="5">Glacier</option>
+    </select>
+  </label>
+  <label>seed <input id="seed" type="number" value="0"></label>
+  <button id="start">START MATCH</button>
+  <button id="stop" class="stop">STOP</button>
+  <span id="status" class="st-idle">IDLE</span>
+</header>
+<div id="grid">
+  <iframe id="fa" title="Seat A"></iframe>
+  <iframe id="fb" title="Seat B"></iframe>
+</div>
+<div id="panel">
+  <table>
+    <tr><th>bot skill (σ)</th><th>aim m</th><th>power</th><th>timing</th><th>match</th><th>holes</th><th>determinism</th></tr>
+    <tr>
+      <td>shared</td>
+      <td><input id="sAim" type="number" step="0.5" value="8"></td>
+      <td><input id="sPow" type="number" step="0.01" value="0.05"></td>
+      <td><input id="sAcc" type="number" step="0.02" value="0.15"></td>
+      <td id="mscore" class="gold">—</td>
+      <td id="mholes" class="dim">0/9</td>
+      <td id="mdet" class="ok">0 mismatches</td>
+    </tr>
+  </table>
+  <div id="log"></div>
+</div>
+<script>
+/* ===================== Links versus P0 driver =====================
+   Two independent game clients (iframes), same match seed. The parent:
+   · runs the bots (one per seat, per turn)
+   · relays each shot input to the other client (type-C relay)
+   · checks that both sims settle bit-identical (determinism)
+   · owns the match scorecard (9 holes, most holes won)
+   Friendly only — client-trusted, no points (tappycat precedent). */
+const A=document.getElementById('fa'),B=document.getElementById('fb');
+const $=id=>document.getElementById(id);
+let match=null,timer=null;
+
+function vs(f){return f.contentWindow.__lkVs;}
+function ready(f){try{return !!f.contentWindow.__lkVs;}catch(e){return false;}}
+
+let _g2=null;
+function gauss(){
+  if(_g2!==null){const v=_g2;_g2=null;return v;}
+  let u=0,v=0;while(u===0)u=Math.random();while(v===0)v=Math.random();
+  const m=Math.sqrt(-2*Math.log(u));_g2=m*Math.sin(2*Math.PI*v);
+  return m*Math.cos(2*Math.PI*v);
+}
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+
+function log(msg,cls){
+  const d=document.createElement('div');
+  if(cls)d.className=cls;
+  d.textContent=msg;
+  $('log').appendChild(d);
+  $('log').scrollTop=$('log').scrollHeight;
+}
+function setStatus(txt,cls){const s=$('status');s.textContent=txt;s.className=cls;}
+
+function botStrike(f){
+  const v=vs(f),s=v.state();
+  const sAim=+$('sAim').value,sPow=+$('sPow').value,sAcc=+$('sAcc').value;
+  const b=s.ball,d=Math.max(s.dist,4);
+  let aim=Math.atan2(s.green.x-b.x,s.green.z-b.z)+gauss()*sAim/d;
+  let power,acc;
+  if(s.lie==='green'&&s.dist<18){
+    v.setClub(v.clubs-1);
+    power=clamp(s.dist/11+gauss()*sPow*2,.1,1);
+    acc=gauss()*sAcc*.4;
+  }else{
+    power=clamp(s.dist*1.04/240+gauss()*sPow,.3,1);
+    acc=gauss()*sAcc;
+  }
+  return v.botShot(aim,power,clamp(acc,-.32,1));
+}
+
+function checkDet(){
+  if(!match)return;
+  const ra=vs(A).rest('me'),rb=vs(B).rest('me');
+  const oa=vs(A).rest('opp'),ob=vs(B).rest('opp');
+  // A's my-ball vs B's opp-ball, and vice versa
+  const pairs=[[ra,ob],[rb,oa]];
+  for(const [p,q] of pairs){
+    if(p.settled&&q.settled&&!(p.pos.x===q.pos.x&&p.pos.y===q.pos.y&&p.pos.z===q.pos.z)){
+      match.mismatches++;
+      log(`MISMATCH A(${p.pos.x},${p.pos.y},${p.pos.z}) vs B(${q.pos.x},${q.pos.y},${q.pos.z})`,'m');
+      $('mdet').textContent=match.mismatches+' mismatches';
+      $('mdet').className='bad';
+    }
+  }
+}
+
+function tick(){
+  if(!match||!match.running){timer=null;return;}
+  timer=setTimeout(tick,150);
+  try{
+    const ra=vs(A).rest('me'),rb=vs(B).rest('me');
+    if(!ra.settled||!rb.settled)return;
+    checkDet();
+    const aDone=ra.inHole||ra.pickedUp,bDone=rb.inHole||rb.pickedUp;
+    if(aDone&&bDone){
+      const sA=ra.strokes,sB=rb.strokes;
+      if(sA<sB)match.scores[0]++;else if(sB<sA)match.scores[1]++;
+      match.holes.push([sA,sB]);
+      log(`hole ${match.hole+1}: A ${sA} · B ${sB} → ${sA<sB?'A wins':sB<sA?'B wins':'halved'}  (match ${match.scores[0]}-${match.scores[1]})`,'h');
+      $('mscore').textContent=match.scores[0]+' - '+match.scores[1];
+      $('mholes').textContent=(match.hole+1)+'/9';
+      match.hole++;
+      if(match.hole>=9){finishMatch();return;}
+      vs(A).hole(match.hole);vs(B).hole(match.hole);
+      return;
+    }
+    // turn order: farther from the pin plays first (tie → A)
+    const strikerA=vs(A).state().dist>=vs(B).state().dist;
+    const f=strikerA?A:B,other=strikerA?B:A,who=strikerA?'A':'B';
+    const inp=botStrike(f);
+    if(!inp){log('bot strike returned null (phase not AIM?) — retrying','m');return;}
+    const st=vs(f).rest('me').strokes;
+    log(`${who} shot ${st}: club ${inp.club} aim ${inp.aim.toFixed(4)} pow ${inp.power.toFixed(3)} acc ${inp.acc.toFixed(3)} wind (${inp.wind.x.toFixed(2)},${inp.wind.z.toFixed(2)})`);
+    setTimeout(()=>{
+      if(!match||!match.running)return;
+      vs(other).replayShot(inp);
+    },120);
+  }catch(e){
+    log('driver error: '+e.message,'m');
+  }
+}
+
+async function skipIntros(){
+  for(let i=0;i<200;i++){
+    const sa=tryGet('A','screen'),sb=tryGet('B','screen');
+    if(sa==='play'&&sb==='play')return true;
+    if(sa==='intro')try{vs(A).skip();}catch(e){}
+    if(sb==='intro')try{vs(B).skip();}catch(e){}
+    await new Promise(r=>setTimeout(r,150));
+  }
+  return false;
+}
+function tryGet(which,key){
+  try{const v=vs(which==='A'?A:B).state();return v.screen;}catch(e){return null;}
+}
+
+async function startMatch(){
+  stopMatch();
+  const courseIdx=+$('course').value;
+  const seed=+$('seed').value||Math.floor(Math.random()*1e9);
+  match={courseIdx,seed,hole:0,scores:[0,0],holes:[],mismatches:0,running:true};
+  $('log').innerHTML='';$('mscore').textContent='0 - 0';$('mholes').textContent='0/9';
+  $('mdet').textContent='0 mismatches';$('mdet').className='ok';
+  setStatus('RUNNING','st-run');
+  log(`match start · course ${courseIdx} · seed ${seed}`,'h');
+  const v=Date.now();
+  A.src='./index.html?vsdev=1&v='+v;
+  B.src='./index.html?vsdev=1&v='+v;
+  for(let i=0;i<300&&!ready(A);i++)await new Promise(r=>setTimeout(r,150));
+  for(let i=0;i<300&&!ready(B);i++)await new Promise(r=>setTimeout(r,150));
+  if(!ready(A)||!ready(B)){log('iframes failed to boot','m');stopMatch();return;}
+  vs(A).begin(courseIdx,seed);
+  vs(B).begin(courseIdx,seed);
+  await skipIntros();
+  log('both clients on the first tee — play begins');
+  timer=setTimeout(tick,200);
+}
+function stopMatch(){
+  if(match)match.running=false;
+  if(timer){clearTimeout(timer);timer=null;}
+  if(match)setStatus('IDLE','st-idle');
+}
+function finishMatch(){
+  match.running=false;timer=null;
+  const [a,b]=match.scores;
+  log(`MATCH OVER · A ${a} · B ${b} → ${a>b?'A WINS':b>a?'B WINS':'HALVED'} · ${match.mismatches} determinism mismatches`,'h');
+  setStatus('FINISHED','st-done');
+}
+$('start').addEventListener('click',startMatch);
+$('stop').addEventListener('click',()=>{match&&match.running?stopMatch():null;log('stopped');});
+setStatus('IDLE','st-idle');
+log('P0 dev harness — two independent clients, one seed. Friendly only, client-trusted score.');
+</script>
+</body>
+</html>
