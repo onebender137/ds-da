@@ -888,7 +888,7 @@
     guideLoading = [cb];
     function finishLoad() { var q = guideLoading; guideLoading = null; q.forEach(function (f) { try { f(); } catch (e) {} }); }
     var s = document.createElement('script');
-    s.src = '/games/guide-overlay.js?v=6';
+    s.src = '/games/guide-overlay.js?v=7';
     s.onload = finishLoad;
     s.onerror = function () { guideLoading = null; guideArm = performance.now(); toast('🏠', 'Guide', "Couldn't load the guide — press again for your profile", false, 2200); };
     (document.head || document.documentElement).appendChild(s);

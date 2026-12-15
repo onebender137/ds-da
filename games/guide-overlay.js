@@ -2,8 +2,9 @@
  *
  * Lazy-loaded by gamepad.js on the FIRST Guide/R3-in-run press (NOT on page
  * load). Opens a 360px slide-in panel on the right, over the (paused) game:
- *   you (handle + avatar) · friends online (+ JOIN) · unread + latest thread
- *   (+ quick-chat chips) · Profile / Arcade hall / Resume.
+ *   you (handle + avatar) · friends online (+ JOIN) · the hall (the newest
+ *   shoutbox posts, ★ #1 banners included) · Leaderboards / Profile / Arcade
+ *   hall / Resume.
  *
  * Contract (consumed by gamepad.js):
  *   window.DSDAGuide.open({ wePaused, resume, goProfile })
@@ -14,11 +15,13 @@
  * While open, the panel EATS the pad (page-mode style spatial focus); the
  * game gets nothing. Close = B or Resume -> resumes ONLY if wePaused.
  *
- * Data (fetched on open, cached 30 s): /api/friends + /api/inbox/count +
- * /api/messages. Logged out = "Sign in on your profile" + hall/resume only.
- * Any endpoint 404/fail = that section hides, no errors thrown.
+ * Data (fetched on open, cached 30 s): /api/friends (signed in) + the public
+ * /api/shoutbox (everyone; the bare GET is the Worker's 5 s edge-cached read,
+ * the same one the hall polls). Dec 15: the hall feed replaced the old
+ * "latest DM thread" preview (Bender: it always showed some old message).
+ * Any endpoint 404/fail = that section says so, no errors thrown.
  *
- * XSS line: message bodies + every user string go through textContent only.
+ * XSS line: post text + every user string go through textContent only.
  * Handles are [a-z0-9_-] but are escaped anyway.
  */
 (function () {
@@ -29,19 +32,7 @@
   var TOKEN_KEY = 'dsda-token';
   var ACC_KEY = 'dsda-account';
   var CACHE_MS = 30000;
-  var QUICK = { gg: 'GG 🤝', rematch: 'Rematch?', beat: 'Beat that 😤', nice: 'Nice run!',
-    lol: 'LOL', brb: 'BRB', on: 'Hop on?', ty: 'Thanks for the tip 💸' };
-  // System-message preview text (same shapes as arcade-messages.js msSystemText):
-  // the body is a JSON string {type, from_name, amount, game, ...}. textContent-safe.
-  function sysText(body) {
-    try {
-      var o = JSON.parse(body);
-      if (o && o.type === 'tip') return '💸 ' + (o.from_name || 'A friend') + ' tipped you ' + (o.amount || 0) + ' sats';
-      if (o && o.type === 'challenge') return '🎮 ' + (o.from_name || 'A friend') + ' invited you to ' + (o.game || 'a challenge');
-      if (o && o.type === 'bounty') return '🏆 ' + (o.from_name || 'A friend') + ' won a bounty';
-      return String(body || '');
-    } catch (e) { return String(body || ''); }
-  }
+  var HALL_N = 5; // newest hall posts shown (one or two lines each on a phone)
   var PRESETS = { frog: '🐸', dragon: '🐉', cat: '🐱', beaver: '🦫', elf: '🧝', bomb: '💣', ghost: '👻', robot: '🤖',
     fox: '🦊', alien: '👽', wrench: '🔧', star: '🌟', coin: '🪙', map: '🗺️', joystick: '🕹️', crown: '👑', runner: '🏃',
     hundred: '💯', diver: '🤿', fire: '🔥', comet: '☄️' };
@@ -79,7 +70,7 @@
     return el;
   }
 
-  var state = { open: false, ctx: null, panel: null, focusEl: null, leave: null, data: { t: 0, friends: null, inbox: null, threads: null } };
+  var state = { open: false, ctx: null, panel: null, focusEl: null, leave: null, data: { t: 0, friends: null, shout: null } };
 
   // ---- CSS (injected once) ----
   function injectCSS() {
@@ -107,13 +98,11 @@
       '.gd-btn{font:600 12px/1 ui-monospace,monospace;letter-spacing:.04em;color:#0d2b3d;background:#6cffb2;border:none;border-radius:8px;padding:8px 12px;cursor:pointer}' +
       '.gd-btn.sec{background:rgba(108,255,178,.12);color:#6cffb2;border:1px solid rgba(108,255,178,.4)}' +
       '.gd-btn.join{padding:6px 10px;font-size:11px}' +
-      '.gd-thread{padding:8px 10px;border:1px solid rgba(108,255,178,.2);border-radius:10px;background:rgba(255,255,255,.02)}' +
-      '.gd-thread .top{display:flex;align-items:center;gap:8px;margin-bottom:6px}' +
-      '.gd-thread .top .nm{flex:1;font-weight:700;font-size:13px}' +
-      '.gd-thread .top .un{font-size:10px;font-weight:800;color:#0d2b3d;background:#ffd54a;border-radius:999px;padding:2px 7px}' +
-      '.gd-thread .msg{font-size:12px;color:#cfd8dc;white-space:pre-wrap;word-break:break-word}' +
-      '.gd-chips{display:flex;flex-wrap:wrap;gap:6px}' +
-      '.gd-chip{font:600 11px/1 ui-monospace,monospace;color:#eaf6ff;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:7px 11px;cursor:pointer}' +
+      '.gd-hall{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid rgba(108,255,178,.2);border-radius:10px;background:rgba(255,255,255,.02)}' +
+      '.gd-sh{font-size:12px;line-height:1.4;color:#cfd8dc;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}' +
+      '.gd-sh .nm{font-weight:700;color:#ff8ad8;margin-right:6px}' +
+      '.gd-sh .tm{color:#5f7378;font-size:10px;margin-left:6px}' +
+      '.gd-sh.sys{color:#ffd54a;font-weight:700;padding:4px 6px;border:1px solid rgba(255,213,74,.35);border-radius:8px;background:rgba(255,213,74,.06)}' +
       '.gd-actions{display:flex;flex-direction:column;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid rgba(108,255,178,.2)}' +
       '.gd-actions .gd-btn{padding:12px;font-size:13px}' +
       '.gd-sigin{width:100%;padding:12px;font:600 12px/1.3 ui-monospace,monospace;letter-spacing:.03em;color:#6cffb2;background:rgba(108,255,178,.06);border:1px dashed rgba(108,255,178,.45);border-radius:10px;text-align:center;cursor:pointer}' +
@@ -175,11 +164,11 @@
     fsec.appendChild(el('div', 'gd-empty', 'Loading…'));
     body.appendChild(fsec);
 
-    // MESSAGES
-    var msec = el('div', 'gd-sec'); msec.id = 'gd-msgs';
-    msec.appendChild(el('div', 'lbl', 'Messages'));
-    msec.appendChild(el('div', 'gd-empty', 'Loading…'));
-    body.appendChild(msec);
+    // THE HALL (shoutbox feed)
+    var hsec = el('div', 'gd-sec'); hsec.id = 'gd-hall';
+    hsec.appendChild(el('div', 'lbl', '📣 The hall'));
+    hsec.appendChild(el('div', 'gd-empty', 'Loading…'));
+    body.appendChild(hsec);
 
     // ACTIONS
     var act = el('div', 'gd-actions');
@@ -209,18 +198,18 @@
   function fresh() { return state.data.t && (Date.now() - state.data.t) < CACHE_MS; }
   function loadData() {
     if (fresh()) { renderData(); return; }
-    var me = acc();
-    if (!me || !tok()) { state.data = { t: Date.now(), friends: null, inbox: null, threads: null, anon: true }; renderData(); return; }
-    var f = api('/friends', 'GET').then(function (r) { state.data.friends = r.ok ? r.j : null; });
-    var i = api('/inbox/count', 'GET').then(function (r) { state.data.inbox = r.ok ? r.j : null; });
-    var m = api('/messages', 'GET').then(function (r) { state.data.threads = r.ok ? (r.j && r.j.threads) || [] : null; });
-    Promise.all([f, i, m]).then(function () { state.data.t = Date.now(); renderData(); }).catch(function () { state.data.t = Date.now(); renderData(); });
+    var me = acc(), anon = !me || !tok();
+    state.data = { t: 0, friends: null, shout: null, anon: anon };
+    // the hall is public: read it signed in or not (bare GET = the Worker's edge-cached page)
+    var h = api('/shoutbox', 'GET').then(function (r) { state.data.shout = r.ok && r.j && Array.isArray(r.j.posts) ? r.j.posts : null; });
+    var f = anon ? null : api('/friends', 'GET').then(function (r) { state.data.friends = r.ok ? r.j : null; });
+    Promise.all([h, f]).then(function () { state.data.t = Date.now(); renderData(); }).catch(function () { state.data.t = Date.now(); renderData(); });
   }
 
   function renderData() {
     var d = state.data;
     var fsec = state.panel.querySelector('#gd-friends');
-    var msec = state.panel.querySelector('#gd-msgs');
+    var hsec = state.panel.querySelector('#gd-hall');
     // FRIENDS
     fsec.innerHTML = '';
     fsec.appendChild(el('div', 'lbl', 'Friends online'));
@@ -245,53 +234,33 @@
         fsec.appendChild(row);
       });
     }
-    // MESSAGES
-    msec.innerHTML = '';
-    msec.appendChild(el('div', 'lbl', 'Messages'));
-    if (d.anon) { msec.appendChild(el('div', 'gd-empty', 'Sign in to see your messages')); }
-    else if (!d.threads) { msec.appendChild(el('div', 'gd-empty', 'Messages unavailable')); }
-    else if (!d.threads.length) { msec.appendChild(el('div', 'gd-empty', 'No conversations yet')); }
+    // THE HALL — newest HALL_N posts, oldest first (reads like the room itself)
+    hsec.innerHTML = '';
+    hsec.appendChild(el('div', 'lbl', '📣 The hall'));
+    if (!d.shout) { hsec.appendChild(el('div', 'gd-empty', 'The hall is unavailable right now')); }
+    else if (!d.shout.length) { hsec.appendChild(el('div', 'gd-empty', 'Quiet in the hall')); }
     else {
-      var latest = d.threads[0]; // sorted most-recent first
-      var un = (d.inbox && d.inbox.unread_messages) || 0;
-      var th = el('div', 'gd-thread');
-      var top = el('div', 'top');
-      top.appendChild(avatarEl({ id: latest.id, handle: latest.handle, avatar: latest.avatar }, 'sm'));
-      top.appendChild(el('span', 'nm', latest.handle));
-      if (un > 0) top.appendChild(el('span', 'un', String(un) + ' new'));
-      th.appendChild(top);
-      if (latest.last && latest.last.body != null) {
-        var L = latest.last;
-        // kind 'quick' → the chip label; 'system' → the 💸/🎮/🏆 summary; else the text.
-        // Prefix "You: " when it's our own last message. textContent only (XSS-safe).
-        var ptxt = L.kind === 'quick' ? (QUICK[L.body] || L.body) : (L.kind === 'system' ? sysText(L.body) : String(L.body));
-        if (L.mine) ptxt = 'You: ' + ptxt;
-        th.appendChild(el('div', 'msg', ptxt));
-      }
-      msec.appendChild(th);
-      // quick-chat chips -> reply to the latest thread
-      var chips = el('div', 'gd-chips');
-      Object.keys(QUICK).forEach(function (k) {
-        var c = el('button', 'gd-chip', QUICK[k]);
-        c.setAttribute('data-gd', 'quick');
-        c.setAttribute('data-key', k);
-        c.setAttribute('data-to', latest.id);
-        c.addEventListener('click', function () { sendQuick(k, latest.id); });
-        chips.appendChild(c);
+      var box = el('div', 'gd-hall');
+      d.shout.slice(0, HALL_N).reverse().forEach(function (p) {
+        var row = el('div', 'gd-sh' + (p.is_system ? ' sys' : ''));
+        if (!p.is_system) row.appendChild(el('span', 'nm', p.handle || 'player'));
+        row.appendChild(document.createTextNode(String(p.text || '')));
+        row.appendChild(el('span', 'tm', ago(p.created_at)));
+        box.appendChild(row);
       });
-      msec.appendChild(chips);
+      hsec.appendChild(box);
     }
+    var go = el('button', 'gd-btn sec', '📣 Open the hall');
+    go.setAttribute('data-gd', 'shout');
+    go.addEventListener('click', function () { askLeave('shout'); });
+    hsec.appendChild(go);
+  }
+  function ago(ts) {
+    var m = Math.floor((Date.now() - Number(ts || 0)) / 6e4);
+    if (!(m >= 1)) return 'now'; if (m < 60) return m + 'm';
+    var h = Math.floor(m / 60); return h < 24 ? h + 'h' : Math.floor(h / 24) + 'd';
   }
 
-  function sendQuick(key, toId) {
-    function t(emoji, title, msg, dur) { try { if (window.DSDA && window.DSDA.toast) window.DSDA.toast(emoji, title, msg, true, dur); } catch (e) {} }
-    api('/messages/' + encodeURIComponent(toId), 'POST', { kind: 'quick', body: key })
-      .then(function (r) {
-        if (r.ok) t('💬', 'SENT', QUICK[key], 2600);
-        else if (r.status === 429) t('💬', 'Slow down', 'Rate limited — try again in a sec', 3000);
-        else t('💬', "Couldn't send", (r.j && r.j.error) || 'Message failed', 3000);
-      }).catch(function () { t('💬', "Couldn't send", 'Network error', 3000); });
-  }
   function doLeave() {
     var lv = state.leave; state.leave = null;
     var c = state.panel.querySelector('.gd-confirm'); if (c) c.remove();
@@ -299,6 +268,7 @@
       if (!lv) return;
       if (lv.kind === 'profile') { state.ctx && state.ctx.goProfile && state.ctx.goProfile(); }
       else if (lv.kind === 'hall') { location.href = '/games/'; }
+      else if (lv.kind === 'shout') { location.href = '/games/?shout=1'; }   // the hall, room open
       else if (lv.kind === 'join') {
         // Shared helper so non-standard cabinet paths (popper → machine-elves.html)
         // and mode-suffixed ids (checkmate_gauntlet → checkmate) land correctly.
@@ -398,8 +368,8 @@
     if (gd === 'boards') { openBoards(); return; }
     if (gd === 'profile') { askLeave('profile'); return; }
     if (gd === 'hall') { askLeave('hall'); return; }
+    if (gd === 'shout') { askLeave('shout'); return; }
     if (gd === 'join') { askLeave('join', f.getAttribute('data-game')); return; }
-    if (gd === 'quick') { sendQuick(f.getAttribute('data-key'), f.getAttribute('data-to')); return; }
     if (gd === 'leave-yes') { doLeave(); return; }
     if (gd === 'leave-no') { cancelLeave(); return; }
     // fallback: click
