@@ -118,7 +118,10 @@
 //       playing, play/pause, volume, station tiles); the header 📻 opens it on
 //       the hub + leaderboards (radio.js v14, nav-radio.js v1, site-bar.js v5,
 //       style.css 2.1.0, gamepad.js v43: hold Select = station box).
-const CACHE = 'dsda-arcade-v107';
+// v108: 137 cabinet — shared gamepad/arcade-social wiring + hall/hall-home
+//       entries (gamepad.js v44: 137 CABS, arcade-social.js v33, 137 uses the
+//       round 📻 radio like the other cabinets).
+const CACHE = 'dsda-arcade-v108';
 const CORE = [
   './',
   './manifest.webmanifest',
