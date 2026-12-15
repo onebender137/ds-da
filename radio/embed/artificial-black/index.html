@@ -116,20 +116,26 @@
   function setupAudioCtx(){if(audioCtx)return;audioCtx=new(window.AudioContext||window.webkitAudioContext)();
     analyser=audioCtx.createAnalyser();analyser.fftSize=128;srcNode=audioCtx.createMediaElementSource(audio);
     srcNode.connect(analyser);analyser.connect(audioCtx.destination);}
-  function clockIdx(){const elapsed=(Date.now()/1000-manifest.epoch)%manifest.totalDuration;let acc=0;
-    for(let i=0;i<manifest.program.length;i++){acc+=manifest.program[i].duration;if(elapsed<acc)return i;}
-    return 0;}
+  function clockPos(){const elapsed=(Date.now()/1000-manifest.epoch)%manifest.totalDuration;
+    let acc=0;
+    for(let i=0;i<manifest.program.length;i++){acc+=manifest.program[i].duration;
+      if(elapsed<acc)return{idx:i,offset:elapsed-(acc-manifest.program[i].duration)};}
+    return{idx:0,offset:0};}
+  function clockIdx(){return clockPos().idx;}
   async function loadManifest(){try{const resp=await fetch(MANIFEST,{cache:'no-store'});manifest=await resp.json();
     curIdx=clockIdx();if(curIdx<0)curIdx=0;}catch(e){console.error('Manifest load failed',e);}}
-  function playIdx(idx){if(!manifest)return;curIdx=idx;const item=manifest.program[idx];
+  function playIdx(idx,offset=0){if(!manifest)return;curIdx=idx;const item=manifest.program[idx];
     // track urls in the manifest are relative to the MANIFEST's directory
     // (/radio/stations/artificial-black/), not to this embed page
-    audio.src=new URL(item.url,MANIFEST_URL).href;audio.currentTime=0;nowTrack.textContent=item.title;
+    audio.src=new URL(item.url,MANIFEST_URL).href;audio.currentTime=offset;nowTrack.textContent=item.title;
     nowArtist.textContent=item.artist||(item.type==='announcement'?'Artificial Black FM':'');
     if(item.credit)creditBox.innerHTML=item.credit+'<br>Host: bm_lewis (Kokoro TTS) &middot; DSDA Radio Network';
     audio.play().then(()=>{playing=true;btnPlay.innerHTML='&#10074;&#10074;';
       if(window.gtag)gtag('event','play',{station:'artificial-black',embed:true,track:item.title});}).catch(e=>{console.warn('Play failed',e);});}
-  audio.addEventListener('ended',()=>{playIdx(clockIdx());});
+  // No-skip drift guard: when a track ends, re-seek to the shared clock's
+  // position — including the offset WITHIN the track — so a listener who
+  // joined mid-song resyncs to the broadcast instead of falling behind.
+  audio.addEventListener('ended',()=>{const p=clockPos();playIdx(p.idx,p.offset);});
   audio.addEventListener('timeupdate',()=>{const m=Math.floor(audio.currentTime/60),s=Math.floor(audio.currentTime%60);
     timeDisplay.textContent=`${m}:${s.toString().padStart(2,'0')}`;});
   function togglePlay(){if(!playing){setupAudioCtx();if(audioCtx.state==='suspended')audioCtx.resume();
