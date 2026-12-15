@@ -109,7 +109,10 @@
 // v104: daily boards on the leaderboards page (Daily #N tab, loads
 //       dailies.js v1), MYCO MERGE "Arcade" default mode, guide overlay shows
 //       the hall feed (guide-overlay.js v7, gamepad.js v41 everywhere).
-const CACHE = 'dsda-arcade-v104';
+// v105: the hall's phone pill row becomes the dock (solid bottom bar, 5 big
+//       slots, Grid + GFX in the record strip, pad keycaps); shoutbox.js v4
+//       builds its Shout button as icon + label spans for it.
+const CACHE = 'dsda-arcade-v105';
 const CORE = [
   './',
   './manifest.webmanifest',

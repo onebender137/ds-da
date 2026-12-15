@@ -340,7 +340,10 @@
     if (!host || document.getElementById('shoutBtn')) return;
     css();
     var b = el('button'); b.id = 'shoutBtn'; b.type = 'button'; b.title = 'The hall shoutbox';
-    b.textContent = '📣 Shout'; b.appendChild(el('i', 'sd'));
+    // icon + label spans: the phone dock stacks them; X keycap shows while a pad is in use
+    var ic = el('span', 'dki'); ic.textContent = '📣'; var lb = el('span', 'dkl'); lb.textContent = 'Shout';
+    var gl = el('span', 'dk-gl'); gl.textContent = 'X'; gl.setAttribute('aria-hidden', 'true');
+    b.appendChild(ic); b.appendChild(document.createTextNode(' ')); b.appendChild(lb); b.appendChild(el('i', 'sd')); b.appendChild(gl);
     b.onclick = open;
     var after = document.getElementById('lbLink');
     if (after && after.nextSibling) host.insertBefore(b, after.nextSibling); else host.appendChild(b);
