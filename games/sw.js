@@ -112,7 +112,9 @@
 // v105: the hall's phone pill row becomes the dock (solid bottom bar, 5 big
 //       slots, Grid + GFX in the record strip, pad keycaps); shoutbox.js v4
 //       builds its Shout button as icon + label spans for it.
-const CACHE = 'dsda-arcade-v105';
+// v106: the guide overlay's hall section gets a box + Send, so you can post
+//       to the hall mid-game (guide-overlay.js v8, gamepad.js v42 everywhere).
+const CACHE = 'dsda-arcade-v106';
 const CORE = [
   './',
   './manifest.webmanifest',
