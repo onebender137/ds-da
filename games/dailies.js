@@ -47,7 +47,7 @@
     { id: 'myco-merge', title: 'Daily Jar', goal: 'Same jar for everyone · best run counts', play: 'myco-merge/?daily=1', board: true },
     { id: 'links', title: 'Daily Pin', goal: 'One shot · closest to the cup', play: 'links/?daily=1', board: true, fmt: pinFmt,
       local: function (k) { var v = ls('links_pin_' + k); return v ? { score: +v.s || 0 } : null; } },
-    { id: 'angry-nerds', title: 'Daily Challenge', goal: 'Clear today’s lab · same level for everyone', play: 'angry-nerds/?daily=1', clock: 'utc' },
+    { id: 'angry-nerds', title: 'Daily Challenge', goal: 'Clear today’s lab · same level for everyone', play: 'angry-nerds/?daily=1' },
     { id: '137', title: 'Daily 137', goal: 'Same numbers for everyone · first go counts', play: '137/?daily=1', board: true }
   ];
 
