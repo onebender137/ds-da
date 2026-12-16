@@ -405,19 +405,38 @@
     if (m.seat !== V.mySeat && m.shot.path && m.shot.path.length > 1) {
       var cab = cabinet();
       if (cab && cab.G) {
+        // Watcher: play back the relayed path via setInterval (~30 Hz).
+        // Blend the last 10% toward the DO's authoritative restPos.
         cab.G._oppPath = m.shot.path;
-        cab.G._oppPathStart = performance.now();
+        cab.G._oppPathIdx = 0;
         cab.G._oppPathPlaying = true;
         cab.G._oppPathDone = false;
         cab.G._oppRestPos = m.restPos || null;
-        // Launch the opponent's ball from the shot input (initial velocity
-        // for the visual). The path playback overrides the position each
-        // frame, so the exact launch velocity only matters for the first
-        // frame's direction.
         try { lkv.replayShot(m.shot); } catch (e) {}
-        // Clear rest so the loop()'s opp path playback branch runs
-        // (replayShot→launchShot restores rest=true from pre-shot state).
         if (cab.G.opp) { cab.G.opp.rest = false; cab.G.opp.landed = false; }
+        if (cab.G._oppPathTimer) clearInterval(cab.G._oppPathTimer);
+        cab.G._oppPathTimer = setInterval(function () {
+          if (!cab.G._oppPathPlaying || cab.G._oppPathDone) return;
+          cab.G._oppPathIdx++;
+          if (cab.G._oppPathIdx >= cab.G._oppPath.length) {
+            cab.G._oppPathIdx = cab.G._oppPath.length - 1;
+            cab.G._oppPathPlaying = false; cab.G._oppPathDone = true;
+            clearInterval(cab.G._oppPathTimer); cab.G._oppPathTimer = null;
+          }
+          var pos = cab.G._oppPath[cab.G._oppPathIdx];
+          var t = cab.G._oppPathIdx / cab.G._oppPath.length;
+          if (t > 0.9 && cab.G._oppRestPos) {
+            var blend = (t - 0.9) / 0.1;
+            cab.G.opp.p.set(pos.x + (cab.G._oppRestPos.x - pos.x) * blend, pos.y, pos.z + (cab.G._oppRestPos.z - pos.z) * blend);
+          } else {
+            cab.G.opp.p.set(pos.x, pos.y, pos.z);
+          }
+          if (cab.G._oppPathDone) {
+            if (cab.G._oppRestPos) cab.G.opp.p.set(cab.G._oppRestPos.x, cab.G.opp.p.y, cab.G._oppRestPos.z);
+            cab.G.opp.v.set(0, 0, 0); if (cab.G.opp.w) cab.G.opp.w.set(0, 0, 0);
+            cab.G.opp.rest = true; cab.G.opp.landed = true;
+          }
+        }, 33);
       }
     }
     // Both seats: update game state from the DO (turn, hole, strokes, etc.)
