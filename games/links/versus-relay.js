@@ -114,6 +114,19 @@
   function cabinet() { return window.__lk || null; }
   function lkVs() { return window.__lkVs || null; }
   function send(o) { if (V.ws && V.ws.readyState === 1) V.ws.send(JSON.stringify(o)); }
+  /** Periodic client→DO ping on setTimeout (NOT rAF) — survives a slow /
+   *  backgrounded tab. Keeps the WebSocket alive so the DO doesn't mark
+   *  the seat away. 5 s period is well within the 20 s AWAY_GRACE_MS. */
+  var _pingT = null;
+  function startPingTimer() {
+    if (_pingT) clearInterval(_pingT);
+    _pingT = setInterval(function () {
+      if (V.ws && V.ws.readyState === 1 && V.active) {
+        send({ t: 'ping' });
+        V.lastPing = Date.now();
+      }
+    }, 5000);
+  }
   // Client-side telemetry for the DO's post-mortem log (net_event frame,
   // logged and ignored by the DO). Events fired while the socket is dead
   // are queued and flushed on the next open, so a reconnect is visible
@@ -164,7 +177,7 @@
     var ws;
     try { ws = new WebSocket(url); } catch (e) { return; }
     V.ws = ws;
-    ws.onopen = function () { if (V.ws !== ws) return; V.lastPing = Date.now(); V._reconT = null; if (V._netQ) { V._netQ.forEach(function (p) { try { ws.send(JSON.stringify(p)); } catch (e) {} }); V._netQ = []; } };
+    ws.onopen = function () { if (V.ws !== ws) return; V.lastPing = Date.now(); V._reconT = null; if (V._netQ) { V._netQ.forEach(function (p) { try { ws.send(JSON.stringify(p)); } catch (e) {} }); V._netQ = []; } startPingTimer(); };
     ws.onmessage = function (ev) { if (V.ws !== ws) return; var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
     ws.onclose = function (ev) { if (V.ws !== ws) return; onSocketClose(ev); };
     ws.onerror = function () {
@@ -444,15 +457,29 @@
     V.syncedSeq = m.shot.shotN;
     applyState(m);
     // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
-    //    so the phase never leaves 'FLIGHT'. Move it now: 'DONE' if the hole
-    //    is complete, 'AIM' otherwise (next striker can swing).
+    //    so the phase never leaves 'FLIGHT'. Move it now:
+    //    - 'DONE' if the hole is complete (both screens advance to next hole)
+    //    - 'AIM' ONLY on the seat the DO says is up; the other screen stays
+    //      in a watching state (controls off, "Viewing" banner via myTurn=false)
     var cab2 = cabinet();
     if (cab2 && cab2.G) {
       if (m.holeResult) {
         cab2.G.phase = 'DONE';
-      } else {
+        // Explicit next-hole advance: re-tee from the DO's positions.
+        // After hole 9 the match is over (DO sends 'result').
+        setTimeout(function () {
+          var c2 = cabinet();
+          if (c2 && c2.G && c2.G.phase === 'DONE') {
+            if (lkv && lkv.hole) lkv.hole(c2.G.holeIdx + 1);
+            if (c2.G) c2.G.phase = 'AIM';
+          }
+        }, 500);
+      } else if (m.turn === V.mySeat) {
         cab2.G.phase = 'AIM';
       }
+      // Watcher: phase stays as-is (FLIGHT → will be overridden by the
+      // next shot_result). Controls are gated by G.vs.myTurn (set by
+      // applyState above), so the watcher's swing UI is already off.
     }
     if (m.holeResult) {
       var w = m.holeResult.winner;
