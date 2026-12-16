@@ -37,15 +37,20 @@
 <body>
 <div id="radioBox"></div>
 <button class="popout" id="btnPop" type="button" title="Open in a window" aria-label="Open in a window">&#8599;</button>
-<script src="/radio/radio.js?v=15"></script>
+<script src="/radio/radio.js?v=19"></script>
 <script>
 (function(){
   const POPOUT_WIN = 'dsda-radio-net';
-  const isPopout = new URLSearchParams(location.search).get('popout') === '1';
+  const q = new URLSearchParams(location.search);
+  const isPopout = q.get('popout') === '1';
+  // ?station=<id> is explicit (the popout passes the station the shopper was
+  // on) and beats saved state; defaultStation is the fallback (113.7).
+  const explicitStation = q.get('station');
   DSDARadio.init({
     mount: 'radioBox',
     manifest: '/radio/stations.json',
-    persistent: true,
+    inline: true,
+    station: explicitStation || undefined,
     defaultStation: 'artificial-black'
   });
   const btnPop = document.getElementById('btnPop');
@@ -53,7 +58,8 @@
   btnPop.addEventListener('click', (e) => {
     e.stopPropagation();
     DSDARadio.pause();   // don't double up: in-frame audio stops, popout carries on
-    window.open('/radio/embed/?popout=1', POPOUT_WIN, 'width=420,height=300');
+    const id = DSDARadio.manifest.stations[DSDARadio.station].id;
+    window.open('/radio/embed/?popout=1&station=' + encodeURIComponent(id), POPOUT_WIN, 'width=420,height=320');
     if (window.gtag) gtag('event', 'popout', { surface: 'dsda_radio' });
   });
 })();

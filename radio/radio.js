@@ -116,6 +116,14 @@ const DSDARadio = {
     // there is no restorable saved state (embed pages). Unknown id -> the
     // current default behaviour. No effect for pages that don't pass it.
     this.defaultStation = opts.defaultStation || null;
+    // station: explicit station id (e.g. from ?station= on the embed).
+    // Beats restorable saved state — the popout passes the station the
+    // shopper was on. No effect for pages that don't pass it.
+    this.stationOpt = opts.station || null;
+    // inline: render the compact station box straight into the mount
+    // (always open, no fab, no overlay positioning, no auto-refold).
+    // Embed pages only — pages that don't pass it are untouched.
+    this.inline = !!opts.inline;
     // navTrigger: the page's header "📻" (a.nav-radio) opens the station box and
     // the corner button hides — one radio button per page (hub + leaderboards).
     this._navSel = opts.navTrigger ? (typeof opts.navTrigger === 'string' ? opts.navTrigger : '.nav a.nav-radio') : null;
@@ -156,12 +164,16 @@ const DSDARadio = {
   async _restoreState() {
     let s = null;
     try { s = JSON.parse(localStorage.getItem('dsda_radio_state') || 'null'); } catch (e) {}
-    let i = -1, hasSaved = false;
-    if (s && s.playing && this.manifest && Date.now() - (s.t || 0) <= 30 * 60 * 1000) {
+    let i = -1, hasSaved = false, fromExplicit = false;
+    if (this.stationOpt) {
+      i = this.manifest.stations.findIndex(st => st.id === this.stationOpt);
+      if (i >= 0) fromExplicit = true;   // explicit param beats saved state
+    }
+    if (!fromExplicit && s && s.playing && this.manifest && Date.now() - (s.t || 0) <= 30 * 60 * 1000) {
       i = this.manifest.stations.findIndex(st => String(st.frequency || st.name) === s.key);
       hasSaved = i >= 0;
     }
-    if (!hasSaved && this.defaultStation) {
+    if (!fromExplicit && !hasSaved && this.defaultStation) {
       // No restorable state: the defaultStation option (embed pages) tunes to
       // the given station. Unknown id -> current default behaviour.
       i = this.manifest.stations.findIndex(st => st.id === this.defaultStation);
@@ -181,6 +193,7 @@ const DSDARadio = {
     } else {
       this.track = 0;
     }
+    this.render();   // pre-tap label: show the tuned station before the first tap
     // some browsers leave Web Audio's resume() pending (not rejected) until a tap, so don't wait forever
     const done = await Promise.race([this._loadAndPlay().then(() => true), new Promise(r => setTimeout(() => r(false), 2500))]);
     const suspended = () => !!(this.ctx && this.ctx.state === 'suspended');
@@ -206,7 +219,7 @@ const DSDARadio = {
   },
 
   buildUI() {
-    if (this.compact) { this._buildCompact(); return; }
+    if (this.compact || this.inline) { this._buildCompact(); return; }
     const el = this.el;
     el.innerHTML = '';
     el.classList.add('dsda-radio');
@@ -300,6 +313,7 @@ const DSDARadio = {
   // FOLD: collapse the radio to a compact header pill (saves screen space).
   // Collapsed by default; opening it auto-refolds after 6s.
   toggleFold() {
+    if (this.inline) return;   // inline box is always open
     if (!this.el) return;
     if (this.compact) { if (this.isOpen()) this.closePanel(); else this.openPanel(); return; }
     const folded = this.el.classList.toggle('folded');
@@ -322,9 +336,12 @@ const DSDARadio = {
   _buildCompact() {
     const el = this.el;
     el.innerHTML = '';
-    el.classList.add('dsda-radio', 'dsda-radio-compact');
+    el.classList.add('dsda-radio', this.inline ? 'dsda-radio-inline' : 'dsda-radio-compact');
     // the button keeps the .radio-head class: pages that open the dial from
     // their own UI (the profile's in-dash radio) click .radio-head
+    if (this.inline) {
+      this.els.fab = null;   // inline: the box IS the mount — no 📻 button
+    } else {
     const fab = document.createElement('button');
     fab.type = 'button';
     fab.className = 'radio-head radio-fab';
@@ -336,6 +353,7 @@ const DSDARadio = {
     fab.addEventListener('click', () => this.toggleFold());
     el.appendChild(fab);
     this.els.fab = fab;
+    }
 
     // ---- the station box ----
     const p = document.createElement('div');
@@ -343,7 +361,10 @@ const DSDARadio = {
     p.id = 'dsdaRadioPanel';
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', 'DSDA Radio');
-    p.hidden = true;
+    p.hidden = !this.inline;
+    if (this.inline) { p.classList.add('rp-inline', 'open'); this.el.appendChild(p); }
+    else document.body.appendChild(p);
+    this._panel = p;
     // STATIC structure only — station/track names go in as textContent (render)
     p.innerHTML =
       '<div class="rp-top">' +
@@ -432,9 +453,6 @@ const DSDARadio = {
       try { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) {}
       try { if (this.audio && this.audio.paused && this.playing && this.audio.src) this.audio.play().catch(() => {}); } catch (e) {}
     }, true);
-    document.body.appendChild(p);
-    this._panel = p;
-
     // stream audio element (same as the full player)
     this.audio = new Audio();
     this.audio.preload = 'auto';
@@ -461,10 +479,18 @@ const DSDARadio = {
     this.render();
   },
 
-  isOpen() { return !!(this._panel && this._panelOpen); },
+  isOpen() { if (this.inline) return !!this._panel; return !!(this._panel && this._panelOpen); },
 
   openPanel(opts = {}) {
     if (!this._panel) return;
+    if (this.inline) {
+      // inline: the box is already in the mount and always open — no
+      // positioning, no doc handlers, no auto-refold
+      this._panelOpen = true;
+      this._panel.classList.add('open');
+      this.render();
+      return;
+    }
     const p = this._panel;
     const fabShown = this.els.fab && this.els.fab.getClientRects().length > 0;
     this._anchor = opts.anchor || (fabShown ? this.els.fab : (this._navEl || this.els.fab));
@@ -512,6 +538,7 @@ const DSDARadio = {
   },
 
   closePanel() {
+    if (this.inline) return;   // inline box never closes
     const p = this._panel;
     if (!p || p.hidden || !this._panelOpen) return;
     this._panelOpen = false;
@@ -770,6 +797,20 @@ const DSDARadio = {
       'letter-spacing:normal;text-transform:none;-webkit-tap-highlight-color:transparent;}' +
       '.dsda-rp.open{opacity:1;transform:none;}' +
       '.dsda-rp[hidden]{display:none!important;}' +
+      // inline (embed pages): the box IS the mount — static flow, full width,
+      // always open, no overlay chrome
+      '.dsda-rp.rp-inline{position:static;width:100%;max-width:none;max-height:none;overflow:visible;' +
+      'opacity:1;transform:none;margin:0;border:0;border-radius:14px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;}' +
+      '.dsda-rp.rp-inline .rp-close{display:none;}' +
+      '#radioBox.dsda-radio.dsda-radio-inline{width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;' +
+      'padding:0!important;margin:0;background:none!important;border:0!important;}' +
+      // the full-mode strip rules target #radioBox.dsda-radio and would leak
+      // into the inline box (12px frequency labels collide at narrow widths)
+      // — pin the strip to the true compact look: 30px tall, dot labels, knob
+      '#radioBox.dsda-radio.dsda-radio-inline .radio-scale{height:30px!important;margin:2px 0 4px!important;}' +
+      '#radioBox.dsda-radio.dsda-radio-inline .radio-scale-track{top:11px!important;height:10px!important;}' +
+      '#radioBox.dsda-radio.dsda-radio-inline .radio-stn-label{top:13px!important;font-size:0!important;width:6px;height:6px;padding:0;' +
+      'border-radius:50%;background:rgba(255,255,255,.55)!important;}' +
       '.dsda-rp *{box-sizing:border-box;}' +
       '.dsda-rp button{font:inherit;color:inherit;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent;}' +
       '.dsda-rp button:focus{outline:none;}' +
@@ -969,7 +1010,7 @@ const DSDARadio = {
       if (this._panel) this._panel.style.setProperty('--radio-accent', c.station.accent);
       if (this._navEl) this._navEl.style.setProperty('--radio-accent', c.station.accent);
     }
-    if (this.compact) this._renderCompact(c);
+    if (this.compact || this.inline) this._renderCompact(c);
   },
 
   // ---- path selection -------------------------------------------------
