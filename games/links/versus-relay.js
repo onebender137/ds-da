@@ -443,6 +443,17 @@
     // 3. GAME STATE: update turn, hole, strokes from the DO.
     V.syncedSeq = m.shot.shotN;
     applyState(m);
+    // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
+    //    so the phase never leaves 'FLIGHT'. Move it now: 'DONE' if the hole
+    //    is complete, 'AIM' otherwise (next striker can swing).
+    var cab2 = cabinet();
+    if (cab2 && cab2.G) {
+      if (m.holeResult) {
+        cab2.G.phase = 'DONE';
+      } else {
+        cab2.G.phase = 'AIM';
+      }
+    }
     if (m.holeResult) {
       var w = m.holeResult.winner;
       var text = !w ? 'HOLE HALVED' : (w === V.mySeat ? 'HOLE WON' : 'HOLE LOST');
