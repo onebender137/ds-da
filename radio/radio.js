@@ -398,7 +398,7 @@ const DSDARadio = {
         '<div class="rp-right">' +
           '<div class="rp-lbl">STATIONS</div>' +
           '<div class="rp-list" role="list"></div>' +
-          '<a class="rp-all" href="/radio/stations/">All stations ↗</a>' +
+          (this.inline ? '<a class="rp-all" href="/radio/stations/" target="_blank" rel="noopener">All stations ↗</a>' : '<a class="rp-all" href="/radio/stations/">All stations ↗</a>') +
         '</div>' +
       '</div>';
     const q = (s) => p.querySelector(s);
@@ -811,6 +811,10 @@ const DSDARadio = {
       '#radioBox.dsda-radio.dsda-radio-inline .radio-scale-track{top:11px!important;height:10px!important;}' +
       '#radioBox.dsda-radio.dsda-radio-inline .radio-stn-label{top:13px!important;font-size:0!important;width:6px;height:6px;padding:0;' +
       'border-radius:50%;background:rgba(255,255,255,.55)!important;}' +
+      // full-mode knob rule (top:28px on a 64px strip) would sink the knob
+      // ~15px below the dot row — pin the knob line to the dot band (13-19px)
+      // so the glowing disc sits centered on the dots, like the compact box
+      '#radioBox.dsda-radio.dsda-radio-inline .radio-knob{top:11px!important;bottom:11px!important;}' +
       '.dsda-rp *{box-sizing:border-box;}' +
       '.dsda-rp button{font:inherit;color:inherit;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent;}' +
       '.dsda-rp button:focus{outline:none;}' +

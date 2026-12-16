@@ -26,6 +26,8 @@
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%;background:#0a0a0a;overflow:hidden}
+  /* popout window: the stacked box can exceed the 620px window — let it scroll */
+  body.rp-popout{overflow:auto}
   body{font-family:system-ui,sans-serif}
   #radioBox{width:100%}
   .popout{position:fixed;top:6px;right:6px;z-index:10;width:28px;height:28px;border-radius:6px;
@@ -37,7 +39,7 @@
 <body>
 <div id="radioBox"></div>
 <button class="popout" id="btnPop" type="button" title="Open in a window" aria-label="Open in a window">&#8599;</button>
-<script src="/radio/radio.js?v=19"></script>
+<script src="/radio/radio.js?v=21"></script>
 <script>
 (function(){
   const POPOUT_WIN = 'dsda-radio-net';
@@ -54,14 +56,30 @@
     defaultStation: 'artificial-black'
   });
   const btnPop = document.getElementById('btnPop');
-  if (isPopout) btnPop.style.display = 'none';
+  if (isPopout) {
+    btnPop.style.display = 'none';
+    document.body.classList.add('rp-popout');
+  }
   btnPop.addEventListener('click', (e) => {
     e.stopPropagation();
     DSDARadio.pause();   // don't double up: in-frame audio stops, popout carries on
     const id = DSDARadio.manifest.stations[DSDARadio.station].id;
-    window.open('/radio/embed/?popout=1&station=' + encodeURIComponent(id), POPOUT_WIN, 'width=420,height=320');
+    window.open('/radio/embed/?popout=1&station=' + encodeURIComponent(id), POPOUT_WIN, 'width=420,height=620');
     if (window.gtag) gtag('event', 'popout', { surface: 'dsda_radio' });
   });
+  // AUTO-HEIGHT: tell the parent iframe to size itself to the box (the box is
+  // ~600px stacked at 320 wide, ~280px two-column at 600+). The shop snippet
+  // listens for {dsdaRadioHeight} and sets the frame height.
+  const boxEl = document.getElementById('radioBox');
+  function sendH() {
+    try {
+      const h = Math.ceil(boxEl.getBoundingClientRect().height);
+      if (h > 0 && window.parent !== window) window.parent.postMessage({ dsdaRadioHeight: h }, '*');
+    } catch (e) {}
+  }
+  if (window.ResizeObserver) new ResizeObserver(sendH).observe(boxEl);
+  window.addEventListener('load', () => setTimeout(sendH, 400));  // after first render
+  setTimeout(sendH, 2000);
 })();
 </script>
 </body>
