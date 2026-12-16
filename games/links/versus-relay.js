@@ -532,7 +532,7 @@
       // state — a position-only desync can sit between state frames (the
       // opponent's ball just rested, my turn is coming); this catches it
       // within one tick instead of waiting for the next state frame.
-      if (V.state) checkPosDrift(V.state);
+      if (V.state) { /* checkPosDrift removed — DO-authoritative restPos */ }
       // 1500 ms, not 2000: setTimeout(2000) can fire at EXACTLY 2000 ms
       // (Chrome timer precision), and the reject's applyState set stateStamp
       // milliseconds before the arm — so a `> 2000` test is a coin flip that
@@ -616,30 +616,8 @@
    *  resting balls meters apart. Called from applyState AND the watchdog
    *  tick (every ~2 s) so a drift is caught within one tick, not only on
    *  the next state frame. */
-  function checkPosDrift(m) {
-    if (!m || !m.lastPos || V.resyncing) return false;
-    var lk = cabinet();
-    var Gs = lk && lk.G;
-    if (!Gs || Gs.screen !== 'play' || !Gs.opp) return false;
-    var oppSeat = V.mySeat === 'A' ? 'B' : 'A';
-    var lpO = m.lastPos[oppSeat], bO = Gs.opp;
-    var lpM = m.lastPos[V.mySeat], bM = Gs.ball;
-    var drift =
-      (bO.rest && lpO && (Math.abs(bO.p.x - lpO.x) > 0.3 || Math.abs(bO.p.z - lpO.z) > 0.3)) ||
-      (bM.rest && lpM && (Math.abs(bM.p.x - lpM.x) > 0.3 || Math.abs(bM.p.z - lpM.z) > 0.3));
-    if (drift) {
-      // Logged so we can see whether the source fix (simDt catch-up in the
-      // cabinet loop) has made this safety net redundant: if this never
-      // fires in a real match, the drift snap is no longer load-bearing.
-      console.log('[vs] POS_DRIFT snap: seq=' + m.shotSeq +
-        ' oppΔ=(' + (bO && lpO ? (bO.p.x - lpO.x).toFixed(2) + ',' + (bO.p.z - lpO.z).toFixed(2) : '?') + ')' +
-        ' meΔ=(' + (bM && lpM ? (bM.p.x - lpM.x).toFixed(2) + ',' + (bM.p.z - lpM.z).toFixed(2) : '?') + ')');
-      netEvent('pos_drift', 'seq=' + m.shotSeq + ' forcing resync');
-      resyncHole(m, true);
-      renderVsHud();
-    }
-    return drift;
-  }
+  /* checkPosDrift removed — the DO's restPos is now authoritative; the
+     watcher blends to it during path playback. No mid-game position snaps. */
 
   function applyState(m) {
     if (!m || m.hole === undefined) return;
@@ -659,7 +637,6 @@
     // match; ticks only act when stateStamp is stale.
     var lk = cabinet();
     if (lk && lk.G && lk.G.vs) lk.G.vs.myTurn = (m.turn === V.mySeat);
-    if (checkPosDrift(m)) return; // resync in flight — it re-tees + snaps
     resyncHole(m);
     renderVsHud();
   }
