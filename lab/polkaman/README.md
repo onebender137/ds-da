@@ -24,6 +24,9 @@ All nine pieces together come to about 90 KB of WebP at 360 px tall.
 On stage, from left to right: flute (sways), tuba (head bobble), the Polka Man (head bobble, centre, 10% bigger, in front), trumpet (leans back on the beat), and the chicken (head bobble and wing flap).
 Each player has a spotlight. They bounce harder with the multiplier. Under Polka Power they jump on alternate beats and the chicken flaps wildly. After a fumble they slump.
 
+## The Treechat cart (Dec 16 2026)
+`cart/` builds the real cart: one HTML with the game, chart, band and fonts inlined, which loads the song from its on-chain inscription. See `cart/README.md`.
+
 ## Files
 - `index.html`: the prototype. A canvas perspective highway in a night beer hall, with lanes TUBA / SQUEEZE / MELODY / HIGH.
   Controls are touch, D F J K, 1-4 or the arrows. It has Easy/Normal/Hard, a watch mode (the chart plays itself), a latency slider (saved per browser),
