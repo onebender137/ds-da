@@ -1,6 +1,6 @@
-# Polkaman: the Treechat cart (v1)
+# Polkaman: the Treechat cart (v2, the final cart)
 
-The real game cart: one self-contained HTML (`polkaman.html`, about 246 KB) that plays The Polka Man Prevails straight off the chain.
+The real game cart: one self-contained HTML (`polkaman.html`, about 284 KB; v1 was 246 KB) that plays The Polka Man Prevails straight off the chain.
 
 - **Built in:** the whole game from `../index.html` (highway, the photo cut-out band, Polka Power, controller, calibration), the chart (`../chart.json`, Easy 156 / Normal 471 / Hard 693), all nine band pieces as WebP data URIs, and the Lilita One + Nunito fonts (latin woff2, OFL).
 - **Not built in: the song.** It is one 1Sat ordinal, inscribed whole through Treechat on Dec 16 2026:
@@ -8,13 +8,14 @@ The real game cart: one self-contained HTML (`polkaman.html`, about 246 KB) that
   The cart fetches `https://ordinals.gorillapool.io/content/<outpoint>` and falls back to `https://ordfs.network/<outpoint>`. A source that errors, sends nothing for 20 s, or sends bytes that won't decode is skipped. The menu shows a progress bar with the source name; if both fail, it says what each one returned and offers TRY AGAIN.
 - **Chart sync:** the inscribed file is `../song.mp3` with a bigger ID3 tag at the front (about 5.8 KB of C2PA provenance from a download). The MPEG audio after the tag is byte-identical, and ffmpeg decodes both files to the same PCM (sha256 4caf304a…352e), so the chart lines up unchanged.
 - **Cart-frame fixes:** the gamepad API is wrapped (a frame's permissions policy can make `getGamepads()` throw), and the sync sliders are folded under "Sync settings" so the menu fits a small frame.
-- No Treechat calls in v1: playing needs none.
+- Playing needs no Treechat calls. The leaderboard, tips and the song drop below do (treechat-ordinal.js 1.0.0 is inlined from `vendor/`).
 
 Build: `python3 build.py` → `polkaman.html`.
 Test (offline, stub DOM / canvas / Web Audio / fetch): `node test-cart.mjs polkaman.html <the inscribed mp3> ../chart.json`.
-It checks the load paths (GorillaPool, ORDFS fallback on a 503, on a hang, on junk bytes, both down then TRY AGAIN), that the inlined chart equals chart.json, watch mode through the whole song on every difficulty at 390x844, 844x390, 360x360 and 1280x720 with no exceptions, and a player tapping exactly on the chart (471/471 perfect, grade S). 64/64 pass. No real browser was available, so the visual check is on the phone.
+It checks the load paths (GorillaPool, ORDFS fallback on a 503, on a hang, on junk bytes, both down then TRY AGAIN), that the inlined chart equals chart.json, watch mode through the whole song on every difficulty at 390x844, 844x390, 360x360 and 1280x720 with no exceptions, and a player tapping exactly## v2: leaderboard, tips, more songs (Dec 16 2026)
+- **Leaderboard.** A posted score is a 1Sat score card: a 400x220 PNG inscribed with 1 sat to the player's own Treechat ordinals address (else payment address), MAP `app=polkaman type=score song=<id> diff score ms acc grade name v=1`. The board reads `GorillaPool /api/inscriptions/search` for the song, keeps each player's best per difficulty, drops impossible runs (over 800 points a note, or under 20 s), and names players from Treechat's `users()`, not from the card. Your own card shows (with *) until the indexer has it. Only a new personal best is offered for posting. The menu and the end card show the board for the song and difficulty picked; the HUD shows the score to beat.
+- **Tips.** The end card (in Treechat) has 100k / 250k / 1M sat buttons. Each is one P2PKH output to DSDA's Treechat payment address `1JWnWzLGv9HKRZ8oqV7ZVYUxFEkMvJoHyL`, checksum-checked, and the player confirms it in Treechat.
+- **More songs, no new cart.** Song 1 is built in. On load the cart searches for chart inscriptions (MAP `app=polkaman type=chart audio=<MP3 outpoint> title artist`) and lists only those held by the DSDA wallet: the payment address above, the address GorillaPool says holds song 1, or an address matching DSDA's ordinals address (`1A3odL…9ESBe`). A chart held by anyone else is ignored. Picking a song fetches its chart and then its MP3 from chain (GorillaPool, ORDFS fallback). Each song id (song 1 = `prevails`, others = the chart's txid prefix) has its own board. To retire a song, move its chart inscription out of the DSDA wallet.
+- **Song drop.** When the DSDA wallet connects, the menu shows SONG DROP. Pick an MP3 and its `chart.json` from `chart.py` (or paste the outpoint of an MP3 already inscribed, e.g. with the stream-test inscriber), give a title, and it inscribes the MP3 (`audio/mpeg`, MAP `type=song`) and then the chart (`application/json`, MAP `type=chart audio=<outpoint>`) to your ordinals address. It checks the chart's shape and that the chart doesn't run past the MP3, and shows the fee estimate (about 111 sats per KB) before you confirm in Treechat.
 
-## Later (not in v1)
-- Score-card ordinals and a leaderboard, like the 8-bit carts (posting fee puts the name on the board).
-- Sats tip at game over (100k / 250k / 1M).
-- More songs dropped on chain that the cart finds by tag.
+Tests: `node test-cart.mjs polkaman.html <the inscribed mp3> ../chart.json` now also runs a fake Treechat host: board reading and filtering, song discovery and the trust filter, playing a found song through, posting a score card (script parsed: PNG, 1 sat, P2PKH to the player, MAP tags), tips (amount, payee script, declined tip), the song drop (MP3 by PUSHDATA4 then the chart pointing at it, hidden for other wallets) and the outside-Treechat end card. 126/126 pass.

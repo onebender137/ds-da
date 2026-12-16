@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Polkaman: The Polka Man Prevails</title>
-<meta name="claude:search" content="A rhythm game prototype in the style of Guitar Hero: notes roll down a four-lane highway toward a photo cut-out polka band (flute, tuba, a bearded accordion frontman, trumpet and a beer-swilling chicken mascot) bouncing on a beer-hall stage under string lights, and the player taps each lane in time with an oom-pah polka song. It has Easy, Normal and Hard charts, a watch mode, combo multipliers, a Polka Power meter that doubles points with a light show, controller support and an end-of-song grade with a latency tip.">
+<meta name="claude:search" content="A rhythm game prototype in the style of Guitar Hero: notes roll down a four-lane highway toward a photo cut-out polka band (flute, tuba, a bearded accordion frontman, trumpet and a beer-swilling chicken mascot) bouncing on a beer-hall stage under string lights, and the player taps each lane in time with an oom-pah polka song. It has Easy, Normal and Hard charts, a watch mode, combo multipliers, a Polka Power meter that doubles points with a light show, controller support, an end-of-song grade with a latency tip, an on-chain leaderboard of score cards, a tip jar for the creator, and more songs found on the chain.">
 <!-- Treechat cart build: one self-contained file. Fonts, chart and band art are inlined by build.py;
      the song (one 1Sat ordinal, about 1.7 MB) is fetched from the chain at load. -->
 <style>/* FONTS */</style>
@@ -60,18 +60,35 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @keyframes ppPulse{to{transform:translateX(-50%) scale(1.07)}}
 @media (min-aspect-ratio:1/1){#pp{left:auto;right:14px;bottom:auto;top:46%;transform:none}@keyframes ppPulse{to{transform:scale(1.07)}}}
 .tip{font-size:14px;color:var(--dim);margin:0 0 10px;background:#1c0e08;border-radius:12px;padding:10px 12px}.tip b{color:var(--ink)}.tip .ghost{margin-top:8px}
+.tip[hidden]{display:none}.tip.err,.note.err{color:#ff9a8a}
+.hud .top{margin-top:6px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.songs{display:grid;gap:6px;margin:0 0 12px}.songs[hidden]{display:none}
+.song{display:flex;align-items:baseline;gap:8px;text-align:left;background:#4a2814;color:var(--ink);border:2px solid #6b3b1d;border-radius:12px;padding:8px 12px;font:800 15px Nunito,sans-serif;cursor:pointer;min-height:44px}
+.song b{font:400 18px 'Lilita One',sans-serif;color:var(--amber)}.song small{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
+.song[aria-pressed=true]{border-color:#ffe09a;background:#5e3418}
+h2{font:400 20px 'Lilita One',sans-serif;color:var(--amber);margin:16px 0 6px}
+ol.board{list-style:none;padding:0;margin:0;text-align:left;counter-reset:r;font-size:15px}
+ol.board li{display:flex;gap:8px;align-items:baseline;padding:5px 8px;border-radius:8px;counter-increment:r}
+ol.board li::before{content:counter(r) '.';color:var(--dim);min-width:1.6em}ol.board li:nth-child(odd){background:#1c0e0899}
+ol.board li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}ol.board li i{font:400 16px 'Lilita One',sans-serif;color:var(--amber);font-style:normal}
+ol.board li b{font-variant-numeric:tabular-nums}ol.board li.me{box-shadow:inset 0 0 0 2px var(--amber)}
+.jar[hidden],#mBoard[hidden],#eBoard[hidden]{display:none}.tips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.fld{display:block;text-align:left;font-size:13px;color:var(--dim);margin:10px 0 0}
+.fld input{display:block;width:100%;margin-top:4px;background:#1c0e08;border:2px solid #6b3b1d;border-radius:10px;color:var(--ink);font:600 15px Nunito,sans-serif;padding:8px 10px;min-height:44px}
+input{-webkit-user-select:text;user-select:text;touch-action:auto}#dInfo{margin-top:12px;text-align:left}
 </style>
 <canvas id="cv"></canvas>
 <div class="hud" id="hud" hidden>
-  <div><div class="lb">SCORE</div><div class="sc" id="hScore">0</div><div class="lb" style="margin-top:6px">POLKA POWER</div><div class="meter" id="ppM"><i id="ppBar"></i></div></div>
+  <div><div class="lb">SCORE</div><div class="sc" id="hScore">0</div><div class="lb" style="margin-top:6px">POLKA POWER</div><div class="meter" id="ppM"><i id="ppBar"></i></div><div class="lb top" id="hTop"></div></div>
   <div class="r"><div class="lb">COMBO</div><div class="sc" id="hCombo">0</div><button id="pause">PAUSE</button></div>
 </div>
 
 <button id="pp" hidden>POLKA POWER!</button>
 
 <div class="ov" id="menu"><div class="card">
-  <h1>The Polka Man Prevails</h1>
-  <p class="sub">Polkahole · level 1 · the song plays straight off the chain</p>
+  <h1 id="mTitle">The Polka Man Prevails</h1>
+  <p class="sub" id="mSub">Polkahole · level 1 · the song plays straight off the chain</p>
+  <div class="songs" id="songs" hidden></div>
   <div class="diffs" id="diffs"></div>
   <button class="big" id="go" disabled>LOADING…</button>
   <button class="ghost" id="watch" disabled>WATCH THE CHART PLAY ITSELF</button>
@@ -79,6 +96,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <div id="load" role="status" aria-live="polite"></div>
   <div class="bar" id="loadBar" hidden><i id="loadFill"></i></div>
   <button class="ghost" id="retry" hidden>TRY AGAIN</button>
+  <div id="mBoard" hidden></div>
+  <button class="ghost" id="connect" hidden>CONNECT TREECHAT TO SEE YOUR NAME</button>
+  <button class="ghost" id="dropBtn" hidden>SONG DROP · ONLY YOU SEE THIS</button>
   <details class="set"><summary>Sync settings</summary>
   <label class="lat">Audio sync <input type="range" id="lat" min="-200" max="300" step="5" value="0"><b id="latV">0 ms</b></label>
   <label class="lat">Tap timing <input type="range" id="tap" min="-150" max="150" step="5" value="0"><b id="tapV">0 ms</b></label>
@@ -99,10 +119,27 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <h1 id="eMsg" style="font-size:28px">Oom-pah!</h1>
   <div class="stats" id="eStats"></div>
   <p class="tip" id="eTip" hidden></p>
+  <div id="ePost"></div>
   <button class="big" id="again">PLAY AGAIN</button>
-  <button class="ghost" id="toMenu">CHANGE DIFFICULTY</button>
+  <button class="ghost" id="toMenu">CHANGE SONG OR DIFFICULTY</button>
+  <div id="eBoard" hidden></div>
+  <div class="jar" id="tipJar" hidden></div>
 </div></div>
 
+<div class="ov" id="drop" hidden><div class="card">
+  <h1 style="font-size:32px">Song drop</h1>
+  <p class="sub">Only your wallet sees this. A song goes up as two inscriptions to your ordinals address: the MP3, then its chart. Every Polkaman cart lists it from then on, with its own high scores.</p>
+  <label class="fld">The MP3 <input type="file" id="dMp3" accept="audio/mpeg,.mp3"></label>
+  <label class="fld">or the outpoint of an MP3 you already inscribed <input type="text" id="dOp" placeholder="txid_0" autocomplete="off" spellcheck="false"></label>
+  <label class="fld">Its chart (chart.json from chart.py) <input type="file" id="dChart" accept="application/json,.json"></label>
+  <label class="fld">Title <input type="text" id="dTitle" maxlength="60" autocomplete="off"></label>
+  <label class="fld">Artist <input type="text" id="dArtist" maxlength="60" value="Polkahole" autocomplete="off"></label>
+  <div class="tip" id="dInfo" hidden></div>
+  <button class="big" id="dGo" disabled>INSCRIBE</button>
+  <button class="ghost" id="dClose">BACK TO THE MENU</button>
+</div></div>
+
+<script>/* TREECHAT_ORDINAL_JS */</script>
 <script type="application/json" id="chartData">/* CHART_JSON */</script>
 <script>
 {
@@ -124,60 +161,388 @@ let diff = store.get('diff', 'normal'), lat = +store.get('av', 0) || 0, tapOff =
 let state = 'menu', auto = false, startAt = 0, notes = [], drawFrom = 0;
 let pp = 0, ppOn = false, fumbleT = 0, BULBS = [], GLOWS = null, offs = [], score = 0, combo = 0, maxCombo = 0, counts = {}, fx = [], flash = [0, 0, 0, 0], held = [0, 0, 0, 0], shout = null;
 
-// ---- loading: the chart is built in; the song is one 1Sat ordinal, fetched from the chain ----
-const SONG = '4aa69e164333aec171919155849ae825c31e27d192d07fb8d6e6afab4a153877_0', SONG_BYTES = 1778516;
-const SOURCES = [['GorillaPool', 'https://ordinals.gorillapool.io/content/' + SONG], ['ORDFS', 'https://ordfs.network/' + SONG]];
+// ---- songs: song 1 is built in (chart inlined; audio = one 1Sat ordinal fetched from the chain). More songs are found on
+// chain at load: a chart inscription (MAP app=polkaman type=chart audio=<outpoint of the MP3>) held by the DSDA wallet.
+// Charts held by anyone else are ignored, so nobody can push a song into this cart.
+const ORD = 'https://ordinals.gorillapool.io';
+const BUILTIN = { id: 'prevails', title: 'The Polka Man Prevails', artist: 'Polkahole',
+  audio: '4aa69e164333aec171919155849ae825c31e27d192d07fb8d6e6afab4a153877_0', bytes: 1778516, chart: null, builtin: true };
+let SONGS = [BUILTIN], cur = BUILTIN, BUFS = {};
+const TRUST_PAY = '1JWnWzLGv9HKRZ8oqV7ZVYUxFEkMvJoHyL';                    // DSDA's Treechat payment address (tips go here)
+const ORD_RE = /^1A3odL[1-9A-HJ-NP-Za-km-z]{15,23}9ESBe$/;                 // DSDA's Treechat ordinals address (holds song 1)
+let songOwner = '';                                                         // whoever GorillaPool says holds song 1
+const trusted = a => !!a && (a === TRUST_PAY || a === songOwner || ORD_RE.test(a));
+const OP_RE = /^[0-9a-f]{64}_\d+$/;
+const srcs = op => [['GorillaPool', ORD + '/content/' + op], ['ORDFS', 'https://ordfs.network/' + op]];
 const STALL_MS = 20000;   // give up on a source after 20 s with no bytes arriving
 const mb = n => (n / 1048576).toFixed(1);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const clean = (s, n) => String(s == null ? '' : s).replace(/<[^>]*>?/g, '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n || 60);
 function setLoad(msg, frac, err) {
   $('load').textContent = msg; $('load').classList.toggle('err', !!err);
   $('loadBar').hidden = frac == null; if (frac != null) $('loadFill').style.width = Math.round(Math.min(1, frac) * 100) + '%';
 }
-async function fetchSong(name, url) {
+async function fetchSong(name, url, expect, what) {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   let timer = 0; const arm = () => { clearTimeout(timer); timer = setTimeout(() => ctl && ctl.abort(), STALL_MS); };
   arm();
   try {
     const r = await fetch(url, ctl ? { signal: ctl.signal } : {}); if (!r.ok) throw new Error('HTTP ' + r.status);
-    const total = +r.headers.get('Content-Length') || SONG_BYTES;
+    const total = +r.headers.get('Content-Length') || expect || 1;
     if (!r.body || !r.body.getReader) { const b = await r.arrayBuffer(); return b; }
     const rd = r.body.getReader(), parts = []; let got = 0;
     for (;;) { const { done, value } = await rd.read(); if (done) break; arm(); parts.push(value); got += value.length;
-      setLoad('Pulling the song off the chain (' + name + ')… ' + mb(got) + ' / ' + mb(total) + ' MB', got / total); }
+      if (what) setLoad(what + ' (' + name + ')… ' + mb(got) + ' / ' + mb(total) + ' MB', got / total); }
     const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
     return out.buffer;
   } catch (e) { throw new Error(e && e.name === 'AbortError' ? 'no answer for ' + STALL_MS / 1000 + ' s' : (e && e.message) || String(e)); }
   finally { clearTimeout(timer); }
 }
 const decode = bytes => new Promise((res, rej) => { const p = AC.decodeAudioData(bytes, res, rej); if (p && p.then) p.then(res, rej); });
-let loading = false;
+// a chart from chart.py: { title, bpm, dur, beats:[s...], charts:{ easy|normal|hard: [[s, lane 0-3]...] } }
+function checkChart(j) {
+  if (!j || !Array.isArray(j.beats) || j.beats.length < 8 || j.beats.length > 20000 || !j.charts) throw new Error('not a Polkaman chart');
+  for (const d of ['easy', 'normal', 'hard']) {
+    const c = j.charts[d]; if (!Array.isArray(c) || !c.length || c.length > 20000) throw new Error('the chart has no ' + d + ' notes');
+    for (const n of c) if (!Array.isArray(n) || !(n[0] >= 0) || !(n[1] >= 0 && n[1] <= 3 && n[1] % 1 === 0)) throw new Error('a ' + d + ' note is malformed');
+  }
+  return j;
+}
+const lastNote = c => Math.max(...['easy', 'normal', 'hard'].map(d => c.charts[d][c.charts[d].length - 1][0]));
+let loading = null;
+function songReady() { setLoad('', null); $('go').disabled = $('watch').disabled = false; $('go').textContent = 'PLAY'; $('retry').hidden = true; }
 async function loadSong() {
-  if (loading || BUF) return; loading = true; $('retry').hidden = true;
-  $('go').disabled = $('watch').disabled = true; $('go').textContent = 'LOADING…';
-  const fails = [];
+  const s = cur;
+  if (BUFS[s.id] && s.chart) { CH = s.chart; BUF = BUFS[s.id]; renderDiffs(); songReady(); return; }
+  if (loading === s) return; loading = s; BUF = null;
+  $('retry').hidden = true; $('go').disabled = $('watch').disabled = true; $('go').textContent = 'LOADING…';
+  const fails = [], gone = () => { if (cur === s) return false; if (loading === s) loading = null; return true; };
+  const fail = msg => { loading = null; $('go').textContent = 'NO SONG YET'; setLoad(msg, null, 1); $('retry').hidden = false; };
   try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); }
-  catch (e) { loading = false; setLoad('This browser has no Web Audio, so the song can\'t play here.', null, 1); return; }
-  for (const [name, url] of SOURCES) {
+  catch (e) { loading = null; setLoad('This browser has no Web Audio, so the song can\'t play here.', null, 1); return; }
+  if (!s.chart) {
+    for (const [name, url] of srcs(s.chartOp)) {
+      try { setLoad('Reading the chart (' + name + ')…', null); const b = await fetchSong(name, url, 0, '');
+        s.chart = checkChart(JSON.parse(new TextDecoder().decode(new Uint8Array(b)))); break; }
+      catch (e) { fails.push(name + ': ' + ((e && e.message) || 'bad chart')); }
+    }
+    if (gone()) return;
+    if (!s.chart) return fail('Couldn\'t read this song\'s chart from the chain. ' + fails.join(' · ') + '. Check the connection and try again.');
+    fails.length = 0;
+  }
+  CH = s.chart; renderDiffs(); loadBoard();
+  for (const [name, url] of srcs(s.audio)) {
     try {
       setLoad('Pulling the song off the chain (' + name + ')…', 0);
-      const bytes = await fetchSong(name, url);
+      const bytes = await fetchSong(name, url, s.bytes, 'Pulling the song off the chain');
+      if (gone()) return;
       setLoad('Tuning the accordion…', 1);
-      BUF = await decode(bytes);
-      setLoad('', null); $('go').disabled = $('watch').disabled = false; $('go').textContent = 'PLAY';
-      loading = false; return;
-    } catch (e) { fails.push(name + ': ' + ((e && e.message) || 'could not decode the audio')); }
+      const buf = await decode(bytes);
+      if (gone()) return;
+      BUFS = { [s.id]: buf }; BUF = buf; loading = null; songReady(); return;   // one song in memory at a time
+    } catch (e) { if (gone()) return; fails.push(name + ': ' + ((e && e.message) || 'could not decode the audio')); }
   }
-  loading = false; $('go').textContent = 'NO SONG YET';
-  setLoad('Couldn\'t get the song from the chain. ' + fails.join(' · ') + '. Check the connection and try again.', null, 1);
-  $('retry').hidden = false;
+  fail('Couldn\'t get the song from the chain. ' + fails.join(' · ') + '. Check the connection and try again.');
 }
 $('retry').onclick = loadSong;
-try { CH = JSON.parse($('chartData').textContent); renderDiffs(); loadSong(); }
-catch (e) { setLoad('The chart is missing from this cart: ' + e.message, null, 1); }
+
+// ---- the indexer (GorillaPool): MAP search ----
+const mapOf = it => (it && ((it.data && it.data.map) || (it.origin && it.origin.data && it.origin.data.map) || it.map)) || null;
+const ownerOf = it => String((it && (it.owner || it.address || (it.origin && it.origin.owner) || (it.data && it.data.owner))) || '');
+const outOf = it => String((it && ((it.origin && (it.origin.outpoint || (typeof it.origin === 'string' && it.origin))) || it.outpoint || (it.txid && it.txid + '_' + (it.vout || 0)))) || '');
+async function ordSearch(map, limit) {
+  const r = await fetch(ORD + '/api/inscriptions/search?q=' + encodeURIComponent(btoa(JSON.stringify({ map }))) + '&limit=' + (limit || 100) + '&offset=0&dir=DESC', { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json(); return Array.isArray(j) ? j : (j && j.results) || [];
+}
+async function findSongs() {
+  try {
+    const [songRows, chartRows] = await Promise.all([ordSearch({ app: 'polkaman', type: 'song-test' }).catch(() => []), ordSearch({ app: 'polkaman', type: 'chart' })]);
+    for (const it of songRows) if (outOf(it) === BUILTIN.audio && ownerOf(it)) songOwner = ownerOf(it);
+    const seen = new Set(SONGS.map(s => s.id)), found = [];
+    for (const it of chartRows.slice().reverse()) {   // oldest first: songs keep their place in the list
+      const m = mapOf(it) || {}, op = outOf(it);
+      if (m.app !== 'polkaman' || m.type !== 'chart' || !trusted(ownerOf(it)) || !OP_RE.test(op) || !OP_RE.test(String(m.audio || ''))) continue;
+      const id = op.slice(0, 16); if (seen.has(id)) continue; seen.add(id);
+      found.push({ id, chartOp: op, audio: String(m.audio), title: clean(m.title) || 'Untitled', artist: clean(m.artist), bytes: +m.bytes || 0, chart: null });
+    }
+    if (found.length) { SONGS = SONGS.concat(found); renderSongs(); }
+  } catch (e) { /* indexer down: song 1 still plays */ }
+}
+function renderSongs() {
+  const el = $('songs'); el.hidden = SONGS.length < 2;
+  el.innerHTML = SONGS.map((s, i) => `<button class="song" data-i="${i}" aria-pressed="${s === cur}"><b>${i + 1}</b> ${esc(s.title)}${s.artist ? '<small>' + esc(s.artist) + '</small>' : ''}</button>`).join('');
+}
+$('songs').addEventListener('click', e => {
+  const b = e.target.closest('.song'); if (!b || state !== 'menu') return;
+  const s = SONGS[+b.dataset.i]; if (!s || s === cur) return;
+  cur = s; store.set('song', s.id); showTitles(); renderSongs(); drawBoards(); loadSong();
+});
+function showTitles() {
+  $('mTitle').textContent = cur.title;
+  $('mSub').textContent = cur.builtin ? 'Polkahole · level 1 · the song plays straight off the chain' : (cur.artist ? cur.artist + ' · ' : '') + 'plays straight off the chain';
+}
+
+// ---- Treechat ----
+// treechat-ordinal.js 1.0.0 declares `const { treechat }` at the top level of a classic script: a global lexical binding.
+const TCAPI = (typeof treechat !== 'undefined' && treechat) || window.treechat || null;
+const hasTC = !!(TCAPI && typeof TCAPI.context === 'function');
+const TC = { ctx: null, viewer: null };
+const ctxReady = hasTC ? Promise.resolve().then(() => TCAPI.context()).then(c => { TC.ctx = c || null; showChainBits(); }).catch(() => {}) : Promise.resolve();
+const inTC = () => !!TC.ctx;
+async function connect() {   // only ever from a tap: Treechat ignores viewer() on load
+  if (TC.viewer) return TC.viewer;
+  const v = await TCAPI.viewer(); TC.viewer = v || null; showChainBits(); drawBoards(); return TC.viewer;
+}
+const isMe = a => { const v = TC.viewer; return !!(v && a && (a === v.ordinalsAddress || a === v.ordinalAddress || a === v.paymentAddress)); };
+const cardAddress = v => (v && (v.ordinalsAddress || v.ordinalAddress || v.paymentAddress)) || '';
+const isDSDA = () => { const v = TC.viewer; return !!(v && (v.paymentAddress === TRUST_PAY || trusted(v.ordinalsAddress || v.ordinalAddress))); };
+function showChainBits() {
+  $('connect').hidden = !inTC() || !!TC.viewer;
+  $('dropBtn').hidden = !isDSDA();
+  if (state === 'end') { renderPost(); renderTip(); }
+}
+$('connect').onclick = () => connect().catch(() => {});
+function errText(e) {   // the exact refusal, whatever shape Treechat gives it
+  if (e == null) return 'no answer';
+  if (typeof e === 'string') return e.slice(0, 200);
+  let s = e.message ? String(e.message) : '';
+  if (!s) { try { s = JSON.stringify(e); } catch (x) { s = String(e); } }
+  return s.slice(0, 200);
+}
+
+// ---- address + script helpers (no libraries; as Machine Elves 8, plus OP_PUSHDATA4 for songs over 64 KB) ----
+const HX = Array.from({ length: 256 }, (_, i) => (i < 16 ? '0' : '') + i.toString(16));
+function hex(b) { let o = '', part = []; for (let i = 0; i < b.length; i++) { part.push(HX[b[i]]); if (part.length === 65536) { o += part.join(''); part = []; } } return o + part.join(''); }
+const le = (n, k) => { let o = ''; for (let i = 0; i < k; i++) { o += HX[n & 255]; n = Math.floor(n / 256); } return o; };
+function b58(a) {
+  const AL = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz', n = [0];
+  for (let i = 0; i < a.length; i++) {
+    let v = AL.indexOf(a[i]); if (v < 0) return null;
+    for (let j = 0; j < n.length; j++) { v += n[j] * 58; n[j] = v & 255; v >>= 8; }
+    while (v) { n.push(v & 255); v >>= 8; }
+  }
+  for (let z = 0; z < a.length && a[z] === '1'; z++) n.push(0);
+  return n.reverse();
+}
+// P2PKH for an address, only after its checksum verifies (never pay or inscribe to a mistyped address)
+async function p2pkhChecked(addr) {
+  const raw = b58(addr || ''), sub = window.crypto && crypto.subtle;
+  if (!raw || raw.length !== 25 || raw[0] !== 0 || !sub) return null;
+  const h = new Uint8Array(await sub.digest('SHA-256', await sub.digest('SHA-256', new Uint8Array(raw.slice(0, 21)))));
+  for (let i = 0; i < 4; i++) if (h[i] !== raw[21 + i]) return null;
+  return '76a914' + hex(raw.slice(1, 21)) + '88ac';
+}
+function push(b) {
+  const n = b.length;
+  if (n === 0) return '00';
+  if (n < 76) return HX[n] + hex(b);
+  if (n < 256) return '4c' + HX[n] + hex(b);
+  if (n < 65536) return '4d' + le(n, 2) + hex(b);
+  return '4e' + le(n, 4) + hex(b);
+}
+const enc = new TextEncoder(), pushStr = s => push(enc.encode(String(s)));
+// 1Sat inscription: OP_FALSE OP_IF "ord" OP_1 <type> OP_0 <data> OP_ENDIF + P2PKH + OP_RETURN MAP SET k v ...
+function ordScript(p2pkh, type, data, map) {
+  let sc = '0063' + pushStr('ord') + '51' + pushStr(type) + '00' + push(data) + '68' + p2pkh;
+  sc += '6a' + pushStr('1PuQa7K62MiKCtssSLKy1kh56WWU7MtUR5') + pushStr('SET');
+  for (const k of Object.keys(map)) sc += pushStr(k) + pushStr(map[k]);
+  return sc;
+}
+async function act(description, outputs) {
+  const w = await Promise.resolve(TCAPI.wallet());
+  const r = await w.createAction({ description, outputs });
+  return (r && (r.txid || (r.tx && r.tx.txid) || r.id)) || '';
+}
+
+// ---- the leaderboard: every posted score is a 1Sat "score card" (a small PNG) inscribed to the player's own wallet,
+// MAP app=polkaman type=score song=<id> diff score ms acc grade name. Read back from GorillaPool; best per player per chart.
+const SCORE_T = 'score';
+const DIFFS = ['easy', 'normal', 'hard'];
+const BOARDS = {};   // song id -> rows, null while the indexer can't be reached
+let pending = []; try { pending = JSON.parse(store.get('pending', '[]')).filter(p => p && Date.now() - p.at < 6 * 3600e3); } catch (e) { pending = []; }
+// a run can't beat every note perfect at the top multiplier (x4) with Polka Power on (x2) the whole way: 800 a note
+function plausible(sc, ms, d, s) { const c = s.chart && s.chart.charts[d]; return !!c && sc > 0 && sc <= c.length * 800 && ms >= 20000 && ms <= 3600e3; }
+async function loadBoard() {
+  const s = cur; if (!s.chart) return;
+  try {
+    const rows = await ordSearch({ app: 'polkaman', type: SCORE_T, song: s.id }, 300), best = {};
+    for (const it of rows) {
+      const m = mapOf(it) || {}, a = ownerOf(it); if (m.app !== 'polkaman' || m.type !== SCORE_T || m.song !== s.id || !a || !DIFFS.includes(m.diff)) continue;
+      const sc = parseInt(m.score, 10) || 0, ms = parseInt(m.ms, 10) || 0; if (!plausible(sc, ms, m.diff, s)) continue;
+      const k = m.diff + '|' + a; if (!best[k] || sc > best[k].sc) best[k] = { a, d: m.diff, sc, n: clean(m.name, 16), g: clean(m.grade, 1) };
+    }
+    // our own just-posted card until the indexer has it
+    pending = pending.filter(p => { const b = best[p.d + '|' + p.a]; return !(p.song === s.id && b && b.sc >= p.sc); }); store.set('pending', JSON.stringify(pending));
+    for (const p of pending) if (p.song === s.id) { const k = p.d + '|' + p.a; if (!best[k] || p.sc > best[k].sc) best[k] = { a: p.a, d: p.d, sc: p.sc, n: p.n, g: p.g, pend: 1 }; }
+    let list = Object.values(best).sort((x, y) => y.sc - x.sc);
+    await ctxReady;
+    if (inTC() && TCAPI.users && list.length) {   // names come from Treechat (who holds that address), not from the card
+      try { const u = await TCAPI.users([...new Set(list.map(e => e.a))]);
+        for (const e of list) { const x = u && u[e.a]; if (x && x.username) { e.n = clean(x.username, 16); e.v = 1; } else e.n = e.n ? e.n + '?' : e.a.slice(0, 6); }
+        const seen = new Set(); list = list.filter(e => { const k = e.d + '|' + (e.v ? 'u:' + e.n.toLowerCase() : 'a:' + e.a); if (seen.has(k)) return false; seen.add(k); return true; });
+      } catch (e) {}
+    }
+    for (const e of list) if (!e.n) e.n = e.a.slice(0, 6);
+    BOARDS[s.id] = list;
+  } catch (e) { if (!(s.id in BOARDS)) BOARDS[s.id] = null; }
+  if (s === cur) drawBoards();
+}
+const boardRows = (s, d) => (BOARDS[s.id] || []).filter(e => e.d === d).sort((x, y) => y.sc - x.sc);
+function boardHTML() {
+  const rows = BOARDS[cur.id]; if (rows === undefined) return '<p class="note">Loading the high scores…</p>';
+  if (rows === null) return '';
+  const r = boardRows(cur, diff).slice(0, 8), D = diff[0].toUpperCase() + diff.slice(1);
+  if (!r.length) return `<h2>High scores · ${D}</h2><p class="note">No scores on ${D} yet. Be the first on the chain.</p>`;
+  return `<h2>High scores · ${D}</h2><ol class="board">` + r.map(e => `<li${isMe(e.a) ? ' class="me"' : ''}><span>${esc(e.n)}${e.pend ? ' *' : ''}</span>${e.g ? '<i>' + esc(e.g) + '</i>' : ''}<b>${e.sc.toLocaleString()}</b></li>`).join('') +
+    '</ol><p class="note">Scores live on chain as score cards' + (r.some(e => e.pend) ? ' · * confirms next block' : '') + '.</p>';
+}
+function drawBoards() { const h = boardHTML(); $('mBoard').innerHTML = h; $('mBoard').hidden = !h; $('eBoard').innerHTML = h; $('eBoard').hidden = !h; }
+setInterval(() => { if (!document.hidden && state === 'menu') loadBoard(); }, 5 * 60e3);
+
+// ---- the score card: a small PNG the player keeps ----
+async function scoreCard(run, name) {
+  try { if (document.fonts && document.fonts.load) await Promise.all([document.fonts.load("40px 'Lilita One'"), document.fonts.load("800 14px Nunito")]); } catch (e) {}
+  const c = document.createElement('canvas'); c.width = 400; c.height = 220; const x = c.getContext('2d');
+  x.fillStyle = '#120804'; x.fillRect(0, 0, 400, 220); x.fillStyle = '#5a3218'; x.fillRect(4, 4, 392, 212); x.fillStyle = '#2a160d'; x.fillRect(8, 8, 384, 204);
+  LANES.forEach((l, i) => { x.fillStyle = l.c; x.fillRect(8 + i * 96, 200, 96, 12); });
+  x.textAlign = 'left'; x.fillStyle = '#ffbf3c'; x.font = "26px 'Lilita One',sans-serif"; x.fillText('POLKAMAN', 22, 42);
+  x.fillStyle = '#c9a985'; x.font = "800 15px Nunito,sans-serif"; x.fillText(clean(run.title, 34), 22, 64);
+  x.fillStyle = '#fff4e0'; x.font = "56px 'Lilita One',sans-serif"; x.fillText(run.score.toLocaleString(), 22, 130);
+  x.fillStyle = '#c9a985'; x.font = "800 15px Nunito,sans-serif"; x.fillText(run.diff.toUpperCase() + ' · ' + run.acc + '% hit · combo ' + run.combo, 22, 156);
+  x.fillStyle = '#ff8fb0'; x.font = "800 16px Nunito,sans-serif"; x.fillText(clean(name, 24), 22, 184);
+  x.textAlign = 'right'; x.fillStyle = '#ffbf3c'; x.font = "110px 'Lilita One',sans-serif"; x.fillText(run.grade, 372, 150);
+  x.fillStyle = '#8a6a4c'; x.font = "800 11px Nunito,sans-serif"; x.fillText('Polkahole × DSDA · Treechat', 372, 184);
+  return new Promise(res => { if (!c.toBlob) return res(null); c.toBlob(b => b ? b.arrayBuffer().then(a => res(new Uint8Array(a)), () => res(null)) : res(null), 'image/png'); });
+}
+let lastRun = null, posting = false;
+const myBest = () => { const k = 'best:' + lastRun.song + ':' + lastRun.diff; let m = +store.get(k, 0) || 0;
+  const s = SONGS.find(x => x.id === lastRun.song); if (s) for (const e of boardRows(s, lastRun.diff)) if (isMe(e.a) && e.sc > m) m = e.sc; return m; };
+function renderPost(msg, err) {
+  const el = $('ePost');
+  if (!lastRun) { el.innerHTML = ''; return; }
+  if (!inTC()) { el.innerHTML = '<p class="note">Open Polkaman on Treechat to put your score on the chain.</p>'; return; }
+  const floor = TC.viewer ? myBest() : 0, beat = lastRun.score > floor;
+  el.innerHTML = (beat && !lastRun.posted ? `<button class="big" id="postBtn"${posting ? ' disabled' : ''}>POST MY SCORE ON CHAIN</button>` : '') +
+    `<p class="note${err ? ' err' : ''}">` + esc(msg || (lastRun.posted ? 'Your score card is on the chain.' : beat ? 'Mints a score card to your own Treechat wallet. You confirm it in Treechat, and it costs a few sats.' : 'Your best on this chart is ' + floor.toLocaleString() + '. Beat it to post again.')) + '</p>';
+  if ($('postBtn')) $('postBtn').onclick = postScore;
+}
+async function postScore() {
+  if (posting || !lastRun) return; const run = lastRun;
+  posting = true;
+  try {
+    renderPost('Connecting to Treechat…');
+    const v = await connect(); if (!v) throw new Error('not connected');
+    if (run.score <= myBest()) { posting = false; return renderPost(); }
+    const dest = cardAddress(v), pk = await p2pkhChecked(dest); if (!pk) throw new Error('your wallet address didn\'t check out');
+    renderPost('Drawing your score card…');
+    const png = await scoreCard(run, v.username || ''); if (!png) throw new Error('couldn\'t draw the card');
+    const script = ordScript(pk, 'image/png', png, { app: 'polkaman', type: SCORE_T, song: run.song, diff: run.diff, score: String(run.score), ms: String(run.ms),
+      acc: String(run.acc), grade: run.grade, name: clean(v.username, 32), v: '1' });
+    renderPost('Confirm the score card in Treechat…');
+    await act('Polkaman score card: ' + run.score.toLocaleString() + ' on ' + run.title + ' (' + run.diff + ')', [{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman score card' }]);
+    run.posted = true; store.set('best:' + run.song + ':' + run.diff, run.score);
+    const p = { song: run.song, d: run.diff, a: dest, sc: run.score, n: clean(v.username, 16) || dest.slice(0, 6), g: run.grade, at: Date.now() };
+    pending = pending.filter(x => !(x.song === p.song && x.d === p.d && x.a === p.a)).concat(p); store.set('pending', JSON.stringify(pending));
+    const s = SONGS.find(x => x.id === run.song);
+    if (s && BOARDS[s.id] !== undefined) { BOARDS[s.id] = (BOARDS[s.id] || []).filter(e => !(e.d === p.d && isMe(e.a))).concat({ a: p.a, d: p.d, sc: p.sc, n: p.n, g: p.g, pend: 1 }); }
+    posting = false; drawBoards();
+    const rank = s ? boardRows(s, run.diff).findIndex(e => e.a === dest) + 1 : 0;
+    renderPost('On the board' + (rank ? ' at #' + rank : '') + '! Your score card confirms in the next block.');
+    setTimeout(loadBoard, 10 * 60e3);
+  } catch (e) { posting = false; renderPost('Not posted: ' + errText(e) + '. You can try again.', 1); }
+}
+
+// ---- tip the creator: sats straight to DSDA's Treechat wallet. The player confirms every tip in Treechat. ----
+const TIPS = [100000, 250000, 1000000];
+const sats = n => n >= 1e6 ? n / 1e6 + 'M' : n / 1e3 + 'k';
+let tipping = false;
+function renderTip(msg, err) {
+  const el = $('tipJar'); el.hidden = !inTC();
+  if (el.hidden) return;
+  el.innerHTML = '<h2>Tip the band</h2><div class="tips">' + TIPS.map(n => `<button class="diff" data-n="${n}"${tipping ? ' disabled' : ''}>${sats(n)}<small>sats</small></button>`).join('') +
+    `</div><p class="note${err ? ' err' : ''}">` + esc(msg || 'Goes straight to the creator\'s Treechat wallet. You confirm it in Treechat.') + '</p>';
+}
+$('tipJar').addEventListener('click', async e => {
+  const b = e.target.closest('[data-n]'); if (!b || tipping) return;
+  const n = +b.dataset.n; if (!TIPS.includes(n)) return;
+  tipping = true; renderTip('Confirm the ' + n.toLocaleString() + ' sat tip in Treechat…');
+  try {
+    await connect();
+    const pk = await p2pkhChecked(TRUST_PAY); if (!pk) throw new Error('address check failed');
+    await act('Tip for Polkaman: ' + n.toLocaleString() + ' sats to the creator', [{ lockingScript: pk, satoshis: n, outputDescription: 'Polkaman tip' }]);
+    tipping = false; renderTip('Danke! ' + n.toLocaleString() + ' sats went to the band.');
+  } catch (err) { tipping = false; renderTip('No tip sent: ' + errText(err) + '.', 1); }
+});
+
+// ---- song drop (only shows for the DSDA wallet): a new song = the MP3 as one inscription + its chart as a second one
+// (MAP app=polkaman type=chart audio=<MP3 outpoint>), both to your own ordinals address. Every cart finds it on its next load.
+const DROP = { mp3: null, dur: 0, chart: null, chartTxt: '', busy: false };
+const dmsg = (html, err) => { $('dInfo').innerHTML = html; $('dInfo').classList.toggle('err', !!err); $('dInfo').hidden = !html; };
+const kb = n => (n / 1024).toFixed(1) + ' KB';
+const fee = n => Math.ceil(n * 0.111 + 60);   // Treechat's rate is about 111 sats per KB
+$('dropBtn').onclick = () => { if (!isDSDA() || state !== 'menu') return; state = 'drop'; $('menu').hidden = true; $('drop').hidden = false; const a = store.get('drop:audio', ''); if (a && !$('dOp').value) $('dOp').value = a; dropCheck(); };
+$('dClose').onclick = () => { if (DROP.busy) return; $('drop').hidden = true; $('menu').hidden = false; state = 'menu'; };
+const readFile = f => f.arrayBuffer ? f.arrayBuffer() : new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsArrayBuffer(f); });
+$('dMp3').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0]; DROP.mp3 = null; DROP.dur = 0;
+  if (f) { try { const b = new Uint8Array(await readFile(f)); dmsg('Checking the MP3…');
+    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await decode(b.slice().buffer); DROP.mp3 = b; DROP.dur = buf.duration; $('dOp').value = ''; }
+    catch (err) { return dmsg('That MP3 didn\'t decode: ' + esc(errText(err)), 1); } }
+  dropCheck();
+});
+$('dChart').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0]; DROP.chart = null;
+  if (f) { try { const t = new TextDecoder().decode(new Uint8Array(await readFile(f))); const j = checkChart(JSON.parse(t));
+    DROP.chart = j; DROP.chartTxt = JSON.stringify(j); if (!$('dTitle').value && j.title) $('dTitle').value = clean(j.title); }
+    catch (err) { return dmsg('That chart didn\'t check out: ' + esc(errText(err)), 1); } }
+  dropCheck();
+});
+$('dOp').addEventListener('input', dropCheck); $('dTitle').addEventListener('input', dropCheck);
+function dropCheck() {
+  const op = $('dOp').value.trim(), go = $('dGo'); go.disabled = true;
+  if (DROP.busy) return;
+  if (!DROP.mp3 && !op) return dmsg('Pick the MP3, or paste the outpoint of one you already inscribed.');
+  if (!DROP.mp3 && !OP_RE.test(op)) return dmsg('That outpoint should look like the 64-letter txid, an underscore and a number (txid_0).', 1);
+  if (!DROP.chart) return dmsg('Now pick its chart (the chart.json that chart.py made from this same MP3).');
+  if (!clean($('dTitle').value)) return dmsg('Give the song a title.');
+  const end = lastNote(DROP.chart);
+  if (DROP.mp3 && end > DROP.dur + 1) return dmsg('The chart runs to ' + end.toFixed(1) + ' s but the MP3 is only ' + DROP.dur.toFixed(1) + ' s. Is it the chart for this song?', 1);
+  const cb = enc.encode(DROP.chartTxt).length;
+  dmsg((DROP.mp3 ? 'MP3 ' + kb(DROP.mp3.length) + ' (' + DROP.dur.toFixed(0) + ' s), about ' + fee(DROP.mp3.length).toLocaleString() + ' sats.<br>' : 'MP3 already on chain.<br>') +
+    'Chart ' + kb(cb) + ': ' + DIFFS.map(d => DROP.chart.charts[d].length + ' ' + d).join(', ') + ', about ' + fee(cb).toLocaleString() + ' sats.<br>' +
+    'Both go to your ordinals address. Treechat asks you to confirm ' + (DROP.mp3 ? 'each one' : 'it') + '.');
+  go.textContent = DROP.mp3 ? 'INSCRIBE THE SONG AND ITS CHART' : 'INSCRIBE THE CHART';
+  go.disabled = false;
+}
+$('dGo').onclick = async () => {
+  if (DROP.busy || $('dGo').disabled || !isDSDA()) return;
+  const v = TC.viewer, dest = cardAddress(v), title = clean($('dTitle').value), artist = clean($('dArtist').value);
+  if (!trusted(dest)) return dmsg('Your ordinals address (' + esc(dest) + ') isn\'t the one this cart trusts, so other players wouldn\'t see the song. Nothing was inscribed.', 1);
+  DROP.busy = true; $('dGo').disabled = true;
+  try {
+    const pk = await p2pkhChecked(dest); if (!pk) throw new Error('your address didn\'t check out');
+    let audio = $('dOp').value.trim(), bytes = 0;
+    if (DROP.mp3) {
+      bytes = DROP.mp3.length; dmsg('Confirm the MP3 in Treechat (' + kb(bytes) + '). A big file can take a couple of minutes to sign…');
+      const txid = await act('Polkaman song: ' + title, [{ lockingScript: ordScript(pk, 'audio/mpeg', DROP.mp3, { app: 'polkaman', type: 'song', title, artist, bytes: String(bytes), v: '1' }), satoshis: 1, outputDescription: 'Polkaman song' }]);
+      if (!txid) throw new Error('the MP3 went up but Treechat didn\'t return its txid. Find it in your wallet, paste txid_0 above and inscribe the chart');
+      audio = txid + '_0'; store.set('drop:audio', audio); $('dOp').value = audio; DROP.mp3 = null; $('dMp3').value = '';
+    }
+    dmsg('Confirm the chart in Treechat…');
+    const txid = await act('Polkaman chart: ' + title, [{ lockingScript: ordScript(pk, 'application/json', enc.encode(DROP.chartTxt), { app: 'polkaman', type: 'chart', audio, title, artist, bytes: String(bytes || ''), v: '1' }), satoshis: 1, outputDescription: 'Polkaman chart' }]);
+    store.set('drop:audio', ''); $('dOp').value = ''; $('dChart').value = ''; const dc = DROP.chart; DROP.chart = null;
+    if (txid) { const op = txid + '_0'; SONGS.push({ id: op.slice(0, 16), chartOp: op, audio, title, artist, bytes, chart: dc }); renderSongs(); }
+    DROP.busy = false;
+    dmsg('<b>' + esc(title) + '</b> is on the chain' + (txid ? ' and in your song list now' : '') + '. Everyone else gets it next time they open the cart (GorillaPool usually indexes it within seconds).');
+  } catch (e) { DROP.busy = false; dmsg('Stopped: ' + esc(errText(e)) + '.', 1); $('dGo').disabled = false; }
+};
 
 function renderDiffs() {
   $('diffs').innerHTML = ['easy', 'normal', 'hard'].map(d =>
     `<button class="diff" data-d="${d}" aria-pressed="${d === diff}">${d[0].toUpperCase() + d.slice(1)}<small>${CH.charts[d].length} notes</small></button>`).join('');
+  drawBoards();
 }
 $('diffs').addEventListener('click', e => { const b = e.target.closest('.diff'); if (!b) return; diff = b.dataset.d; store.set('diff', diff); renderDiffs(); });
 const fmt = v => (v > 0 ? '+' : '') + v + ' ms';
@@ -198,6 +563,7 @@ function start(watch) {
   src.onended = () => { if (state === 'play' && songTime() >= BUF.duration - 0.5) finish(); };
   state = 'play'; for (const id of ['menu', 'end', 'pauseOv']) $(id).hidden = true; $('hud').hidden = false;
   $('pause').textContent = auto ? 'STOP' : 'PAUSE';
+  const top = boardRows(cur, diff)[0]; $('hTop').textContent = top ? 'TO BEAT ' + top.sc.toLocaleString() + ' · ' + top.n : '';
 }
 // song position as heard: output latency plus the player's own offset
 function songTime() { return AC.currentTime - startAt - (AC.outputLatency || 0) - (AC.baseLatency || 0) - lat / 1000; }
@@ -265,6 +631,8 @@ function finish() {
       $('applyLat').onclick = () => { tapOff = next; store.set('tap', tapOff); showLat(); tip.innerHTML = 'Tap timing set to ' + fmt(tapOff) + '. Play again to feel it.'; };
     }
   }
+  lastRun = auto ? null : { song: cur.id, title: cur.title, diff, score, ms: Math.round(songTime() * 1000), acc: Math.round(hits / notes.length * 1000) / 10, grade: gr, combo: maxCombo, posted: false };
+  $('eTitle').textContent = cur.title; renderPost(); renderTip(); drawBoards();
   $('end').hidden = false;
 }
 function toMenu() { if (src) try { src.stop(); } catch (e) {} state = 'menu'; $('hud').hidden = true; for (const id of ['end', 'pauseOv']) $(id).hidden = true; $('menu').hidden = false; AC && AC.resume(); }
@@ -285,6 +653,7 @@ cv.addEventListener('pointerdown', e => { e.preventDefault(); const l = laneAt(e
 const lift = e => { const l = pointers.get(e.pointerId); if (l != null) { pointers.delete(e.pointerId); if (![...pointers.values()].includes(l)) held[l] = 0; } };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 addEventListener('keydown', e => {
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) return;
   if (e.code === 'Escape' || e.code === 'KeyP') return pause();
   if (e.code === 'Space') { e.preventDefault(); return power(); }
   const l = LANES.findIndex(x => x.k === e.code), m = l >= 0 ? l : ALT[e.code];
@@ -519,6 +888,13 @@ function frame(now) {
     if (BUF && t > BUF.duration + 0.3) finish(); }
   requestAnimationFrame(frame);
 }
+showChainBits();
+try { BUILTIN.chart = checkChart(JSON.parse($('chartData').textContent)); CH = BUILTIN.chart; renderDiffs(); loadSong(); }
+catch (e) { setLoad('The chart is missing from this cart: ' + e.message, null, 1); }
+findSongs().then(() => {   // come back to the song you played last, if it's still listed and nothing has started
+  const want = store.get('song', ''), s = SONGS.find(x => x.id === want);
+  if (s && s !== cur && state === 'menu') { cur = s; showTitles(); renderSongs(); drawBoards(); loadSong(); }
+});
 requestAnimationFrame(frame);
 if (location.hash === '#dev') window.__polka = { start, songTime: () => songTime(), state: () => ({ state, score, combo, counts, n: notes.length, lat, tapOff }), hit, end: () => finish(), fill: () => { pp = 100; }, power: () => power(), pp: () => ({ pp, ppOn }) };
 }
