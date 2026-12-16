@@ -989,6 +989,12 @@ const ENV={
 const envOf=c=>ENV[c.id]||ENV.dunes;
 
 
+/* Wrap an angle into [-π, π) so the same direction is always the same
+   number on all three sides (striker, relay, DO). The swing UI can
+   produce values slightly beyond ±π (gauge drift, bot noise); wrapping
+   keeps the DO's validation tight to the real swing range. */
+function wrapAim(a){ a=((a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI); return a-Math.PI; }
+
 /* ============================== CLUBS ============================== */
 const CLUBS=[
  {id:'DR',name:'DRIVER',carry:225,loft:11,curve:3.4,acc:4.0,la:12.5,rpm:3000},
@@ -2889,7 +2895,7 @@ function strike(){
      clobber (onRest/autoClub resetting aim to ~-π, aim UI, etc.) between the
      launch and the relay was the one-shot desync: the ball launched from a
      stale aim while the relay carried the fresh one (or vice versa). */
-  const shot={aim:G.aim,power:G.gauge.locked,acc:G.gauge.acc,club:G.clubIdx};
+  const shot={aim:wrapAim(G.aim),power:G.gauge.locked,acc:G.gauge.acc,club:G.clubIdx};
   const c=CLUBS[shot.club];
   let acc=shot.acc,power=shot.power;
   const perfect=Math.abs(acc)<=.07;

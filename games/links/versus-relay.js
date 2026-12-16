@@ -423,44 +423,52 @@
   }
   function onReject(m) {
     // A shot/shot_end the DO didn't take (wrong turn, bad payload, bad
-    // shotN). The reject frame carries the DO's full links state.
-    toast('SHOT NOT TAKEN · RESYNC');
-    // shotN resync BEFORE applyState: the reject carries shotSeq (the DO's
-    // authoritative counter). strike() already bumped the local counter for
-    // the rejected shot — resetting to shotSeq (a) makes the next strike
-    // send exactly shotSeq+1, and (b) stops resyncHole from treating the
-    // reject as a seq gap and doing a full hole-replay (which would block
-    // the main thread and starve the very state frames we need).
-    if (m && Number.isInteger(m.shotSeq)) V.syncedSeq = m.shotSeq;
+    // shotN, out-of-range aim). The reject frame carries the DO's full
+    // links state. NOW BROADCAST TO BOTH SEATS so the non-striker's turn
+    // view corrects too (run18: A's stale netTurn caused a reject storm).
+    var isMyReject = m && m.seat === V.mySeat;
+    if (isMyReject) toast('SHOT NOT TAKEN · RESYNC');
+    // A reject frame NEVER moves syncedSeq forward. Only an accepted shot
+    // relay (onStrike) or a state-frame resync (resyncHole via applyState)
+    // advances it. The old code set V.syncedSeq = m.shotSeq here, which
+    // jumped the non-striker's seq past shots it hadn't replayed yet —
+    // the incremental resync then skipped them (run19: replay log frozen
+    // at n1/n4/n6/n8 while seqs read 9/9).
     applyState(m);
     // The cabinet's own shotN counter (what strike() sends) was already
     // bumped for the rejected shot — reset it to the DO's shotSeq so the
-    // next strike sends exactly shotSeq+1.
-    var cab0 = cabinet();
-    if (cab0 && cab0.G && cab0.G.vs && m && Number.isInteger(m.shotSeq)) {
-      cab0.G.vs.shotN = m.shotSeq;
+    // next strike sends exactly shotSeq+1. Striker only.
+    if (isMyReject) {
+      var cab0 = cabinet();
+      if (cab0 && cab0.G && cab0.G.vs && m && Number.isInteger(m.shotSeq)) {
+        cab0.G.vs.shotN = m.shotSeq;
+      }
+      // O(1) undo of the rejected shot: it already flew locally, so
+      // restore the ball to its pre-shot position (launchShot saved it
+      // to lastShot). The opponent's ball is untouched — the DO never
+      // relayed the rejected shot, so the non-striker's opp ball never
+      // moved.
+      var cab = cabinet();
+      if (cab && cab.G) {
+        var G = cab.G;
+        var b = G.ball;
+        if (b && b.lastShot) {
+          b.p.copy(b.lastShot);
+          b.v.set(0, 0, 0);
+          if (b.w) b.w.set(0, 0, 0);
+          b.rest = true; b.landed = true; b.inHole = false; b.pickedUp = false;
+          b.hold = 0; b.flightT = 0;
+        }
+        if (G.phase !== 'DONE') G.phase = 'AIM';
+      }
     }
-    // O(1) undo of the rejected shot: it already flew locally, so restore
-    // the ball to its pre-shot position (launchShot saved it to lastShot).
-    // The opponent's ball is untouched (only the striker is rejected).
-    var cab = cabinet();
-    if (!cab || !cab.G) return;
-    var G = cab.G;
-    var b = G.ball;
-    if (b && b.lastShot) {
-      b.p.copy(b.lastShot);
-      b.v.set(0, 0, 0);
-      if (b.w) b.w.set(0, 0, 0);
-      b.rest = true; b.landed = true; b.inHole = false; b.pickedUp = false;
-      b.hold = 0; b.flightT = 0;
-    }
-    if (G.phase !== 'DONE') G.phase = 'AIM';
-    // STALE-TURN GATE: until a FRESH state frame arrives, this client's turn
-    // view is untrusted (a phone that dropped signal / backgrounded). The
-    // reject frame carries turnSeat + full state, so correct the turn from
-    // it, block striking, and start the state watchdog (request_state after
-    // ~2 s of silence). A stale client can never fire a reject storm this way.
-    if (G.vs) G.vs.myTurn = false;
+    // STALE-TURN GATE (both seats): until a FRESH state frame arrives,
+    // this client's turn view is untrusted. The reject frame carries
+    // turnSeat + full state, so correct the turn from it, block striking,
+    // and start the state watchdog. A stale client can never fire a
+    // reject storm this way.
+    var cab2 = cabinet();
+    if (cab2 && cab2.G && cab2.G.vs) cab2.G.vs.myTurn = false;
     V.stale = true;
     V.rejectStreak = (V.rejectStreak || 0) + 1;
     if (V.rejectStreak >= 3 && !V.holdStrikes) {
