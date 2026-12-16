@@ -642,22 +642,38 @@
     V.stale = true;
     netEvent('resync_start', 'fromSeq=' + (V.syncedSeq === undefined ? '?' : V.syncedSeq) + ' toSeq=' + m.shotSeq + ' log=' + (m.shotLog || []).length);
     var log = m.shotLog.slice(), seq = m.shotSeq, lastPos = m.lastPos, hs = m.holeStrokes, i = 0;
-    try {
-      lkv.hole(G.holeIdx);      // re-tee both balls (screen → intro)
-      lkv.skip();               // intro → play, phase AIM
-    } catch (e) { V.resyncing = false; V.stale = false; V.syncedSeq = seq; return; }
+    // Re-tee ONLY for a forced (reconnect) resync — the watcher's state is
+    // unknown, so start clean. An in-flight resync (force=false) starts from
+    // the watcher's CURRENT state (balls at their rest positions) and replays
+    // only the missing shots. Re-teeing here would put the balls on the tee,
+    // then skip the already-replayed shots (which moved them), stranding them
+    // on the tee — the source of the meters-scale desync at in-flight resyncs.
+    if (force) {
+      try {
+        lkv.hole(G.holeIdx);    // re-tee both balls (screen → intro)
+        lkv.skip();             // intro → play, phase AIM
+      } catch (e) { V.resyncing = false; V.stale = false; V.syncedSeq = seq; return; }
+    }
     function step() {
       if (i < log.length) {
         var e = log[i++];
         if (e && e.shot) {
-          var mine = (e.seat === V.mySeat);
-          try { lkv.replayShot(e.shot, mine); } catch (e2) {}
-          // bounded pump chunk (~1.5 s of sim), then yield to the event loop
-          for (var k = 0; k < 150; k++) {
-            var r;
-            try { r = lkv.rest(mine ? 'me' : 'opp'); } catch (e3) { break; }
-            if (r && r.settled) break;
-            lkv.pump(4, 16);
+          // Skip shots the watcher has ALREADY replayed (live relay fired them).
+          // Re-firing an old shot here overwrites oppInp with a stale input and
+          // desyncs the balls — the resync must only fill the GAP (shots the
+          // watcher is missing), not replay the whole log from the tee.
+          var eSeq = e.shot.shotN;
+          var already = V.syncedSeq !== undefined && eSeq <= V.syncedSeq;
+          if (!already) {
+            var mine = (e.seat === V.mySeat);
+            try { lkv.replayShot(e.shot, mine); } catch (e2) {}
+            // bounded pump chunk (~1.5 s of sim), then yield to the event loop
+            for (var k = 0; k < 150; k++) {
+              var r;
+              try { r = lkv.rest(mine ? 'me' : 'opp'); } catch (e3) { break; }
+              if (r && r.settled) break;
+              lkv.pump(4, 16);
+            }
           }
         }
         setTimeout(step, 0);

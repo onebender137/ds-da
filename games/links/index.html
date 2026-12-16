@@ -2914,6 +2914,7 @@ function strike(){
   // shot in their own sim.
   if(G.vs.on&&window.__lkNet)window.__lkNet.onStrike({club:shot.club,aim:shot.aim,power:shot.power,acc:shot.acc,shotN:G.vs.shotN||0,wind:__lkVs.wind()});
   updateHUD();updateGaugeUI();
+  return shot; // the exact relayed input (diagnostics + botShot return)
 }
 /* VERSUS (type-C relay): the shared launch math. `mine` = the local player's
    ball (full UI / camera / scorecard); false = the opponent's ball replayed
@@ -3987,8 +3988,10 @@ window.__lkVs={
   botShot:(aim,power,acc)=>{
     if(G.screen!=='play'||G.phase!=='AIM')return null;
     G.aim=aim;G.gauge.locked=power;G.gauge.acc=acc;
-    strike();
-    return __lkVs.input();
+    // Return the EXACT relayed shot object (strike()'s snapshot) — NOT
+    // __lkVs.input(), which re-reads G.aim/G.clubIdx/G.gauge AFTER strike()
+    // and captures clobbered values. This is what the DO actually relays.
+    return strike();
   },
   /* replay the opponent's relayed shot on the opponent's ball */
   replayShot:(s,mine)=>{
