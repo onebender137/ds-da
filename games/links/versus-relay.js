@@ -415,6 +415,9 @@
         // frame, so the exact launch velocity only matters for the first
         // frame's direction.
         try { lkv.replayShot(m.shot); } catch (e) {}
+        // Clear rest so the loop()'s opp path playback branch runs
+        // (replayShot→launchShot restores rest=true from pre-shot state).
+        if (cab.G.opp) { cab.G.opp.rest = false; cab.G.opp.landed = false; }
       }
     }
     // Both seats: update game state from the DO (turn, hole, strokes, etc.)
