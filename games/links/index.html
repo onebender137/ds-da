@@ -2915,10 +2915,31 @@ function strike(){
   {const r=$('gResult');r.textContent=perfect?'PURE':acc>0?(acc>.3?'WAY EARLY':'EARLY'):(acc<-.2?'WAY LATE':'LATE');
    r.className='g-result show '+(perfect?'pure':Math.abs(acc)>.25?'bad':'ok');clearTimeout(G._resT);G._resT=setTimeout(()=>r.classList.remove('show'),1600);}
   launchShot(G.ball,true,perfect,acc,power,null,null,shot.club,shot.aim);
-  // VERSUS relay: send the SAME shot object we launched from (raw gauge
-  // values) — the DO relays it verbatim, the opponent replays the identical
-  // shot in their own sim.
-  if(G.vs.on&&window.__lkNet)window.__lkNet.onStrike({club:shot.club,aim:shot.aim,power:shot.power,acc:shot.acc,shotN:G.vs.shotN||0,wind:__lkVs.wind()});
+  // VERSUS relay: send the full shot record (input + restPos + path) to the
+  // DO. The DO validates, stores restPos as authoritative, computes turn /
+  // hole-end, and broadcasts shot_result to both seats. The striker plays
+  // back its own recorded path in real time (loop() handles it).
+  if(G.vs.on&&window.__lkNet){
+    const rp=G.ball.restPos;
+    const pin=G.pin||{x:0,z:0};
+    window.__lkNet.onStrike({
+      club:shot.club,aim:shot.aim,power:shot.power,acc:shot.acc,
+      shotN:G.vs.shotN||0,wind:__lkVs.wind(),
+      restPos:rp?{x:rp.x,z:rp.z}:null,
+      inHole:!!G.ball.inHole,
+      lie:G.lie||null,
+      pinPos:{x:pin.x,z:pin.z},
+      path:G.ball._path||[],
+    });
+    // Start path playback: the ball was restored to its pre-shot position
+    // by launchShot; now play back the recorded path in real time.
+    if(G.ball._path&&G.ball._path.length>1){
+      G._path=G.ball._path;
+      G._pathStart=performance.now();
+      G._pathPlaying=true;
+      G._pathDone=false;
+    }
+  }
   updateHUD();updateGaugeUI();
   return shot; // the exact relayed input (diagnostics + botShot return)
 }
@@ -3014,8 +3035,14 @@ function launchShot(b,mine,perfect,acc,power,windOverride,shotN,club,aim){
       penaltyPending:b.penaltyPending,pickedUp:b.pickedUp,lipped:b.lipped,treeHits:b.treeHits,
       dry:[b.dry.x,b.dry.z],flightT:ft0.flightT,restT:ft0.restT};
     b._precomputing=true;b.restSnapped=false;
+    /* VERSUS: record the ball's path during precompute (sample every 4
+       steps = 30 Hz at 120 Hz physics). Both screens play back this
+       recorded path in real time — rendering never drives physics. */
+    if(G.vs.on){b._path=[];b._pathSample=0;}
     let _s=0;
-    while(!b.rest&&!b.penaltyPending&&_s<6000){physStepB(b,FIXED);_s++;}
+    while(!b.rest&&!b.penaltyPending&&_s<6000){physStepB(b,FIXED);_s++;
+      if(G.vs.on&&b._path&&(b._pathSample++%4===0))b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});}
+    if(G.vs.on&&b._path)b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});
     b.restPos={x:b.p.x,y:b.p.y,z:b.p.z};b.restSteps=_s;
     b._precomputing=false;
     b.p.set(sp.p[0],sp.p[1],sp.p[2]);b.v.set(sp.v[0],sp.v[1],sp.v[2]);b.w.set(sp.w[0],sp.w[1],sp.w[2]);
@@ -3813,22 +3840,57 @@ function loop(now){
     if(G.phase==='POWER'||G.phase==='ACC')stepGauge(dt);
     if(G.phase==='FLIGHT'&&!G.ball.rest&&!G.ball.penaltyPending&&G.ball.hold>0){G.ball.hold-=dt;}
     else if(G.phase==='FLIGHT'&&!G.ball.rest&&!G.ball.penaltyPending){
-      acc+=simDt;let n=0;
-      while(acc>=FIXED&&n++<240){physStep(FIXED);acc-=FIXED;
-        if(G.ball.rest||G.phase==='DONE'||G.ball.penaltyPending){acc=0;break;}}
+      /* VERSUS: play back the recorded path (frame-rate independent).
+         The path was recorded at 30 Hz during precompute; advance the
+         index based on elapsed real time. Solo mode: live physics. */
+      if(G.vs.on&&G._pathPlaying&&!G._pathDone){
+        const elapsed=performance.now()-G._pathStart;
+        const idx=Math.min(Math.floor(elapsed*0.03),G._path.length-1);
+        const pos=G._path[idx];
+        G.ball.p.set(pos.x,pos.y,pos.z);
+        if(idx>=G._path.length-1){
+          G._pathPlaying=false;G._pathDone=true;
+          G.ball.v.set(0,0,0);if(G.ball.w)G.ball.w.set(0,0,0);
+          G.ball.rest=true;G.ball.landed=true;
+        }
+      } else if(!G.vs.on){
+        acc+=simDt;let n=0;
+        while(acc>=FIXED&&n++<240){physStep(FIXED);acc-=FIXED;
+          if(G.ball.rest||G.phase==='DONE'||G.ball.penaltyPending){acc=0;break;}}
+      }
       // trail
       if(trail.visible){const tp=trailGeo.attributes.position.array;
         for(let i=TRAIL_N-1;i>0;i--){tp[i*3]=tp[(i-1)*3];tp[i*3+1]=tp[(i-1)*3+1];tp[i*3+2]=tp[(i-1)*3+2];}
         tp[0]=G.ball.p.x;tp[1]=G.ball.p.y;tp[2]=G.ball.p.z;
         trailGeo.attributes.position.needsUpdate=true;}
     }
-    /* VERSUS: the opponent's ball flies on its own accumulator — my turn state
-       stays AIM while their replayed shot is in flight */
+    /* VERSUS: the opponent's ball — play back the relayed path (watcher).
+       Blend the last 10% toward the DO's authoritative restPos so the ball
+       always lands exactly where the DO says. Solo: live physics. */
     if(G.vs.on&&G.opp&&!G.opp.rest&&!G.opp.penaltyPending){
-      if(G.opp.hold>0){G.opp.hold-=dt;}
-      else{accOpp+=simDt;let n=0;
-        while(accOpp>=FIXED&&n++<240){physStepB(G.opp,FIXED);accOpp-=FIXED;
-          if(G.opp.rest||G.opp.penaltyPending){accOpp=0;break;}}}
+      if(G._oppPathPlaying&&!G._oppPathDone){
+        const elapsed=performance.now()-G._oppPathStart;
+        const idx=Math.min(Math.floor(elapsed*0.03),G._oppPath.length-1);
+        const pos=G._oppPath[idx];
+        const t=idx/G._oppPath.length;
+        if(t>0.9&&G._oppRestPos){
+          const blend=(t-0.9)/0.1;
+          G.opp.p.set(pos.x+(G._oppRestPos.x-pos.x)*blend,pos.y,pos.z+(G._oppRestPos.z-pos.z)*blend);
+        } else {
+          G.opp.p.set(pos.x,pos.y,pos.z);
+        }
+        if(idx>=G._oppPath.length-1){
+          G._oppPathPlaying=false;G._oppPathDone=true;
+          if(G._oppRestPos)G.opp.p.set(G._oppRestPos.x,G.opp.p.y,G._oppRestPos.z);
+          G.opp.v.set(0,0,0);if(G.opp.w)G.opp.w.set(0,0,0);
+          G.opp.rest=true;G.opp.landed=true;
+        }
+      } else if(!G._oppPathPlaying){
+        if(G.opp.hold>0){G.opp.hold-=dt;}
+        else{accOpp+=simDt;let n=0;
+          while(accOpp>=FIXED&&n++<240){physStepB(G.opp,FIXED);accOpp-=FIXED;
+            if(G.opp.rest||G.opp.penaltyPending){accOpp=0;break;}}}
+      }
     }
     if(G.phase==='DONE'){G.doneT+=0;/* cam handles */ if(!G.vs.on&&G.doneT>4.2&&$('btnNext')&&!$('btnNext').classList.contains('hidden'))nextHole();}
     // preview

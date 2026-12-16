@@ -197,6 +197,7 @@
       case 'start': onStart(m); break;
       case 'opp': onOpp(m); break;
       case 'opp_shot': onOppShot(m); break;
+      case 'shot_result': onShotResult(m); break;
       case 'state': onState(m); break;
       case 'reject': onReject(m); break;
       case 'paused': onPaused(m); break;
@@ -390,6 +391,42 @@
       armStateWatchdog();
     } catch (e) {}
   };
+  function onShotResult(m) {
+    // DO-authoritative shot result: the striker's shot has been validated
+    // and stored. Carries the input (for animation), restPos (authoritative),
+    // and full game state (turn, hole, strokes). The watcher plays back the
+    // relayed path and blends to restPos. The striker confirms.
+    var lkv = lkVs();
+    if (!lkv || !m.shot) return;
+    if (V.resyncing) return;
+    // Watcher: set up the opponent's path playback. The path was recorded
+    // by the striker during precompute; we play it back in real time and
+    // blend the last 10% toward the DO's restPos.
+    if (m.seat !== V.mySeat && m.shot.path && m.shot.path.length > 1) {
+      var cab = cabinet();
+      if (cab && cab.G) {
+        cab.G._oppPath = m.shot.path;
+        cab.G._oppPathStart = performance.now();
+        cab.G._oppPathPlaying = true;
+        cab.G._oppPathDone = false;
+        cab.G._oppRestPos = m.restPos || null;
+        // Launch the opponent's ball from the shot input (initial velocity
+        // for the visual). The path playback overrides the position each
+        // frame, so the exact launch velocity only matters for the first
+        // frame's direction.
+        try { lkv.replayShot(m.shot); } catch (e) {}
+      }
+    }
+    // Both seats: update game state from the DO (turn, hole, strokes, etc.)
+    V.syncedSeq = m.shot.shotN;
+    applyState(m);
+    if (m.holeResult) {
+      var w = m.holeResult.winner;
+      var text = !w ? 'HOLE HALVED' : (w === V.mySeat ? 'HOLE WON' : 'HOLE LOST');
+      toast(text, w === V.mySeat ? 'gold' : 'info');
+    }
+    armStateWatchdog();
+  }
   function onOppShot(m) {
     // The DO relays the opponent's shot input verbatim — replay it in our own
     // deterministic sim (the opponent's ball).
