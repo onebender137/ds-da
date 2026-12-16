@@ -233,6 +233,7 @@
     V.room = V.room || m.room; V.code = m.code || V.code;
     if (m.seat) V.mySeat = m.seat;
     if (m.you && m.you.id) V.myId = m.you.id;
+    V.me = m.you || V.me;
     V.opp = m.opp || V.opp;
     // A finished room on reconnect: show the result and stop.
     if (m.over) { V.active = false; V.started = false; onResult({ winner: m.over.winner, reason: m.over.reason }); return; }
@@ -244,8 +245,8 @@
       V.active = true; V.started = true;
       if (m.phase === 'paused') { V.paused = true; onPaused({}); }
       if (m.phase === 'playing' && V.paused) { V.paused = false; onResumed({}); }
+      applyHole(m, false);
       applyState(m);
-      applyHole(m, true);
       showVsHud();
       return;
     }
@@ -406,8 +407,14 @@
     armStateWatchdog();
   }
   function onState(m) {
-    applyState(m);
+    // Advance the cabinet to the DO's hole BEFORE the resync: resyncHole
+    // re-tees G.holeIdx and replays the log on whatever hole is current.
+    // With the old order (applyState first) a hole-transition state frame
+    // replayed the NEW hole's log on the OLD hole's terrain, then
+    // applyHole re-tee'd and dropped the replay — the source of the
+    // persistent meters-scale desync at hole boundaries.
     applyHole(m, false);
+    applyState(m);
     if (m.holeResult) {
       var w = m.holeResult.winner;
       var text = !w ? 'HOLE HALVED' : (w === V.mySeat ? 'HOLE WON' : 'HOLE LOST');
@@ -476,6 +483,11 @@
       _stateWdT = null;
       V.wdFires = (V.wdFires || 0) + 1;
       if (!V.active || !V.started) return;
+      // Position-drift check runs every tick (~2 s) against the latest
+      // state — a position-only desync can sit between state frames (the
+      // opponent's ball just rested, my turn is coming); this catches it
+      // within one tick instead of waiting for the next state frame.
+      if (V.state) checkPosDrift(V.state);
       // 1500 ms, not 2000: setTimeout(2000) can fire at EXACTLY 2000 ms
       // (Chrome timer precision), and the reject's applyState set stateStamp
       // milliseconds before the arm — so a `> 2000` test is a coin flip that
@@ -535,12 +547,15 @@
   /** Put a ball at rest at a DO-authoritative position (null = the tee). */
   function snapBallTo(b, pos) {
     if (!b || !b.p) return;
-    var G = cabinet().G;
+    var lk = cabinet();
+    var G = lk && lk.G, HH = lk && lk.H;
+    if (!G || !HH) return; // hole transition in flight — the next
+                            // state/resync snaps once the hole is live
     if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
-      b.p.set(pos.x, G.H.height(pos.x, pos.z) + 0.05, pos.z);
+      b.p.set(pos.x, HH.height(pos.x, pos.z) + 0.05, pos.z);
     } else {
-      var t = G.H.tee;
-      b.p.set(t.x, G.H.height(t.x, t.y) + 0.05, t.y);
+      var t = HH.tee;
+      b.p.set(t.x, HH.height(t.x, t.y) + 0.05, t.y);
     }
     b.v.set(0, 0, 0);
     if (b.w) b.w.set(0, 0, 0);
@@ -549,6 +564,38 @@
     if (b.lastShot) b.lastShot.copy(b.p);
   }
   // Apply the DO's links state to the sim (turn) + HUD (scorecard).
+  /** Position self-check against the DO's authoritative rest positions.
+   *  The seq-based resync cannot catch POSITION-ONLY desync — both seats
+   *  can have processed the exact same shot sequence while an rAF stall
+   *  dropped fixed physics steps (the dt cap loses steps), leaving
+   *  resting balls meters apart. Called from applyState AND the watchdog
+   *  tick (every ~2 s) so a drift is caught within one tick, not only on
+   *  the next state frame. */
+  function checkPosDrift(m) {
+    if (!m || !m.lastPos || V.resyncing) return false;
+    var lk = cabinet();
+    var Gs = lk && lk.G;
+    if (!Gs || Gs.screen !== 'play' || !Gs.opp) return false;
+    var oppSeat = V.mySeat === 'A' ? 'B' : 'A';
+    var lpO = m.lastPos[oppSeat], bO = Gs.opp;
+    var lpM = m.lastPos[V.mySeat], bM = Gs.ball;
+    var drift =
+      (bO.rest && lpO && (Math.abs(bO.p.x - lpO.x) > 0.3 || Math.abs(bO.p.z - lpO.z) > 0.3)) ||
+      (bM.rest && lpM && (Math.abs(bM.p.x - lpM.x) > 0.3 || Math.abs(bM.p.z - lpM.z) > 0.3));
+    if (drift) {
+      // Logged so we can see whether the source fix (simDt catch-up in the
+      // cabinet loop) has made this safety net redundant: if this never
+      // fires in a real match, the drift snap is no longer load-bearing.
+      console.log('[vs] POS_DRIFT snap: seq=' + m.shotSeq +
+        ' oppΔ=(' + (bO && lpO ? (bO.p.x - lpO.x).toFixed(2) + ',' + (bO.p.z - lpO.z).toFixed(2) : '?') + ')' +
+        ' meΔ=(' + (bM && lpM ? (bM.p.x - lpM.x).toFixed(2) + ',' + (bM.p.z - lpM.z).toFixed(2) : '?') + ')');
+      netEvent('pos_drift', 'seq=' + m.shotSeq + ' forcing resync');
+      resyncHole(m, true);
+      renderVsHud();
+    }
+    return drift;
+  }
+
   function applyState(m) {
     if (!m || m.hole === undefined) return;
     V.state = m;
@@ -567,6 +614,7 @@
     // match; ticks only act when stateStamp is stale.
     var lk = cabinet();
     if (lk && lk.G && lk.G.vs) lk.G.vs.myTurn = (m.turn === V.mySeat);
+    if (checkPosDrift(m)) return; // resync in flight — it re-tees + snaps
     resyncHole(m);
     renderVsHud();
   }
@@ -582,9 +630,9 @@
    *  long hole blocked the main thread for seconds — long enough for the DO
    *  to mark the seat away and pause the match. While resyncing, strikes are
    *  gated (V.stale) and re-entry is skipped (V.resyncing). */
-  function resyncHole(m) {
+  function resyncHole(m, force) {
     if (!m || !Array.isArray(m.shotLog)) return;
-    if (V.syncedSeq !== undefined && m.shotSeq === V.syncedSeq) return;
+    if (!force && V.syncedSeq !== undefined && m.shotSeq === V.syncedSeq) return;
     var cab = cabinet(), lkv = lkVs();
     if (!cab || !lkv || !cab.G) { V.syncedSeq = m.shotSeq; return; }
     var G = cab.G;
@@ -644,10 +692,11 @@
     var want = (m.hole | 0) - 1;
     var G = lk.G;
     if (G.holeIdx === want) {
-      // Same hole — on a resync, replay the in-flight shot (either seat's).
-      if (resync && m.lastShot && m.lastShot.shot) {
-        try { lkv.replayShot(m.lastShot.shot, m.lastShot.seat === V.mySeat); } catch (e) {}
-      }
+      // Same hole — nothing to do. The in-flight lastShot is NOT replayed
+      // here: resyncHole (always run by applyState after applyHole) replays
+      // the FULL hole log, which includes the lastShot. Replaying it here
+      // too would launch the ball twice with the same shotN (same RNG
+      // stream from a moved start = a different trajectory).
       return;
     }
     try {
@@ -817,8 +866,11 @@
       '.lknet-cd-num{font-size:56px;font-weight:800;letter-spacing:.1em;color:#57C785;text-shadow:0 0 34px rgba(87,199,133,.85);line-height:1;}' +
       '.lknet-cd-num.go{color:#F2B23E;text-shadow:0 0 34px rgba(242,178,62,.9);}' +
       '.lknet-hud{position:fixed;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:8000;display:none;flex-direction:column;align-items:center;gap:6px;pointer-events:none;}' +
-      '.lknet-turn{background:rgba(4,10,6,.82);border:1px solid #1f4d33;border-radius:999px;padding:7px 18px;color:#e8f3ec;font-size:12px;font-weight:800;letter-spacing:.16em;font-family:monospace;}' +
-      '.lknet-turn.mine{border-color:#39e07a;color:#39e07a;box-shadow:0 0 14px rgba(57,224,122,.35);}' +
+      '.lknet-turn{background:rgba(4,10,6,.88);border:1px solid #1f4d33;border-radius:14px;padding:9px 22px;color:#e8f3ec;font-size:13px;font-weight:800;letter-spacing:.14em;font-family:monospace;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+      '.lknet-turn.mine{border-color:#39e07a;color:#39e07a;box-shadow:0 0 18px rgba(57,224,122,.45);animation:lknetTurnPulse 1.6s ease-in-out infinite;}' +
+      '.lknet-turn.viewing{border-color:#F2B23E;color:#F2B23E;box-shadow:0 0 18px rgba(242,178,62,.3);}' +
+      '@keyframes lknetTurnPulse{0%,100%{box-shadow:0 0 14px rgba(57,224,122,.35)}50%{box-shadow:0 0 26px rgba(57,224,122,.65)}}' +
+      '#hud.lknet-watch .hud-bottom{pointer-events:none;opacity:.5;transition:opacity .25s;}' +
       '.lknet-card{background:rgba(4,10,6,.72);border:1px solid #1f4d33;border-radius:10px;padding:5px 14px;color:#8ba897;font-size:10px;letter-spacing:.1em;font-family:monospace;}' +
       '.lknet-card b{color:#e8f3ec;font-size:12px;}' +
       '#lknet-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9500;background:rgba(4,10,6,.88);border:1px solid #1f4d33;border-radius:999px;padding:8px 16px;color:#e8f3ec;font-size:12px;letter-spacing:.1em;opacity:0;transition:opacity .2s;pointer-events:none;font-family:monospace;max-width:92vw;text-align:center;}' +
@@ -962,12 +1014,20 @@
         turn.textContent = 'PAUSED';
         turn.className = 'lknet-turn';
       } else if (mine) {
-        turn.textContent = '⛳ YOUR TURN';
+        turn.textContent = '⛳ YOUR SHOT';
         turn.className = 'lknet-turn mine';
       } else {
-        turn.textContent = (V.opp && V.opp.handle ? V.opp.handle.toUpperCase() : 'OPPONENT') + "'S TURN";
-        turn.className = 'lknet-turn';
+        var nm = (V.opp && V.opp.handle) || 'THE OTHER';
+        turn.textContent = 'VIEWING ' + nm.toUpperCase() + "'S SHOT";
+        turn.className = 'lknet-turn viewing';
       }
+    }
+    // Watch mode: the shot controls belong to the shooter — dim + disable
+    // the local controls so nobody thinks it's their turn.
+    var hud = document.getElementById('hud');
+    if (hud) {
+      var watching = !V.paused && !(V.state ? V.state.turn === V.mySeat : G.vs.myTurn);
+      hud.classList.toggle('lknet-watch', watching);
     }
     var card = el('lknet-card');
     if (card) {
@@ -1115,6 +1175,13 @@
     if (window.__lkNetToTitle) window.__lkNetToTitle();
   };
   V.sendChat = function (key, text) { send(text ? { t: 'chat', key: key, text: text } : { t: 'chat', key: key }); };
+  // Player names for the cabinet (ball markers, banners): from the DO's
+  // welcome (you/opp identity), with the DSDA account as fallback.
+  V.names = function () {
+    var me = (V.me && V.me.handle) || myHandle();
+    var opp = (V.opp && V.opp.handle) || '';
+    return { me: me, opp: opp };
+  };
   window.addEventListener('pagehide', function (e) {
     // Only on a real close (not bfcache / backgrounded): a persisted pagehide
     // must NOT end the match.
