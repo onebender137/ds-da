@@ -2931,35 +2931,14 @@ function strike(){
       pinPos:{x:pin.x,z:pin.z},
       path:G.ball._path||[],
     });
-    // Start path playback via setInterval (independent of rAF/loop()).
-    // The loop() function's phase/gate checks can interfere; a dedicated
-    // interval is reliable. Advances 30 samples/s (matching the 30 Hz
-    // recording rate). Sets rest=true when done.
+    // Cosmetic path playback for the striker's own shot. Game state
+    // (rest, turn, hole) is set by onShotResult when the DO responds;
+    // this just animates the ball along the flight for the viewer.
     if(G.ball._path&&G.ball._path.length>1){
       G._path=G.ball._path;
-      G._pathIdx=0;
+      G._pathStart=performance.now();
       G._pathPlaying=true;
       G._pathDone=false;
-      G.ball.rest=false;
-      G.ball.landed=false;
-      if(G._pathTimer)clearInterval(G._pathTimer);
-      G._pathTimer=setInterval(()=>{
-        if(!G._pathPlaying||G._pathDone)return;
-        G._pathIdx++;
-        if(G._pathIdx%50===0)console.error('[vs-path] tick idx='+G._pathIdx+'/'+G._path.length);
-        if(G._pathIdx>=G._path.length){
-          G._pathIdx=G._path.length-1;
-          G._pathPlaying=false;G._pathDone=true;
-          clearInterval(G._pathTimer);G._pathTimer=null;
-        }
-        const pos=G._path[G._pathIdx];
-        G.ball.p.set(pos.x,pos.y,pos.z);
-        if(G._pathDone){
-          G.ball.v.set(0,0,0);if(G.ball.w)G.ball.w.set(0,0,0);
-          G.ball.rest=true;G.ball.landed=true;
-          console.error('[vs-path] DONE idx='+G._pathIdx+'/'+G._path.length+' rest='+G.ball.rest+' phase='+G.phase);
-        }
-      },33); // ~30 Hz
     }
   }
   updateHUD();updateGaugeUI();
@@ -3860,10 +3839,19 @@ function loop(now){
   // gauge + physics
   if(active&&G.screen==='play'){
     if(G.phase==='POWER'||G.phase==='ACC')stepGauge(dt);
+    // VERSUS: cosmetic path playback (time-based). Runs regardless of
+    // G.ball.rest — game state is already set by onShotResult.
+    if(G.vs.on&&G._pathPlaying&&!G._pathDone){
+      const elapsed=performance.now()-G._pathStart;
+      const idx=Math.min(Math.floor(elapsed*0.03),G._path.length-1);
+      const pos=G._path[idx];
+      G.ball.p.set(pos.x,pos.y,pos.z);
+      if(idx>=G._path.length-1){G._pathPlaying=false;G._pathDone=true;}
+    }
     if(G.phase==='FLIGHT'&&!G.ball.rest&&!G.ball.penaltyPending&&G.ball.hold>0){G.ball.hold-=dt;}
     else if(G.phase==='FLIGHT'&&!G.ball.rest&&!G.ball.penaltyPending){
-      /* VERSUS: path playback is driven by setInterval (see strike());
-         no live physics here. Solo mode: fixed-step physics. */
+      /* Solo mode: fixed-step physics. Versus: no live physics
+         (path playback above handles the visual). */
       if(!G.vs.on){
         acc+=simDt;let n=0;
         while(acc>=FIXED&&n++<240){physStep(FIXED);acc-=FIXED;
@@ -3875,9 +3863,26 @@ function loop(now){
         tp[0]=G.ball.p.x;tp[1]=G.ball.p.y;tp[2]=G.ball.p.z;
         trailGeo.attributes.position.needsUpdate=true;}
     }
-    /* VERSUS: opponent's ball — path playback is driven by setInterval
-       (see onShotResult in versus-relay.js). Solo: live physics. */
-    if(!G.vs.on&&G.opp&&!G.opp.rest&&!G.opp.penaltyPending){
+    /* VERSUS: opponent's ball — cosmetic path playback (time-based).
+       Game state (rest, turn, hole) is already set by onShotResult;
+       this just animates the ball along the flight for the viewer.
+       Solo: live physics. */
+    if(G.vs.on&&G.opp&&G._oppPathPlaying&&!G._oppPathDone){
+      const elapsed=performance.now()-G._oppPathStart;
+      const idx=Math.min(Math.floor(elapsed*0.03),G._oppPath.length-1);
+      const pos=G._oppPath[idx];
+      const t=idx/G._oppPath.length;
+      if(t>0.9&&G._oppRestPos){
+        const blend=(t-0.9)/0.1;
+        G.opp.p.set(pos.x+(G._oppRestPos.x-pos.x)*blend,pos.y,pos.z+(G._oppRestPos.z-pos.z)*blend);
+      } else {
+        G.opp.p.set(pos.x,pos.y,pos.z);
+      }
+      if(idx>=G._oppPath.length-1){
+        G._oppPathPlaying=false;G._oppPathDone=true;
+        if(G._oppRestPos)G.opp.p.set(G._oppRestPos.x,G.opp.p.y,G._oppRestPos.z);
+      }
+    } else if(!G.vs.on&&G.opp&&!G.opp.rest&&!G.opp.penaltyPending){
       if(G.opp.hold>0){G.opp.hold-=dt;}
       else{accOpp+=simDt;let n=0;
         while(accOpp>=FIXED&&n++<240){physStepB(G.opp,FIXED);accOpp-=FIXED;

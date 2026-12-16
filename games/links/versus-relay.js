@@ -394,52 +394,53 @@
   function onShotResult(m) {
     // DO-authoritative shot result: the striker's shot has been validated
     // and stored. Carries the input (for animation), restPos (authoritative),
-    // and full game state (turn, hole, strokes). The watcher plays back the
-    // relayed path and blends to restPos. The striker confirms.
+    // and full game state (turn, hole, strokes).
+    //
+    // RULE: game state moves the instant shot_result arrives. Playback is
+    // for show only — it animates the ball toward restPos and can be cut
+    // short or skipped without changing anything. Nothing in the game
+    // waits on the playback.
     var lkv = lkVs();
     if (!lkv || !m.shot) return;
     if (V.resyncing) return;
-    // Watcher: set up the opponent's path playback. The path was recorded
-    // by the striker during precompute; we play it back in real time and
-    // blend the last 10% toward the DO's restPos.
-    if (m.seat !== V.mySeat && m.shot.path && m.shot.path.length > 1) {
-      var cab = cabinet();
-      if (cab && cab.G) {
-        // Watcher: play back the relayed path via setInterval (~30 Hz).
-        // Blend the last 10% toward the DO's authoritative restPos.
-        cab.G._oppPath = m.shot.path;
-        cab.G._oppPathIdx = 0;
-        cab.G._oppPathPlaying = true;
-        cab.G._oppPathDone = false;
-        cab.G._oppRestPos = m.restPos || null;
-        try { lkv.replayShot(m.shot); } catch (e) {}
-        if (cab.G.opp) { cab.G.opp.rest = false; cab.G.opp.landed = false; }
-        if (cab.G._oppPathTimer) clearInterval(cab.G._oppPathTimer);
-        cab.G._oppPathTimer = setInterval(function () {
-          if (!cab.G._oppPathPlaying || cab.G._oppPathDone) return;
-          cab.G._oppPathIdx++;
-          if (cab.G._oppPathIdx >= cab.G._oppPath.length) {
-            cab.G._oppPathIdx = cab.G._oppPath.length - 1;
-            cab.G._oppPathPlaying = false; cab.G._oppPathDone = true;
-            clearInterval(cab.G._oppPathTimer); cab.G._oppPathTimer = null;
-          }
-          var pos = cab.G._oppPath[cab.G._oppPathIdx];
-          var t = cab.G._oppPathIdx / cab.G._oppPath.length;
-          if (t > 0.9 && cab.G._oppRestPos) {
-            var blend = (t - 0.9) / 0.1;
-            cab.G.opp.p.set(pos.x + (cab.G._oppRestPos.x - pos.x) * blend, pos.y, pos.z + (cab.G._oppRestPos.z - pos.z) * blend);
-          } else {
-            cab.G.opp.p.set(pos.x, pos.y, pos.z);
-          }
-          if (cab.G._oppPathDone) {
-            if (cab.G._oppRestPos) cab.G.opp.p.set(cab.G._oppRestPos.x, cab.G.opp.p.y, cab.G._oppRestPos.z);
-            cab.G.opp.v.set(0, 0, 0); if (cab.G.opp.w) cab.G.opp.w.set(0, 0, 0);
-            cab.G.opp.rest = true; cab.G.opp.landed = true;
-          }
-        }, 33);
+    var cab = cabinet();
+
+    // 1. IMMEDIATE: set both balls to the DO's authoritative restPos.
+    //    This unlocks the next striker — the E2E's waitSettled sees
+    //    rest=true and moves on. Playback (below) is cosmetic.
+    if (cab && cab.G && m.restPos) {
+      if (m.seat === V.mySeat && cab.G.ball) {
+        cab.G.ball.p.set(m.restPos.x, cab.G.ball.p.y, m.restPos.z);
+        cab.G.ball.v.set(0, 0, 0);
+        if (cab.G.ball.w) cab.G.ball.w.set(0, 0, 0);
+        cab.G.ball.rest = true;
+        cab.G.ball.landed = true;
+      }
+      if (m.seat !== V.mySeat && cab.G.opp) {
+        cab.G.opp.p.set(m.restPos.x, cab.G.opp.p.y, m.restPos.z);
+        cab.G.opp.v.set(0, 0, 0);
+        if (cab.G.opp.w) cab.G.opp.w.set(0, 0, 0);
+        cab.G.opp.rest = true;
+        cab.G.opp.landed = true;
       }
     }
-    // Both seats: update game state from the DO (turn, hole, strokes, etc.)
+
+    // 2. COSMETIC: set up path playback for the visual. The ball is
+    //    already at restPos (game state); the path just animates the
+    //    ball along its flight for the viewer. If a new shot_result
+    //    arrives or the tab is hidden, the playback is cut short —
+    //    no game-state effect.
+    if (m.seat !== V.mySeat && m.shot.path && m.shot.path.length > 1 && cab && cab.G) {
+      // Watcher: play back the relayed path (time-based, performance.now()).
+      cab.G._oppPath = m.shot.path;
+      cab.G._oppPathStart = performance.now();
+      cab.G._oppPathPlaying = true;
+      cab.G._oppPathDone = false;
+      cab.G._oppRestPos = m.restPos || null;
+      try { lkv.replayShot(m.shot); } catch (e) {}
+    }
+
+    // 3. GAME STATE: update turn, hole, strokes from the DO.
     V.syncedSeq = m.shot.shotN;
     applyState(m);
     if (m.holeResult) {
