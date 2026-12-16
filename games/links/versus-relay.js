@@ -49,7 +49,9 @@
   var V = { ws: null, base: '', apiBase: '', room: null, code: null, ticket: null,
     mySeat: null, myId: null, opp: null, active: false, started: false, readySent: false,
     oppReady: false, paused: false, resultShown: false, lastPing: 0, _reconT: null,
-    oppAwayUntil: null, _awayCdT: null, state: null, courseKey: 'links' };
+    oppAwayUntil: null, _awayCdT: null, state: null, courseKey: 'links',
+    stale: false, holdStrikes: false, rejectStreak: 0, stateStamp: 0, syncedSeq: undefined,
+    resyncing: false, wdFires: 0, wdSends: 0 };
   window.__lkNet = V;
 
   // LINKS_LIVE: the VERSUS button shows without ?vs=1 once the Worker has the
@@ -66,6 +68,12 @@
   // Enabled when LINKS_LIVE is set, or the ?vs= param is present at all —
   // ?vs=1 (staging flag) or ?vs=CODE (a share link auto-joins the room).
   V.enabled = LINKS_LIVE || q.has('vs');
+  // Headless E2E seam, extended for real devices: a pre-minted session
+  // token via ?tok= (trusted dev hosts only — same gate as ?api=). The
+  // cabinet's DSDA account flow can't run cross-origin on the dev server,
+  // so Pixel/Claw links carry their own token.
+  var _qtok = q.get('tok');
+  if (_qtok && _apiTrusted(location.hostname)) window.__lkNetTestTok = _qtok;
   V.apiBase = (q.get('api') || window.DSDA_API_BASE || '');
   // SECURITY: only honour ?api= on dev (tailnet/localhost), and only to a
   // trusted origin — one of the dev hosts (localhost/127.0.0.1/bigboy/
@@ -106,6 +114,18 @@
   function cabinet() { return window.__lk || null; }
   function lkVs() { return window.__lkVs || null; }
   function send(o) { if (V.ws && V.ws.readyState === 1) V.ws.send(JSON.stringify(o)); }
+  // Client-side telemetry for the DO's post-mortem log (net_event frame,
+  // logged and ignored by the DO). Events fired while the socket is dead
+  // are queued and flushed on the next open, so a reconnect is visible
+  // even though it can't announce itself on the dead socket.
+  function netEvent(e, x) {
+    var p = { t: 'net_event', e: e, x: x || '' };
+    if (V.ws && V.ws.readyState === 1) {
+      try { V.ws.send(JSON.stringify(p)); return; } catch (err) { /* queue below */ }
+    }
+    (V._netQ = V._netQ || []).push(p);
+    if (V._netQ.length > 8) V._netQ.shift();
+  }
   async function rest(path, body) {
     var r = await fetch(V.base + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json',
@@ -144,7 +164,7 @@
     var ws;
     try { ws = new WebSocket(url); } catch (e) { return; }
     V.ws = ws;
-    ws.onopen = function () { if (V.ws !== ws) return; V.lastPing = Date.now(); V._reconT = null; };
+    ws.onopen = function () { if (V.ws !== ws) return; V.lastPing = Date.now(); V._reconT = null; if (V._netQ) { V._netQ.forEach(function (p) { try { ws.send(JSON.stringify(p)); } catch (e) {} }); V._netQ = []; } };
     ws.onmessage = function (ev) { if (V.ws !== ws) return; var m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
     ws.onclose = function (ev) { if (V.ws !== ws) return; onSocketClose(ev); };
     ws.onerror = function () {
@@ -162,6 +182,7 @@
       V._reconT = null;
       if (!V.active && !V.code) return;
       var code = V.code;
+      netEvent('reconnect', 'code=' + (code || 'lobby'));
       if (!code) { connect(); return; }
       rest('/join', { code: code }).then(function (j) {
         V.room = j.room; V.ticket = j.ticket;
@@ -346,6 +367,9 @@
   // exact relayable input {club,aim,power,acc,shotN,wind}.
   V.onStrike = function (input) {
     if (!V.active || !V.started || !input) return;
+    // Stale-turn gate: after a reject (or a held streak) the turn view is
+    // untrusted — no shots out until a fresh state frame re-allows it.
+    if (V.stale || V.holdStrikes) return;
     send({ t: 'shot', shot: input });
     V.syncedSeq = input.shotN; // optimistically in sync; a reject resyncs
   };
@@ -361,6 +385,8 @@
       var r = lkv.rest('mine'), s = lkv.state();
       send({ t: 'shot_end', pos: { x: r.pos.x, z: r.pos.z }, dist: s.dist,
         inHole: !!(inHole || r.inHole) });
+      // the DO's state frame (next turn) follows shot_end — watch for it
+      armStateWatchdog();
     } catch (e) {}
   };
   function onOppShot(m) {
@@ -368,8 +394,16 @@
     // deterministic sim (the opponent's ball).
     var lkv = lkVs();
     if (!lkv || !m.shot) return;
+    // While a hole-replay resync is in flight, IGNORE live opp_shots: the
+    // resync's shotLog (DO-authoritative, complete up to its shotSeq) will
+    // replay this same shot. Replaying it live too would launch the ball
+    // from a mid-replay position and race the resync's own pump — the two
+    // writers fought over the opponent ball and desynced the view.
+    if (V.resyncing) return;
     try { lkv.replayShot(m.shot); } catch (e) {}
     V.syncedSeq = m.shot.shotN;
+    // the DO's state frame follows this relay — watch for it
+    armStateWatchdog();
   }
   function onState(m) {
     applyState(m);
@@ -414,6 +448,89 @@
       b.hold = 0; b.flightT = 0;
     }
     if (G.phase !== 'DONE') G.phase = 'AIM';
+    // STALE-TURN GATE: until a FRESH state frame arrives, this client's turn
+    // view is untrusted (a phone that dropped signal / backgrounded). The
+    // reject frame carries turnSeat + full state, so correct the turn from
+    // it, block striking, and start the state watchdog (request_state after
+    // ~2 s of silence). A stale client can never fire a reject storm this way.
+    if (G.vs) G.vs.myTurn = false;
+    V.stale = true;
+    V.rejectStreak = (V.rejectStreak || 0) + 1;
+    if (V.rejectStreak >= 3 && !V.holdStrikes) {
+      V.holdStrikes = true;
+      showReconnectHold();
+    }
+    armStateWatchdog();
+  }
+  /** ~2 s state watchdog: if no fresh state frame lands after a reject /
+   *  shot, ask the DO for it (request_state → the DO replies with the full
+   *  links state to this seat only). Re-arms until state arrives. */
+  var _stateWdT = null;
+  function armStateWatchdog() {
+    if (_stateWdT) clearTimeout(_stateWdT);
+    // Jittered period: a fixed 2000 ms re-arm can phase-lock with the page's
+    // other periodic work (the pump interval), and under load the dev WS
+    // relay drops a high % of frames sent while the main thread is busy.
+    // Jittering desynchronizes the sends so some land in quiet windows.
+    _stateWdT = setTimeout(function () {
+      _stateWdT = null;
+      V.wdFires = (V.wdFires || 0) + 1;
+      if (!V.active || !V.started) return;
+      // 1500 ms, not 2000: setTimeout(2000) can fire at EXACTLY 2000 ms
+      // (Chrome timer precision), and the reject's applyState set stateStamp
+      // milliseconds before the arm — so a `> 2000` test is a coin flip that
+      // silently kills the watchdog (no send, no re-arm) and leaves the
+      // client stale forever. The margin makes the first tick always send.
+      if (Date.now() - (V.stateStamp || 0) > 1500) {
+        send({ t: 'request_state' });
+        V.wdSends = (V.wdSends || 0) + 1;
+        // 5+ s of state silence with unanswered request_state: the path
+        // itself may be degraded (a flaky phone, a backgrounded tab, or a
+        // dev-transport glitch). Re-establish the socket — a fresh /join
+        // ticket + welcome resyncs everything the stale gate needs, and a
+        // fresh relay path is not subject to the stale path's loss.
+        if (Date.now() - (V.stateStamp || 0) > 5000 && !V._forceReconT) {
+          V._forceReconT = setTimeout(function () {
+            V._forceReconT = null;
+            if (V.active && V.started && Date.now() - (V.stateStamp || 0) > 6000) {
+              netEvent('force_recon', 'stateAgeMs=' + (Date.now() - (V.stateStamp || 0)));
+              var code = V.code;
+              try { if (V.ws) V.ws.close(); } catch (e) {}
+              if (code) rest('/join', { code: code }).then(function (j) {
+                V.room = j.room; V.ticket = j.ticket; connect();
+              }).catch(function () { connect(); });
+              else connect();
+            }
+          }, 0);
+        }
+      }
+      // ALWAYS re-arm: a false condition on one tick (stateStamp refreshed)
+      // must not kill the loop — the chain lives for the whole match (it is
+      // deliberately NOT cleared in applyState; ticks are no-ops while
+      // state is fresh).
+      armStateWatchdog();
+    }, 2000 + (Math.random() * 500 | 0));
+  }
+  function clearStateWatchdog() {
+    if (_stateWdT) { clearTimeout(_stateWdT); _stateWdT = null; }
+  }
+  /** 'Reconnecting…' hold — shown after 3 rejects in a row; cleared by the
+   *  next fresh state frame (which also re-allows striking). */
+  function showReconnectHold() {
+    var d = el('lknet-hold');
+    if (!d) {
+      d = document.createElement('div');
+      d.id = 'lknet-hold';
+      d.className = 'lknet-toast';
+      d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9999;';
+      document.body.appendChild(d);
+    }
+    d.textContent = 'RECONNECTING…';
+    d.style.opacity = '1';
+  }
+  function hideReconnectHold() {
+    var d = el('lknet-hold');
+    if (d) d.style.opacity = '0';
   }
   /** Put a ball at rest at a DO-authoritative position (null = the tee). */
   function snapBallTo(b, pos) {
@@ -435,6 +552,19 @@
   function applyState(m) {
     if (!m || m.hole === undefined) return;
     V.state = m;
+    V.stateStamp = Date.now();
+    // A fresh state frame is authoritative: clear the stale-turn gate, the
+    // reject streak and the Reconnecting hold, and stop the watchdog.
+    V.stale = false;
+    V.rejectStreak = 0;
+    if (V.holdStrikes) { V.holdStrikes = false; hideReconnectHold(); }
+    // Do NOT clear the watchdog here: it is a self-re-arming chain whose
+    // ticks are no-ops while state is fresh. Clearing it on every state
+    // frame left the client with NO watchdog while idle (waiting for the
+    // opponent's shot) — a half-open socket death in that window was never
+    // detected (no onclose on the browser side of a half-open WS) and the
+    // client sat stale forever. The chain must stay alive for the whole
+    // match; ticks only act when stateStamp is stale.
     var lk = cabinet();
     if (lk && lk.G && lk.G.vs) lk.G.vs.myTurn = (m.turn === V.mySeat);
     resyncHole(m);
@@ -445,8 +575,13 @@
    *  page reload), re-tee both balls and replay this hole's shot log in
    *  order. The sim is deterministic (seed + verbatim inputs), so the final
    *  positions equal the DO's — the trailing snap to lastPos removes float
-   *  drift. Cheap: the pump skips rendering, so a whole hole replays in ~1s.
-   */
+   *  drift.
+   *  CHUNKED: each shot's flight is pumped in ~150-iter chunks with a
+   *  setTimeout yield between, so the event loop keeps draining WS messages
+   *  (pings, state) while a whole hole replays. A synchronous replay of a
+   *  long hole blocked the main thread for seconds — long enough for the DO
+   *  to mark the seat away and pause the match. While resyncing, strikes are
+   *  gated (V.stale) and re-entry is skipped (V.resyncing). */
   function resyncHole(m) {
     if (!m || !Array.isArray(m.shotLog)) return;
     if (V.syncedSeq !== undefined && m.shotSeq === V.syncedSeq) return;
@@ -454,28 +589,51 @@
     if (!cab || !lkv || !cab.G) { V.syncedSeq = m.shotSeq; return; }
     var G = cab.G;
     if (G.screen !== 'play') { V.syncedSeq = m.shotSeq; return; }
+    if (V.resyncing) return;
+    V.resyncing = true;
+    V.stale = true;
+    netEvent('resync_start', 'fromSeq=' + (V.syncedSeq === undefined ? '?' : V.syncedSeq) + ' toSeq=' + m.shotSeq + ' log=' + (m.shotLog || []).length);
+    var log = m.shotLog.slice(), seq = m.shotSeq, lastPos = m.lastPos, hs = m.holeStrokes, i = 0;
     try {
       lkv.hole(G.holeIdx);      // re-tee both balls (screen → intro)
       lkv.skip();               // intro → play, phase AIM
-    } catch (e) { V.syncedSeq = m.shotSeq; return; }
-    for (var i = 0; i < m.shotLog.length; i++) {
-      var e = m.shotLog[i];
-      if (!e || !e.shot) continue;
-      var mine = (e.seat === V.mySeat);
-      try { lkv.replayShot(e.shot, mine); } catch (e2) {}
-      // pump the sim until the striker's ball rests (~38 s of sim max)
-      for (var k = 0; k < 2300; k++) {
-        var r;
-        try { r = lkv.rest(mine ? 'me' : 'opp'); } catch (e3) { break; }
-        if (r && r.settled) break;
-        lkv.pump(4, 16);
+    } catch (e) { V.resyncing = false; V.stale = false; V.syncedSeq = seq; return; }
+    function step() {
+      if (i < log.length) {
+        var e = log[i++];
+        if (e && e.shot) {
+          var mine = (e.seat === V.mySeat);
+          try { lkv.replayShot(e.shot, mine); } catch (e2) {}
+          // bounded pump chunk (~1.5 s of sim), then yield to the event loop
+          for (var k = 0; k < 150; k++) {
+            var r;
+            try { r = lkv.rest(mine ? 'me' : 'opp'); } catch (e3) { break; }
+            if (r && r.settled) break;
+            lkv.pump(4, 16);
+          }
+        }
+        setTimeout(step, 0);
+      } else {
+        // hole replayed — snap to the DO's authoritative final positions
+        var G2 = cabinet() && cabinet().G;
+        if (G2 && lastPos) {
+          snapBallTo(G2.ball, lastPos[V.mySeat]);
+          snapBallTo(G2.opp, lastPos[V.mySeat === 'A' ? 'B' : 'A']);
+        }
+        // loadHole (the re-tee) wiped the local scorecard for this hole —
+        // restore it from the DO's authoritative stroke counts
+        if (G2 && hs) {
+          if (!G2.scores[G2.holeIdx]) G2.scores[G2.holeIdx] = { strokes: 0, putts: 0, fw: false };
+          G2.scores[G2.holeIdx].strokes = hs[V.mySeat] || 0;
+          G2.strokes = hs[V.mySeat] || 0;
+        }
+        V.syncedSeq = Math.max(V.syncedSeq || 0, seq);
+        V.resyncing = false;
+        V.stale = false;
+        netEvent('resync_done', 'toSeq=' + seq);
       }
     }
-    if (m.lastPos) {
-      snapBallTo(G.ball, m.lastPos[V.mySeat]);
-      snapBallTo(G.opp, m.lastPos[V.mySeat === 'A' ? 'B' : 'A']);
-    }
-    V.syncedSeq = m.shotSeq;
+    setTimeout(step, 0);
   }
   // Advance the cabinet to the DO's current hole. resync=true is the
   // reconnect path (also replay the in-flight lastShot, if any).
