@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Polkaman stream test</title>
+<title>Polkaman stream test v6: whole songs</title>
 <style>
 /* A one-job diagnostic cart: can a Treechat cart inscribe a song and stream one back from the chain? */
 :root{--wood:#1c0e08;--card:#2a160d;--ink:#fff4e0;--dim:#c9a985;--amber:#ffbf3c;--ok:#5fd38a;--bad:#ff6a6a}
@@ -23,16 +23,16 @@ input[type=text]{width:100%;font:15px ui-monospace,monospace;background:#120804;
 .found{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid #4a2814;padding:8px 0;font:12.5px ui-monospace,monospace}
 </style>
 </head><body><div class="wrap">
-<h1>Polkaman stream test</h1>
-<p class="sub">Can a cart inscribe a song, then find it on chain and play it back? Every step is logged below.</p>
+<h1>Polkaman stream test <span style="font-size:15px;color:var(--dim)">v6</span></h1>
+<p class="sub">Can a whole song now go on chain in one inscription? It tries the whole file first and only falls back to parts if Treechat says no. Every step is logged below.</p>
 
 <div class="card">
-  <h2>1 · Inscribe the test clip</h2>
+  <h2>1 · Inscribe a song</h2>
   <p id="who">Checking for Treechat…</p>
   <button id="conn" disabled>Connect Treechat</button>
-  <button id="ins" disabled>Find the size limit</button>
-  <button id="chunk" disabled>Inscribe in parts</button>
-  <button class="ghost" id="pickBtn" disabled>Or pick an MP3…</button><input type="file" id="pick" accept="audio/mpeg,.mp3" hidden>
+  <button id="pickBtn" disabled>Pick a song MP3 (whole first)…</button><input type="file" id="pick" accept="audio/mpeg,.mp3" hidden>
+  <button class="ghost" id="ins" disabled>Built-in 72 KB clip (whole first)</button>
+  <button class="ghost" id="chunk" disabled>Clip as parts only</button>
 </div>
 
 <div class="card">
@@ -62,7 +62,7 @@ function log(msg, cls) {
 }
 const ok = m => log('✓ ' + m, 'ok'), bad = m => log('✗ ' + m, 'bad'), info = m => log('· ' + m, 'dim');
 const kb = n => (n / 1024).toFixed(1) + ' KB';
-let store = { get(k) { try { return localStorage.getItem('pmtest:' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('pmtest:' + k, v); } catch (e) {} } };
+let store = { get(k) { try { return localStorage.getItem('pm6:' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('pm6:' + k, v); } catch (e) {} } };
 
 // ---- Treechat (same resolution as the 8-bit carts) ----
 let TCAPI = null; try { TCAPI = (typeof treechat !== 'undefined' && treechat) || window.treechat || null; } catch (e) {}
@@ -122,68 +122,101 @@ async function p2pkhChecked(addr) {   // never inscribe to an address whose chec
 }
 function clipBytes() { const b = atob($('clip').textContent.trim()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
 
-// ---- 1 · inscribe: find the largest single inscription Treechat accepts, or send a song as parts in ONE action ----
-const SIZES = [72, 48, 32, 24, 16, 8];                                        // KB, tried largest first
-const tooBig = e => /hex|too (large|long|big)|size|length/i.test(e && (e.message || e) || '');
-let LIMIT = +store.get('limit') || 0;                                          // largest size that passed validation
+// ---- 1 · inscribe: the whole song as one inscription first, parts only if Treechat refuses it as too big ----
 async function lockFor() {
   const v = TC.viewer, dest = v.ordinalsAddress || v.ordinalAddress || v.paymentAddress;
   const pk = await p2pkhChecked(dest); if (!pk) throw new Error('address check failed for ' + dest);
   return pk;
 }
+function errText(e) {   // the exact refusal, whatever shape Treechat gives it
+  if (e == null) return String(e);
+  if (typeof e === 'string') return e.slice(0, 600);
+  let s = e.message ? String(e.message) : '';
+  if (e.code != null) s += ' [code ' + e.code + ']';
+  if (!(e instanceof Error)) { try { s += (s ? ' | raw ' : '') + JSON.stringify(e); } catch (x) {} }
+  return (s || String(e)).slice(0, 600);
+}
 async function send(outputs, what) {
-  const w = await Promise.resolve(TCAPI.wallet());
-  info(what + ': ' + outputs.length + ' output(s), ' + kb(outputs.reduce((n, o) => n + o.lockingScript.length / 2, 0)) + ' of script. Confirm in Treechat if it asks…');
-  const r = await timeout(w.createAction({ description: 'Polkaman stream test: ' + what, outputs }), 180000, 'createAction()');
-  ok('createAction returned: ' + JSON.stringify(r).slice(0, 300));
+  const w = await Promise.resolve(TCAPI.wallet()), bytes = outputs.reduce((n, o) => n + o.lockingScript.length / 2, 0);
+  info(what + ': ' + outputs.length + ' output(s), ' + kb(bytes) + ' of script. Confirm in Treechat if it asks…');
+  const t = performance.now(), secs = () => ((performance.now() - t) / 1000).toFixed(1) + ' s';
+  let r;
+  try { r = await timeout(w.createAction({ description: 'Polkaman stream test: ' + what, outputs }), bytes > 512 * 1024 ? 600000 : 180000, 'createAction()'); }
+  catch (e) { bad('createAction refused after ' + secs() + ': ' + errText(e)); throw e; }
+  ok('createAction returned after ' + secs() + ': ' + JSON.stringify(r).slice(0, 600));
   const txid = r && (r.txid || (r.tx && r.tx.txid) || r.id);
   if (txid) { store.set('last', txid + '_0'); $('op').value = txid + '_0'; ok('on chain: txid ' + txid + '. Search after the next block.'); }
   return r;
 }
 const busy = on => { $('ins').disabled = $('chunk').disabled = $('pickBtn').disabled = on; };
-async function probe(all, title) {
+const songId = async all => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', all))).slice(0, 16);
+const sizeRefusal = e => /hex|too (large|long|big)|in total|size|length|exceed|limit|payload|413/i.test(errText(e));
+// v6: the whole song as ONE inscription first. Only a size-type refusal (free: it comes before the confirm) falls back to parts.
+// Anything else (you cancelled, Treechat timed out) stops, so nothing goes up twice.
+async function wholeFirst(all, title) {
   busy(true);
+  let fallback = false;
   try {
-    const pk = await lockFor();
-    for (const k of SIZES) {
-      const n = Math.min(all.length, k * 1024), part = all.subarray(0, n);    // a cut MP3 still decodes up to the cut
-      const script = ordScript(pk, 'audio/mpeg', part, { app: TAG.app, type: TAG.type, title: title + ' (' + k + ' KB)', artist: 'Polkahole', v: '1' });
-      try { await send([{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman test song' }], k + ' KB single');
-        LIMIT = k; store.set('limit', k); ok('LIMIT: a ' + k + ' KB inscription went through'); break; }
-      catch (e) { if (tooBig(e)) { bad(k + ' KB refused: ' + (e.message || e)); continue; } throw e; }
+    const pk = await lockFor(), id = await songId(all);
+    info('song ' + id + ': ' + kb(all.length) + ', trying it as ONE inscription');
+    if (store.get('whole:' + id)) info('note: this exact file already went up whole from this device (' + store.get('whole:' + id) + ')');
+    const script = ordScript(pk, 'audio/mpeg', all, { app: TAG.app, type: TAG.type, song: id, bytes: String(all.length), title, artist: 'Polkahole', v: '1' });
+    try {
+      const r = await send([{ lockingScript: script, satoshis: 1, outputDescription: 'Polkaman test song (whole)' }], title + ' (whole, ' + kb(all.length) + ')');
+      const txid = r && (r.txid || (r.tx && r.tx.txid) || r.id);
+      store.set('whole:' + id, txid ? txid + '_0' : 'sent');
+      ok('WHOLE SONG WENT THROUGH: ' + kb(all.length) + ' in one inscription. Search the chain, then Play.');
+    } catch (e) {
+      if (!sizeRefusal(e)) { bad('stopped, no fallback (not a size refusal): ' + errText(e)); }
+      else { bad('whole song refused as too big. Exact error above. Falling back to parts…'); fallback = true; }
     }
-    if (!LIMIT) bad('even 8 KB was refused: this is not a size limit, send the log to metamitya');
-  } catch (e) { bad('stopped: ' + (e && e.message || e)); }
+  } catch (e) { bad('stopped: ' + errText(e)); }
   busy(false);
+  if (fallback) await chunked(all, title, true);
 }
 // Treechat allows 1-100 outputs per action: a big song goes out as a few actions of up to 90 parts each (one confirm per action).
 // Parts already sent are remembered for this song, so "Inscribe in parts" again (same file) only sends what's missing.
 const PER_ACTION = 90;
-async function chunked(all, title) {
+const PART_SIZES = [1024, 512, 256, 128, 64, 32, 16];                          // KB per part, tried largest first after the lift
+const partMap = (id, i, n, title) => ({ app: TAG.app, type: 'song-part', song: id, part: String(i), of: String(n), title, artist: 'Polkahole', v: '1' });
+async function findPartSize(all, pk, id, title) {   // send part 0 alone at each size until one passes: that one is real and stays
+  const known = +store.get('part:' + id); if (known) return known;
+  for (const k of PART_SIZES) {
+    const size = k * 1024 - 1024; if (size >= all.length && k !== 16) continue;   // whole already failed, so at least 2 parts
+    const n = Math.ceil(all.length / size);
+    try {
+      await send([{ satoshis: 1, outputDescription: 'Polkaman song part 1/' + n, lockingScript: ordScript(pk, 'application/octet-stream', all.subarray(0, size), partMap(id, 0, n, title)) }], 'part size probe ' + k + ' KB (part 1 of ' + n + ')');
+      store.set('part:' + id, k); store.set('sent:' + id + ':' + k, '[0]'); ok('PART LIMIT: ' + k + ' KB parts go through'); return k;
+    } catch (e) { if (sizeRefusal(e)) { bad(k + ' KB part refused'); continue; } throw e; }
+  }
+  throw new Error('even a 16 KB part was refused: not a size limit, send the log to metamitya');
+}
+async function chunked(all, title, probeSize) {
   busy(true);
   try {
-    const pk = await lockFor(), size = (LIMIT || 16) * 1024 - 1024, n = Math.ceil(all.length / size);   // 1 KB headroom for the tags
-    const id = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', all))).slice(0, 16);
-    const sent = new Set(JSON.parse(store.get('sent:' + id) || '[]'));
+    const pk = await lockFor(), id = await songId(all);
+    const k = probeSize ? await findPartSize(all, pk, id, title) : (+store.get('part:' + id) || 16);
+    const size = k * 1024 - 1024, n = Math.ceil(all.length / size);   // 1 KB headroom for the tags
+    const sent = new Set(JSON.parse(store.get('sent:' + id + ':' + k) || '[]'));
     const todo = [...Array(n).keys()].filter(i => !sent.has(i));
     info('song ' + id + ': ' + n + ' parts of up to ' + kb(size) + (sent.size ? ', ' + sent.size + ' already sent, ' + todo.length + ' to go' : ''));
     if (!todo.length) { ok('every part of this song is already on chain'); busy(false); return; }
     // Treechat also caps an action's total size: start from the batch size that worked before (or 90),
     // halve on a "too large in total" refusal (free: it's refused before the confirm), and remember what passed
-    let per = Math.min(PER_ACTION, +store.get('batch') || PER_ACTION, todo.length), c = 0, lo = 0, hi = 0;   // lo = largest batch that passed, hi = smallest refused
+    let per = Math.min(PER_ACTION, +store.get('batch:' + k) || PER_ACTION, todo.length), c = 0, lo = 0, hi = 0;   // lo = largest batch that passed, hi = smallest refused
     while (c < todo.length) {
       const idx = todo.slice(c, c + per);
       const outs = idx.map(i => ({ satoshis: 1, outputDescription: 'Polkaman song part ' + (i + 1) + '/' + n,
         lockingScript: ordScript(pk, 'application/octet-stream', all.subarray(i * size, (i + 1) * size),
-          { app: TAG.app, type: 'song-part', song: id, part: String(i), of: String(n), title, artist: 'Polkahole', v: '1' }) }));
+          partMap(id, i, n, title)) }));
       try { await send(outs, title + ' parts ' + (idx[0] + 1) + '-' + (idx[idx.length - 1] + 1) + ' of ' + n); }
       catch (e) {
-        if (/too large|in total|outputs must list/i.test(e && e.message || '') && per > 1) {
+        if ((/too large|in total|outputs must list/i.test(errText(e)) || sizeRefusal(e)) && per > 1) {
           hi = per; per = lo ? Math.floor((lo + hi) / 2) : Math.floor(per / 2); if (per <= lo) per = lo;
-          bad(hi + ' parts refused (' + (e.message || e) + '), trying ' + per); continue; }
+          bad(hi + ' parts refused, trying ' + per); continue; }
         throw e;
       }
-      store.set('batch', per); idx.forEach(i => sent.add(i)); store.set('sent:' + id, JSON.stringify([...sent]));
+      store.set('batch:' + k, per); idx.forEach(i => sent.add(i)); store.set('sent:' + id + ':' + k, JSON.stringify([...sent]));
       ok('batch size ' + per + ' (' + kb(outs.reduce((t, o) => t + o.lockingScript.length / 2, 0)) + ') went through: ' + sent.size + '/' + n + ' parts on chain');
       c += idx.length; lo = Math.max(lo, idx.length);
       if (hi && hi - lo > 1) per = Math.floor((lo + hi) / 2);         // home in on the biggest batch that fits (refusals are free)
@@ -191,17 +224,16 @@ async function chunked(all, title) {
       else per = lo;
     }
     ok('all ' + n + ' parts sent');
-  } catch (e) { bad('parts failed: ' + (e && e.message || e) + '. Tap again with the same file to send only the missing parts.'); }
+  } catch (e) { bad('parts failed: ' + errText(e) + '. Pick the same file again: it tries whole once more, then sends only the missing parts.'); }
   busy(false);
 }
 const CLIP_TITLE = 'The Polka Man Prevails (12 s test)';
-$('ins').onclick = () => probe(clipBytes(), CLIP_TITLE);
-$('chunk').onclick = () => chunked(clipBytes(), CLIP_TITLE);
+$('ins').onclick = () => wholeFirst(clipBytes(), CLIP_TITLE);
+$('chunk').onclick = () => chunked(clipBytes(), CLIP_TITLE, true);
 $('pickBtn').onclick = () => $('pick').click();
 let PICKED = null;
 $('pick').onchange = async e => { const f = e.target.files[0]; if (!f) return; info('picked ' + f.name + ' ' + kb(f.size)); e.target.value = '';
-  chunked(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.mp3$/i, '').slice(0, 60)); };
-if (LIMIT) info('size limit found earlier on this device: ' + LIMIT + ' KB');
+  wholeFirst(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.mp3$/i, '').slice(0, 60)); };
 
 // ---- 2 · find on chain, then stream and play ----
 const mapOf = it => (it && ((it.data && it.data.map) || (it.origin && it.origin.data && it.origin.data.map) || it.map)) || null;
@@ -225,7 +257,7 @@ async function find() {
     ok('search answered in ' + Math.round(performance.now() - t) + ' ms: ' + whole.length + ' whole, ' + parts.length + ' part(s)');
     if (whole[0] || parts[0]) info('first result shape: ' + JSON.stringify(whole[0] || parts[0]).slice(0, 400));
     for (const it of whole) { const op = String(outOf(it)), m = mapOf(it) || {};
-      row((m.title || '(untitled)') + ' · ' + op.slice(0, 10) + '…', () => stream([op])); }
+      row((m.title || '(untitled)') + (m.bytes ? ' · ' + kb(+m.bytes) + ' whole' : '') + ' · ' + op.slice(0, 10) + '…', () => stream([op])); }
     const songs = {};
     for (const it of parts) { const m = mapOf(it) || {}; if (!m.song) continue;
       (songs[m.song] = songs[m.song] || { title: m.title, of: +m.of, parts: {} }).parts[+m.part] = String(outOf(it)); }
@@ -265,7 +297,7 @@ $('find').onclick = find;
 $('playOp').onclick = () => stream([$('op').value]);
 const last = store.get('last'); if (last) { $('op').value = last; info('last inscription from this device: ' + last); }
 info('clip on board: ' + kb(clipBytes().length));
-if (location.hash === '#dev') window.__st = { ordScript, push, p2pkhChecked, clipBytes, hex, stream };
+if (location.hash === '#dev') window.__st = { ordScript, push, p2pkhChecked, clipBytes, hex, stream, wholeFirst, chunked, songId, sizeRefusal, errText, TC, setApi: a => { TCAPI = a; } };
 }
 </script>
 </body></html>

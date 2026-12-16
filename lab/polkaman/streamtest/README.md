@@ -33,3 +33,21 @@ The refusal comes before any confirm prompt, so a refused try costs nothing.
   Fake-host runs of the full song: a 130 KB cap means 15 confirms, a 300 KB cap means 7.
 - So uploading a song through Treechat takes many confirms. Players don't care: the cart only *reads* songs, and it can't tell how they were inscribed.
   Recommended path for real songs: inscribe each one **outside Treechat** (a script on bigboy from a DSDA publisher wallet) as ONE inscription with the same MAP tags. The cart trusts that publisher address. The Treechat uploader stays as a fallback.
+
+## v6: whole song first (Dec 16 2026)
+metamitya says Treechat's mint limits are lifted, so v6 asks the question again from the top: can a whole song go up as ONE inscription?
+- **Pick a song MP3 (whole first)** and **Built-in 72 KB clip (whole first)** send the file as one `audio/mpeg` inscription with MAP
+  `app=polkaman type=song-test song=<sha256[:16]> bytes=<n> title artist v=1`. That's exactly the shape the real song drop wants.
+- Only a size-type refusal falls back to parts (those are refused before the confirm, so they cost nothing). Anything else, such as a cancel or a timeout, stops with no fallback, so nothing goes up twice.
+- The fallback finds the new per-part limit by sending part 1 alone at 1024, 512, 256, 128, 64, 32, 16 KB until one passes, then batches the rest as v5 did (bisecting the per-action total cap). Memory is keyed by song + part size.
+- Learned limits use a new storage prefix (`pm6:`) so the pre-lift 16 KB numbers from v5 don't carry over.
+- The log shows every refusal's exact error text (message, code, raw object) and how long each `createAction` took. Big actions get a 10-minute timeout.
+- Search and playback are unchanged: whole songs show their size, parts still stitch by song id.
+
+Build: `python3 build.py index.html clip.mp3 polkaman-streamtest.html polkaman-streamtest-v6.html` (the v5 built cart supplies treechat-ordinal.js).
+Offline check: `node test-fakehost.mjs` with a fake Treechat wallet, one scenario per run (`S=1..5`), all pass:
+1. limits lifted: the 1.77 MB song goes up as one output, bytes identical, OP_PUSHDATA4, MAP right, pays to the viewer's P2PKH;
+2. the clip goes up whole, bytes identical;
+3. 600 KB/output + 1.2 MB/action cap: whole refused, part probe settles on 512 KB, 4 parts in 3 actions stitch back exactly;
+4. the old limits (16 KB/output, ~400 KB/action): 116 parts of 15 KB in 6 actions stitch back exactly;
+5. a cancel on the whole-song confirm: no fallback, nothing sent.
