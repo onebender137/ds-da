@@ -26,7 +26,7 @@
     var mount = document.getElementById('radioBox');
     if (!mount) { mount = document.createElement('div'); mount.id = 'radioBox'; document.body.appendChild(mount); }
     var s = document.createElement('script');
-    s.src = '/radio/radio.js?v=14';
+    s.src = '/radio/radio.js?v=21';
     s.onload = function () {
       try {
         Promise.resolve(DSDARadio.init({ mount: 'radioBox', manifest: '/radio/stations.json', navTrigger: true }))

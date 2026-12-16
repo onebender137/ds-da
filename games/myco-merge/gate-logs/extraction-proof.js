@@ -11,8 +11,8 @@
  * board's runs used — so the proof covers the seed people actually play.
  */
 'use strict';
-const OLD = require('/home/coryr/ds-da/games/myco-merge/gate-logs/sim_old.js');
-const NEW = require('/home/coryr/ds-da/games/myco-merge/sim.js');
+const OLD = require(require('path').join(__dirname, 'sim_old.js'));
+const NEW = require(require('path').join(__dirname, '..', 'sim.js'));
 
 function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a);
   t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }

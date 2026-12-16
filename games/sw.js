@@ -118,7 +118,12 @@
 //       playing, play/pause, volume, station tiles); the header 📻 opens it on
 //       the hub + leaderboards (radio.js v14, nav-radio.js v1, site-bar.js v5,
 //       style.css 2.1.0, gamepad.js v43: hold Select = station box).
-const CACHE = 'dsda-arcade-v107';
+// v108: sweep fixes — Authorization headers say 'Bearer ' again (were '***',
+//       only worked because the Worker's base64 decoder skips junk chars):
+//       arcade-notify.js v8, bioblocks/versus.js v6, checkmate/versus.js v5,
+//       tappycat/versus-race.js v23 (staging ?api= allowlist by pattern, no
+//       account subdomain in public code).
+const CACHE = 'dsda-arcade-v108';
 const CORE = [
   './',
   './manifest.webmanifest',

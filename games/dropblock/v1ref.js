@@ -12,7 +12,7 @@ const { execSync } = require('child_process');
 const vm = require('vm');
 
 const SHA = 'c0e30ea11d59d263713d6c65d3b85d65e3648c71';
-const REPO = '/home/coryr/ds-da';
+const REPO = require('path').resolve(__dirname, '..', '..');
 // SHA is a hardcoded constant, not user input — shell interpolation is safe here
 const SRC = execSync(`git show ${SHA}:games/dropblock/index.html`, { cwd: REPO, maxBuffer: 16 * 1024 * 1024 }).toString();
 

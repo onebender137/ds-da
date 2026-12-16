@@ -39,7 +39,7 @@
       try {
         var _apiHost = new URL(API).hostname;
         _apiOk = _apiTrusted(_apiHost) ||
-          _apiHost === 'dsda-board-staging.cory-ruller.workers.dev';
+          /^dsda-board-staging\.[a-z0-9-]+\.workers\.dev$/.test(_apiHost) /* staging Worker; account subdomain kept out of public code */;
       } catch (e) { _apiOk = false; }
     }
     if (!_apiOk) API = '';
@@ -102,7 +102,7 @@
   async function rest(path, body) {
     var r = await fetch(V.base + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': '***' + tok() },
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok() },
       body: JSON.stringify(body || {})
     });
     var j = null; try { j = await r.json(); } catch (e) { }
