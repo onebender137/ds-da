@@ -486,7 +486,12 @@
     }
 
     // 3. GAME STATE: update turn, hole, strokes from the DO.
-    V.syncedSeq = m.shot.shotN;
+    // Use m.shotSeq (the DO's authoritative seq from _linksStateFields),
+    // not m.shot.shotN (the shotN the client sent). They should be the
+    // same, but STATE-RESP reports m.shotSeq, so syncedSeq must match
+    // that to avoid a spurious resync after every shot (run40: both
+    // seats resynced after every normal shot).
+    V.syncedSeq = m.shotSeq;
     applyState(m);
     // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
     //    so the phase never leaves 'FLIGHT'. Move it now:
@@ -534,7 +539,7 @@
     // writers fought over the opponent ball and desynced the view.
     if (V.resyncing) return;
     try { lkv.replayShot(m.shot); } catch (e) {}
-    V.syncedSeq = m.shot.shotN;
+    V.syncedSeq = m.shotSeq;
     // the DO's state frame follows this relay — watch for it
     armStateWatchdog();
   }
@@ -641,7 +646,7 @@
         // dev-transport glitch). Re-establish the socket — a fresh /join
         // ticket + welcome resyncs everything the stale gate needs, and a
         // fresh relay path is not subject to the stale path's loss.
-        if (Date.now() - (V.stateStamp || 0) > 5000 && !V._forceReconT) {
+        if (Date.now() - (V.stateStamp || 0) > 5000 && !V._forceReconT && !V.resyncing) {
           V._forceReconT = setTimeout(function () {
             V._forceReconT = null;
             if (V.active && V.started && Date.now() - (V.stateStamp || 0) > 6000) {
@@ -773,67 +778,35 @@
     V.resyncing = true;
     V.stale = true;
     netEvent('resync_start', 'fromSeq=' + (V.syncedSeq === undefined ? '?' : V.syncedSeq) + ' toSeq=' + m.shotSeq + ' log=' + (m.shotLog || []).length);
-    var log = m.shotLog.slice(), seq = m.shotSeq, lastPos = m.lastPos, hs = m.holeStrokes, i = 0;
+    var log = m.shotLog.slice(), seq = m.shotSeq, lastPos = m.lastPos, hs = m.holeStrokes;
     // Re-tee ONLY for a forced (reconnect) resync — the watcher's state is
     // unknown, so start clean. An in-flight resync (force=false) starts from
-    // the watcher's CURRENT state (balls at their rest positions) and replays
-    // only the missing shots. Re-teeing here would put the balls on the tee,
-    // then skip the already-replayed shots (which moved them), stranding them
-    // on the tee — the source of the meters-scale desync at in-flight resyncs.
+    // the watcher's CURRENT state (balls at their rest positions).
     if (force) {
       try {
         lkv.hole(G.holeIdx);    // re-tee both balls (screen → intro)
         lkv.skip();             // intro → play, phase AIM
       } catch (e) { V.resyncing = false; V.stale = false; V.syncedSeq = seq; return; }
     }
-    function step() {
-      if (i < log.length) {
-        var e = log[i++];
-        if (e && e.shot) {
-          // Skip shots the watcher has ALREADY replayed (live relay fired them).
-          // Re-firing an old shot here overwrites oppInp with a stale input and
-          // desyncs the balls — the resync must only fill the GAP (shots the
-          // watcher is missing), not replay the whole log from the tee.
-          var eSeq = e.shot.shotN;
-          var already = V.syncedSeq !== undefined && eSeq <= V.syncedSeq;
-          if (!already) {
-            var mine = (e.seat === V.mySeat);
-            try { lkv.replayShot(e.shot, mine); } catch (e2) {}
-            // bounded pump chunk (~1.5 s of sim), then yield to the event loop
-            for (var k = 0; k < 150; k++) {
-              var r;
-              try { r = lkv.rest(mine ? 'me' : 'opp'); } catch (e3) { break; }
-              if (r && r.settled) break;
-              lkv.pump(4, 16);
-            }
-          }
-        }
-        setTimeout(step, 0);
-      } else {
-        // hole replayed — snap to the DO's authoritative final positions
-        var G2 = cabinet() && cabinet().G;
-        if (G2 && lastPos) {
-          snapBallTo(G2.ball, lastPos[V.mySeat]);
-          snapBallTo(G2.opp, lastPos[V.mySeat === 'A' ? 'B' : 'A']);
-          // snapBallTo sets phase=null (backward-compat). The resync replay
-          // path must leave the ball in AIM, not FLIGHT (run38: B sat in
-          // FLIGHT after a backwards resync at 10 fps).
-          if (G2.phase !== 'DONE') G2.phase = 'AIM';
-        }
-        // loadHole (the re-tee) wiped the local scorecard for this hole —
-        // restore it from the DO's authoritative stroke counts
-        if (G2 && hs) {
-          if (!G2.scores[G2.holeIdx]) G2.scores[G2.holeIdx] = { strokes: 0, putts: 0, fw: false };
-          G2.scores[G2.holeIdx].strokes = hs[V.mySeat] || 0;
-          G2.strokes = hs[V.mySeat] || 0;
-        }
-        V.syncedSeq = Math.max(V.syncedSeq || 0, seq);
-        V.resyncing = false;
-        V.stale = false;
-        netEvent('resync_done', 'toSeq=' + seq);
-      }
+    // INSTANT RESYNC: no animated replay, no per-frame physics. At 10 fps
+    // the old setTimeout(step, 0) path took 35 s for one shot (run40).
+    // Just snap to the DO's authoritative final positions.
+    var G2 = cabinet() && cabinet().G;
+    if (G2 && lastPos) {
+      finishShot(G2.ball, lastPos[V.mySeat], null);
+      finishShot(G2.opp, lastPos[V.mySeat === 'A' ? 'B' : 'A'], null);
+      if (G2.phase !== 'DONE') G2.phase = 'AIM';
     }
-    setTimeout(step, 0);
+    // Restore the scorecard from the DO's authoritative stroke counts
+    if (G2 && hs) {
+      if (!G2.scores[G2.holeIdx]) G2.scores[G2.holeIdx] = { strokes: 0, putts: 0, fw: false };
+      G2.scores[G2.holeIdx].strokes = hs[V.mySeat] || 0;
+      G2.strokes = hs[V.mySeat] || 0;
+    }
+    V.syncedSeq = Math.max(V.syncedSeq || 0, seq);
+    V.resyncing = false;
+    V.stale = false;
+    netEvent('resync_done', 'toSeq=' + seq);
   }
   // Advance the cabinet to the DO's current hole. resync=true is the
   // reconnect path (also replay the in-flight lastShot, if any).
