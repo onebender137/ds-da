@@ -128,7 +128,9 @@
 // v110: Neon Circuit hot-lap boards (neon-circuit-lap0..15) join the shared
 //       skip list so they stay off the leaderboards page and champ toasts
 //       (arcade-social.js v33 everywhere).
-const CACHE = 'dsda-arcade-v110';
+// v111: Neon Circuit pad layout v2 — RT gas, A missile, X turbo, Y camera, B drift,
+//       RB oil (gamepad.js v45 everywhere).
+const CACHE = 'dsda-arcade-v111';
 const CORE = [
   './',
   './manifest.webmanifest',

@@ -98,9 +98,10 @@
     'neon-circuit': {
       menus: ['.screen.show', '#pauseScreen'],
       // KEY_ALIAS: up=gas, down=brake, space/shift=drift, e/t=turbo, f/x=fire, q=oil, c=camera
-      // Bender's layout (Dec 17 2026): X = missile, Y = camera, RB = turbo, LB = oil
+      // Bender's layout (Dec 17 2026, v2): RT gas, LT brake, A = missile, X = turbo,
+      // Y = camera, B = drift, RB = oil, LB = radio back
       // (in options / leaderboard the game reads LB/RB as difficulty -/+)
-      stick: 'all', A: 'up', RT: 'up', LT: 'down', B: 'space', X: 'f', Y: 'c', RB: 'e', LB: 'q',
+      stick: 'all', RT: 'up', LT: 'down', A: 'f', X: 'e', Y: 'c', B: 'space', RB: 'q', LB: 'bl',
       START: 'p', BACK: 'm',
       pause: '#pauseBtn',
       confirm: ['#resumeBtn', '#raceBtn', '#nextBtn', '#ngBtn', '#contBtn', '#startBtn']
