@@ -3096,20 +3096,9 @@ function boot(){
   camera.position.copy(camPos);
 
   // post-processing: bloom on the bright stuff (sun, sky glow, clouds) → cinematic feel
-  try {
-    const pr = G.pixelRatio;
-    const msaa = new THREE.WebGLRenderTarget(Math.floor(window.innerWidth*pr), Math.floor(window.innerHeight*pr),
-      { type: THREE.HalfFloatType, samples: IS_TOUCH ? 2 : 4 });
-    composer = new EffectComposer(renderer, msaa);
-    composer.setPixelRatio(pr);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.38, 0.55, 0.82);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
-  } catch (e) {
-    composer = null;   // CDN post-processing failed — fall back to plain rendering
-    console.warn('composer unavailable, using plain render', e);
-  }
+  // Direct rendering: the post-processing composer renders black on some
+  // GPUs/drivers (incomplete offscreen framebuffer), so render the scene directly.
+  composer = null;
 
   buildWorld();
   buildRider();
