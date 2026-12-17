@@ -219,6 +219,7 @@
         if (cabS && cabS.G && m.lastPos) {
           finishShot(cabS.G.ball, m.lastPos[V.mySeat], null);
           finishShot(cabS.G.opp, m.lastPos[V.mySeat === 'A' ? 'B' : 'A'], null);
+          if (cabS.G.phase !== 'DONE') cabS.G.phase = 'AIM';
         }
         break;
       }
@@ -396,7 +397,10 @@
     // untrusted — no shots out until a fresh state frame re-allows it.
     if (V.stale || V.holdStrikes) return;
     send({ t: 'shot', shot: input });
-    V.syncedSeq = input.shotN; // optimistically in sync; a reject resyncs
+    // Do NOT set V.syncedSeq here from input.shotN — the client's shotN can
+    // be out of sync with the DO (the E2E's forced reject adds +100). The
+    // shot_result message sets syncedSeq from the DO's authoritative shotN.
+    // A reject resyncs via the reject frame's shotSeq.
   };
   // My ball came to rest (settle) or the hole is over (inHole/pickup). The
   // cabinet calls from onRest (my ball, before phase AIM) and finishHole().
@@ -641,7 +645,7 @@
           V._forceReconT = setTimeout(function () {
             V._forceReconT = null;
             if (V.active && V.started && Date.now() - (V.stateStamp || 0) > 6000) {
-              netEvent('force_recon', 'stateAgeMs=' + (Date.now() - (V.stateStamp || 0)));
+              netEvent('force_recon', 'stateAgeMs=' + (Date.now() - (V.stateStamp || 0)) + ' syncedSeq=' + (V.syncedSeq === undefined ? '?' : V.syncedSeq) + ' phase=' + (cabinet() && cabinet().G ? cabinet().G.phase : '?') + ' rest=' + (cabinet() && cabinet().G && cabinet().G.ball ? cabinet().G.ball.rest : '?'));
               var code = V.code;
               try { if (V.ws) V.ws.close(); } catch (e) {}
               if (code) rest('/join', { code: code }).then(function (j) {
@@ -752,6 +756,14 @@
   function resyncHole(m, force) {
     if (!m || !Array.isArray(m.shotLog)) return;
     if (!force && V.syncedSeq !== undefined && m.shotSeq === V.syncedSeq) return;
+    // Never resync BACKWARDS: if the DO's seq is <= our local seq, we're
+    // already ahead (optimistic shotN) or in sync. A backwards resync
+    // replays an empty log, snaps to stale positions, and leaves phase
+    // in FLIGHT (run38: B's socket killed itself this way at shot 12).
+    if (V.syncedSeq !== undefined && m.shotSeq <= V.syncedSeq) {
+      V.syncedSeq = m.shotSeq;
+      return;
+    }
     var cab = cabinet(), lkv = lkVs();
     if (!cab || !lkv || !cab.G) { V.syncedSeq = m.shotSeq; return; }
     var G = cab.G;
@@ -802,6 +814,10 @@
         if (G2 && lastPos) {
           snapBallTo(G2.ball, lastPos[V.mySeat]);
           snapBallTo(G2.opp, lastPos[V.mySeat === 'A' ? 'B' : 'A']);
+          // snapBallTo sets phase=null (backward-compat). The resync replay
+          // path must leave the ball in AIM, not FLIGHT (run38: B sat in
+          // FLIGHT after a backwards resync at 10 fps).
+          if (G2.phase !== 'DONE') G2.phase = 'AIM';
         }
         // loadHole (the re-tee) wiped the local scorecard for this hole —
         // restore it from the DO's authoritative stroke counts
