@@ -265,7 +265,21 @@
     .tb-foot{ font-size:7px; flex-wrap:wrap; line-height:1.4; }
     .tb-foot span{ white-space:normal; }
   }
-  /* hint */
+  /* perfect-landing mini-movie */
+  #pmovie{ position:fixed; inset:0; z-index:14; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  #pmovie .pm-card{ text-align:center; padding:22px 34px; border-radius:20px;
+    background:linear-gradient(180deg, rgba(12,24,44,.94), rgba(6,14,28,.90));
+    border:1px solid rgba(255,210,63,.55);
+    box-shadow:0 24px 70px rgba(0,0,0,.65), 0 0 44px rgba(255,210,63,.22), inset 0 1px 0 rgba(255,255,255,.16);
+    backdrop-filter:blur(12px); animation:pmIn .55s cubic-bezier(.2,.9,.2,1); }
+  #pmovie .pm-kicker{ font-size:10px; letter-spacing:4px; color:var(--gold); font-weight:900; }
+  #pmovie .pm-title{ font-size:clamp(30px,6vw,64px); line-height:.95; color:#fff; font-weight:900;
+    letter-spacing:1px; text-shadow:0 6px 30px rgba(0,0,0,.8), 0 0 30px rgba(255,210,63,.35); margin:6px 0 8px; }
+  #pmovie .pm-sub{ font-size:12px; letter-spacing:2px; color:#cfe0ff; font-weight:800; }
+  #pmovie .pm-score{ margin-top:10px; font-size:clamp(20px,3.4vw,34px); color:var(--gold); font-weight:900; letter-spacing:1px; }
+  #pmovie.out .pm-card{ animation:pmOut .38s ease-in forwards; }
+  @keyframes pmIn{ 0%{ opacity:0; transform:scale(.82) translateY(16px); } 100%{ opacity:1; transform:scale(1) translateY(0); } }
+  @keyframes pmOut{ 0%{ opacity:1; transform:scale(1); } 100%{ opacity:0; transform:scale(1.08) translateY(-12px); } }
   #ghostVal{ font-size:10px; font-weight:800; letter-spacing:1.6px; color:#8fe6ff;
     margin-top:2px; text-shadow:0 1px 4px rgba(0,0,0,.9); }
   #ghostVal.empty{ color:var(--dim); }
@@ -693,6 +707,14 @@
   </div>
 </div>
 <div class="hud" id="hint"></div>
+<div id="pmovie" class="hidden">
+  <div class="pm-card">
+    <div class="pm-kicker">STUNTS · PERFECT LANDING</div>
+    <div class="pm-title">STICK THE LANDING</div>
+    <div class="pm-sub" id="pmSub">LINE 1 · AIR +0m · ×1 COMBO</div>
+    <div class="pm-score" id="pmScore">PERFECT +250</div>
+  </div>
+</div>
 <div class="hud" id="readyPrompt"><div class="r1">DROP IN</div><div class="r2">HOLD <b>SPACE</b> ON THE RAMP · RELEASE ON THE <b>LINE</b> AT THE LIP · TRICKS IN THE AIR</div></div>
 <div id="countdown"><div id="countdownNum">3</div></div>
 <div id="soundPill">🔇 tap</div>
@@ -765,7 +787,7 @@
       </section>
       <section class="help-sec">
         <h3>LAND</h3>
-        <p>Be back in a clean riding position when you touch down or you <b>wipe out and score zero</b>. Chain up to 4 tricks for a ×4 combo. Big air + clean landing = bonus.</p>
+        <p>Be back in a clean riding position when you touch down or you <b>wipe out and score zero</b>. Chain up to 4 tricks for a ×4 combo. Big air + clean landing = bonus. A perfect landing triggers a short <b>mini-movie</b> (camera + card + slow-mo).</p>
       </section>
       <section class="help-sec">
         <h3>RADIO</h3>
@@ -994,6 +1016,7 @@ const S = {
   runNumber:1, runScores:[], runEnded:false,
   summaryT:0, lastRun:null,
   trail:[], lastTrail:0,
+  pmT:0, pm:false,
   countdown:0, spaceHeld:false, cueReady:false, cueWarn:false,
   crashT:0, landT:0, crashVel:{x:0,y:0,z:0}, crashAng:{x:0,y:0,z:0}, timeScale:1,
   perfectLaunch:false, juiceSlow:0,
@@ -2517,6 +2540,22 @@ function juicePerfectLanding(n){
   }
   AU.perfect();
 }
+function startPerfectMovie(){
+  S.pmT = 1.8; S.pm = true;
+  const n = Math.min(4, S.tricksDone.length);
+  const pmSub = $('pmSub'), pmScore = $('pmScore'), pmEl = $('pmovie');
+  if (pmSub) pmSub.textContent = 'LINE ' + (S.launchedLine + 1) + ' · AIR +' + Math.round(S.maxAlt * 10) + 'm · ×' + n + ' COMBO';
+  if (pmScore) pmScore.textContent = 'PERFECT +250';
+  if (pmEl){ pmEl.classList.remove('hidden', 'out'); void pmEl.offsetWidth; }
+  S.juiceSlow = Math.max(S.juiceSlow, 1.6);
+  camShake = Math.max(camShake, 1.0);
+  S.cheer = Math.max(S.cheer, 1);
+}
+function endPerfectMovie(){
+  S.pmT = 0; S.pm = false;
+  const pmEl = $('pmovie');
+  if (pmEl){ pmEl.classList.add('out'); setTimeout(() => pmEl.classList.add('hidden'), 420); }
+}
 function juiceCleanLanding(){
   camShake = Math.max(camShake, 0.22);
   for (let i=0;i<30;i++){
@@ -2569,6 +2608,9 @@ function resetRun(){
   S.score = 0;   // each run's score is fresh — the game total is the tally of all 3
   S.line = 0; S.launchedLine = 0; S.lineScores = [];
   S.trail = []; S.lastTrail = 0;
+  S.pmT = 0; S.pm = false;
+  const pmEl = $('pmovie');
+  if (pmEl) pmEl.classList.add('hidden');
   loadGhost(S.mode);
   updateGhostHud();
   S.cueReady = false; S.cueWarn = false;
@@ -2790,6 +2832,7 @@ function doLanding(){
       callout('PERFECT LANDING', '+250', 1.2, 'perfect');
       AU.ding(); AU.roar();
       juicePerfectLanding(n);
+      startPerfectMovie();
     } else {
       const big = total >= 1500 ? 'WOOO — SICK!' : total >= 800 ? 'SICK LANDING' : total >= 300 ? 'NICE!' : 'LANDED';
       const scale = total >= 1500 ? 1.3 : total >= 800 ? 1.1 : total >= 300 ? 1.0 : 0.9;
@@ -3092,7 +3135,12 @@ let camShake = 0;
 let trickCam = 0, trickCamTarget = 0;   // 0 = chase cam, 1 = close-up trick cam
 function updateCamera(dt){
   let tx, ty, tz, lx, ly, lz, fov = 62;
-  if (S.phase === 'menu'){
+  if (S.pmT > 0 && S.phase !== 'menu' && S.phase !== 'over'){
+    // perfect-landing mini-movie: wide hero shot that slowly pulls in
+    const p = 1 - clamp(S.pmT / 1.8, 0, 1);
+    tx = S.x - 26 - p * 10; ty = S.y + 18 + p * 8; tz = 38 - p * 10;
+    lx = S.x; ly = S.y + 1.0; lz = 0; fov = 48;
+  } else if (S.phase === 'menu'){
     const a = S.time*0.12;
     tx = Math.cos(a)*26; ty = 15; tz = Math.sin(a)*26;
     lx = -4; ly = 16; lz = 0; fov = 58;
@@ -3184,6 +3232,11 @@ function advance(dt){
     if (S.summaryT <= 0) finishSummary();
     updateHUD();
     return;
+  }
+  // perfect-landing mini-movie timer
+  if (S.pmT > 0){
+    S.pmT = Math.max(0, S.pmT - dt);
+    if (S.pmT <= 0) endPerfectMovie();
   }
   // slow-motion on crash, perfect landings and perfect launches
   if (S.phase === 'crash'){
@@ -4231,6 +4284,10 @@ window.__tl = {
   startGame, endRun, showGameOver, saveScore, updateHUD,
   finishRun(score){ S.score = score; S.lastRun = { kind:'clean', score:score, n:0, trickPts:score, airBonus:0, perfect:0, mult:1, maxAlt:0, tricks:[], reason:'' }; S.runEnded = false; endRun(); },
   skipSummary(){ if (S.phase === 'summary') finishSummary(); },
+  movie(){ startPerfectMovie(); },
+  movieState(){ return { pm:S.pm, pmT:+S.pmT.toFixed(2), juiceSlow:+S.juiceSlow.toFixed(2), phase:S.phase,
+    score:S.score, n:S.tricksDone.length, air:Math.round(S.maxAlt*10), launched:S.launchedLine,
+    overlay: $('pmovie') ? !$('pmovie').classList.contains('hidden') : false }; },
   setHeld(v){ S.spaceHeld = !!v; },
   lines(){ return LINES.map(l => ({ lipX:l.lipX, landFrom:l.landFrom, landTo:l.landTo === Infinity ? null : l.landTo, name:l.name, short:l.short })); },
   pose(){ return { handL:{...poseCur.handL}, handR:{...poseCur.handR}, footL:{...poseCur.footL}, footR:{...poseCur.footR}, lean:poseCur.lean }; },
