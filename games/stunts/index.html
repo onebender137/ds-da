@@ -143,6 +143,9 @@
   #fader{ position:fixed; inset:0; background:#000; z-index:30; opacity:0; pointer-events:none; transition:opacity .45s; }
   #vignette{ position:fixed; inset:0; z-index:5; pointer-events:none;
     background:radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.45) 100%); }
+  #grain{ position:fixed; inset:0; z-index:6; pointer-events:none; opacity:.05; mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+    background-size:180px 180px; }
   #flash{ position:fixed; inset:0; z-index:9; pointer-events:none; opacity:0; mix-blend-mode:screen; }
   #flash[data-tone="gold"]{ background:radial-gradient(circle at 50% 55%, rgba(255,255,255,.96), rgba(255,210,63,.62) 38%, rgba(255,120,40,0) 74%); }
   #flash[data-tone="red"]{ background:radial-gradient(circle at 50% 55%, rgba(255,80,60,.78), rgba(120,0,0,.38) 55%, rgba(0,0,0,0) 76%); }
@@ -167,6 +170,24 @@
     text-shadow:0 0 40px rgba(255,190,40,.6), 0 6px 18px rgba(0,0,0,.8); }
   #pauseCountdown.pop #pauseCountdownNum{ animation:cdpop .68s ease-out; }
   @media (max-width:768px){ #pauseCountdownNum{ font-size:84px; } }
+  /* pause menu card */
+  #pause{ background:rgba(4,8,16,.72); backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px); }
+  .pause-card{ width:min(440px, 90vw); padding:24px 24px 18px; text-align:center;
+    background:linear-gradient(180deg, rgba(14,29,54,.98), rgba(7,16,30,.99));
+    border:1px solid rgba(201,162,39,.4); border-radius:20px;
+    box-shadow:0 30px 90px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.12);
+    animation:pauseIn .22s cubic-bezier(.2,1.2,.4,1); }
+  @keyframes pauseIn{ from{ opacity:0; transform:scale(.96) translateY(10px); } to{ opacity:1; transform:none; } }
+  .pause-kicker{ font-size:10px; letter-spacing:4px; color:var(--gold); font-weight:900; }
+  #pause .go-title{ font-size:38px; margin-top:2px; }
+  .pause-btns{ display:flex; flex-direction:column; gap:9px; margin-top:18px; }
+  .pause-btns .btn{ width:100%; padding:12px 22px; font-size:14px; letter-spacing:2px; font-family:inherit; }
+  .pause-hint{ margin-top:14px; font-size:10px; letter-spacing:2px; color:var(--dim); font-weight:700; }
+  @media (max-width:768px){
+    .pause-card{ width:92vw; padding:20px 18px 16px; border-radius:16px; }
+    #pause .go-title{ font-size:30px; }
+    .pause-btns .btn{ padding:11px 18px; font-size:13px; }
+  }
   /* menu */
   #menu{ position:fixed; inset:0; z-index:25; display:flex; align-items:center; justify-content:center;
     background:rgba(4,8,16,.12); }
@@ -452,6 +473,7 @@
 <div id="radioPill"><span class="eq"><i></i><i></i><i></i></span><span id="radioTxt">📻 OFF</span></div>
 <div id="fader"></div>
 <div id="vignette"></div>
+<div id="grain"></div>
 <div id="flash"></div>
 <div id="menu">
   <div class="menu-shade"></div>
@@ -582,11 +604,19 @@
 </div>
 
 <!-- pause overlay (page-loop pause; the scene freezes behind it) -->
-<div id="pause" class="hidden">
-  <div class="go-title">PAUSED</div>
-  <div class="go-sub">TAKING A BREATH</div>
-  <div class="go-btns" style="margin-top:18px"><button id="pause-resume">RESUME</button></div>
-  <div class="go-sub" style="margin-top:12px">P to resume</div>
+<div id="pause" class="hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+  <div class="pause-card">
+    <div class="pause-kicker">RUN HALTED</div>
+    <div class="go-title" id="pauseTitle">PAUSED</div>
+    <div class="go-sub">TAKING A BREATH</div>
+    <div class="pause-btns">
+      <button id="pause-resume" class="btn btn-primary">RESUME</button>
+      <button id="pause-restart" class="btn btn-ghost">RESTART RUN</button>
+      <button id="pause-help" class="btn btn-ghost">HOW TO PLAY</button>
+      <button id="pause-menu" class="btn btn-ghost">MAIN MENU</button>
+    </div>
+    <div class="pause-hint">P resume · ESC menu · R restart</div>
+  </div>
 </div>
 
 <!-- floating pause button (shown only during a run) -->
@@ -1261,6 +1291,10 @@ function buildWorld(){
   const fill = new THREE.DirectionalLight(0x9fc4ff, 0.45);
   fill.position.set(-45, 28, -40);
   scene.add(fill);
+  // warm ground bounce from the front-low: separates the rider from the track
+  const bounce = new THREE.DirectionalLight(0xffd2a0, 0.35);
+  bounce.position.set(25, 12, 45);
+  scene.add(bounce);
 
   /* ---- sun: hot core + wide soft halo ---- */
   const sunTex = canvasTex(128,128,(g,w,h)=>{
@@ -1289,17 +1323,24 @@ function buildWorld(){
 
 function buildGround(){
   /* ---- grass: neutral-light detail tile (tinted by vertex colours for large-scale variation) ---- */
-  const grassTex = canvasTex(512,512,(g,w,h)=>{
-    g.fillStyle = '#d3e6c2'; g.fillRect(0,0,w,h);
-    const rnd = mulberry32(7), tones = ['#c2dcae','#e2f0d2','#b3d09c','#d9ecc7','#a9c993'];
-    for (let i=0;i<7000;i++){
-      const x = rnd()*w, y = rnd()*h, a = (rnd()-0.5)*0.9, l = 4 + rnd()*9;
-      g.strokeStyle = tones[(rnd()*tones.length)|0]; g.lineWidth = 1 + rnd()*1.3; g.globalAlpha = 0.55 + rnd()*0.4;
-      g.beginPath(); g.moveTo(x,y); g.lineTo(x + Math.sin(a)*l, y - Math.cos(a)*l); g.stroke();
-    }
-    g.globalAlpha = 1;
-  });
-  grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(1800/20, 1300/20);
+  const grassTex = canvasTex(1024,1024,(g,w,h)=>{
+      g.fillStyle = '#d3e6c2'; g.fillRect(0,0,w,h);
+      const rnd = mulberry32(7), tones = ['#c2dcae','#e2f0d2','#b3d09c','#d9ecc7','#a9c993'];
+      for (let i=0;i<11000;i++){
+        const x = rnd()*w, y = rnd()*h, a = (rnd()-0.5)*0.9, l = 4 + rnd()*9;
+        g.strokeStyle = tones[(rnd()*tones.length)|0]; g.lineWidth = 1 + rnd()*1.3; g.globalAlpha = 0.55 + rnd()*0.4;
+        g.beginPath(); g.moveTo(x,y); g.lineTo(x + Math.sin(a)*l, y - Math.cos(a)*l); g.stroke();
+      }
+      // tiny flowers / seed heads so the tiling reads as real meadow, not noise
+      for (let i=0;i<900;i++){
+        const x = rnd()*w, y = rnd()*h;
+        g.fillStyle = rnd() < 0.14 ? (rnd() < 0.5 ? '#f4e6a0' : '#ffffff') : '#7f9a5a';
+        g.globalAlpha = 0.55;
+        g.fillRect(x, y, 1.5 + rnd()*1.5, 1.5 + rnd()*1.5);
+      }
+      g.globalAlpha = 1;
+    });
+    grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(1800/30, 1300/30);
 
   const gg = new THREE.PlaneGeometry(1800, 1300, 220, 160); gg.rotateX(-Math.PI/2);
   const gp = gg.attributes.position, gc = new Float32Array(gp.count*3);
@@ -1334,6 +1375,37 @@ function buildGround(){
   });
   dirtTex.wrapS = dirtTex.wrapT = THREE.RepeatWrapping;
   const dirtMat = new THREE.MeshStandardMaterial({ map:dirtTex, roughness:0.95, side:THREE.DoubleSide, bumpMap:dirtTex, bumpScale:0.035 });
+
+  // richer deck surface: clods, pebbles, dust and two wheel ruts, used for the track top
+  const dirtTopTex = canvasTex(512,512,(g,w,h)=>{
+    g.fillStyle = '#6b4a2f'; g.fillRect(0,0,w,h);
+    const rnd = mulberry32(41);
+    for (let i=0;i<150;i++){
+      const x = rnd()*w, y = rnd()*h, rx = 12 + rnd()*60, ry = 8 + rnd()*40;
+      g.fillStyle = rnd() < 0.5 ? 'rgba(120,88,56,0.18)' : 'rgba(45,30,18,0.14)';
+      g.beginPath(); g.ellipse(x, y, rx, ry, rnd()*Math.PI, 0, Math.PI*2); g.fill();
+    }
+    for (let i=0;i<5200;i++){
+      const v = rnd();
+      g.fillStyle = v < 0.38 ? '#61422a' : (v < 0.72 ? '#7b5838' : '#573a24');
+      g.globalAlpha = 0.55 + rnd()*0.45;
+      g.fillRect(rnd()*w, rnd()*h, 1 + rnd()*3, 1 + rnd()*3);
+    }
+    g.globalAlpha = 1;
+    for (let i=0;i<110;i++){ g.fillStyle = 'rgba(196,170,135,0.5)'; g.fillRect(rnd()*w, rnd()*h, 1 + rnd()*2, 1 + rnd()*2); }
+    // two wheel tracks running the length of the deck
+    g.lineCap = 'round';
+    for (const v of [0.3, 0.7]){
+      g.strokeStyle = 'rgba(48,31,18,0.50)'; g.lineWidth = 9;
+      g.beginPath(); g.moveTo(0, v*h);
+      g.bezierCurveTo(w*0.3, (v+0.03)*h, w*0.7, (v-0.03)*h, w, v*h); g.stroke();
+      g.strokeStyle = 'rgba(190,160,120,0.18)'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(0, v*h + 5);
+      g.bezierCurveTo(w*0.3, (v+0.03)*h + 5, w*0.7, (v-0.03)*h + 5, w, v*h + 5); g.stroke();
+    }
+  });
+  dirtTopTex.wrapS = dirtTopTex.wrapT = THREE.RepeatWrapping;
+  const dirtTopMat = new THREE.MeshStandardMaterial({ map:dirtTopTex, roughness:0.96, bumpMap:dirtTopTex, bumpScale:0.045 });
   const woodTex = canvasTex(128,128,(g,w,h)=>{
     g.fillStyle = '#6e5233'; g.fillRect(0,0,w,h);
     const rnd = mulberry32(5);
@@ -1341,6 +1413,14 @@ function buildGround(){
       g.fillStyle = `rgba(${40+rnd()*40|0},${28+rnd()*24|0},${14+rnd()*14|0},0.35)`; g.fillRect(p*16, 0, 16, h);
       g.fillStyle = 'rgba(15,10,5,0.75)'; g.fillRect(p*16, 0, 1.5, h);
       for (let k=0;k<12;k++){ g.fillStyle = 'rgba(30,20,10,0.25)'; g.fillRect(p*16 + 2 + rnd()*12, rnd()*h, 1, 6 + rnd()*22); }
+    }
+    // a few knots so the timber walls read as cut planks, not a flat stripe
+    for (let k=0;k<7;k++){
+      const kx = 4 + ((k*37)%120), ky = 8 + ((k*53)%112);
+      g.strokeStyle = 'rgba(40,24,12,0.45)'; g.lineWidth = 1.5;
+      g.beginPath(); g.ellipse(kx, ky, 4 + (k%3), 3 + (k%2), 0, 0, Math.PI*2); g.stroke();
+      g.strokeStyle = 'rgba(150,110,70,0.25)'; g.lineWidth = 1;
+      g.beginPath(); g.ellipse(kx, ky, 7, 5, 0, 0, Math.PI*2); g.stroke();
     }
   });
   woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
@@ -1368,9 +1448,9 @@ function buildGround(){
     geo.computeVertexNormals();
     const m = new THREE.Mesh(geo, [topMat, sideMat]); m.receiveShadow = true; m.castShadow = true; scene.add(m);
   }
-  trackPrism(-16, 44, 4.2, dirtMat, wallMat);      // drop-in ramp: dirt-topped timber deck
-  trackPrism(44, LIP_X, 4.2, dirtMat, dirtMat);    // the dirt kicker
-  trackPrism(84, 300, 4.2, dirtMat, dirtMat);      // landing + runouts
+  trackPrism(-16, 44, 4.2, dirtTopMat, wallMat);      // drop-in ramp: dirt-topped timber deck
+  trackPrism(44, LIP_X, 4.2, dirtTopMat, dirtMat);    // the dirt kicker
+  trackPrism(84, 300, 4.2, dirtTopMat, dirtMat);      // landing + runouts
 
   /* ---- scaffold under the drop-in deck: posts + cross beams ---- */
   const steel = new THREE.MeshStandardMaterial({ color:0x59616e, roughness:0.6, metalness:0.15 });
@@ -1709,8 +1789,8 @@ function buildRider(){
     r.addColorStop(0.00,'rgba(0,0,0,0.58)'); r.addColorStop(0.55,'rgba(0,0,0,0.34)'); r.addColorStop(1.00,'rgba(0,0,0,0)');
     g.fillStyle=r; g.fillRect(0,0,w,h);
   });
-  blobShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.6,2.6),
-    new THREE.MeshBasicMaterial({ map:blobTex, transparent:true, opacity:0.45, depthWrite:false, color:0x000000 }));
+  blobShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.9,2.8),
+    new THREE.MeshBasicMaterial({ map:blobTex, transparent:true, opacity:0.52, depthWrite:false, color:0x000000 }));
   blobShadow.rotation.x = -Math.PI/2;
   blobShadow.position.set(S.x, terrainY(S.x) + 0.14, 0);
   blobShadow.renderOrder = 1;
@@ -3214,11 +3294,14 @@ function queueTwist(t){
   }
 }
 function onKey(code, down){
+  // a dialog is open: only its own handler (ESC to close) should react
+  if (!$('helpOverlay').classList.contains('hidden')) return;
   // P pauses/resumes at any in-play moment (before the game-over gate)
   if (code === 'KeyP'){ if (down && isPlaying()) togglePause(); return; }
-  // while paused: only T (radio) + Escape (quit to menu) work; drop the rest
+  // while paused: only T (radio), R (restart) + Escape (quit to menu) work; drop the rest
   if (paused){
     if (down && code === 'KeyT'){ RADIO.cycle(); return; }
+    if (down && code === 'KeyR'){ restartRunFromPause(); return; }
     if (down && code === 'Escape'){ toMenu(); return; }
     return;
   }
@@ -3327,6 +3410,9 @@ $('freestyleBtn').addEventListener('click', () => {
 });
 $('pauseBtn').addEventListener('click', e => { e.stopPropagation(); AU.init(); togglePause(); });
 $('pause-resume').addEventListener('click', e => { e.stopPropagation(); AU.init(); resumeGame(); });
+$('pause-restart').addEventListener('click', e => { e.stopPropagation(); AU.init(); restartRunFromPause(); });
+$('pause-help').addEventListener('click', e => { e.stopPropagation(); AU.init(); $('helpOverlay').classList.remove('hidden'); });
+$('pause-menu').addEventListener('click', e => { e.stopPropagation(); AU.init(); toMenu(); });
 // menu: leaderboard overlay + back-to-arcade
 function openMenuBoard(){
   $('boardOverlay').classList.remove('hidden');
@@ -3389,7 +3475,7 @@ function toMenu(){
 // tick() already skips advance(dt) when `paused`. Every resume path (P, pad START,
 // the pause button, RESUME, Guide-overlay close) funnels through resumeGame() ->
 // the 3-2-1 countdown, so the sim never advances again until the countdown lands.
-function isPlaying(){ return S.phase !== 'menu' && S.phase !== 'over'; }
+function isPlaying(){ return S.phase !== 'menu' && S.phase !== 'over' && S.phase !== 'summary' && S.phase !== 'fade'; }
 function pauseGame(){
   if (!isPlaying()) return;
   paused = true;
@@ -3398,6 +3484,12 @@ function pauseGame(){
   if (cdTimer){ clearInterval(cdTimer); cdTimer = null; $('pauseCountdown').style.display = 'none'; }
   $('pause').classList.remove('hidden');
   $('pauseBtn').style.display = 'none';
+}
+function restartRunFromPause(){
+  if (!isPlaying()) return;
+  clearPauseState();
+  $('pauseBtn').style.display = 'block';
+  fadeReset();
 }
 function resumeGame(){
   if (!paused) return;
