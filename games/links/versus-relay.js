@@ -444,6 +444,12 @@
         return;
       }
     }
+    // DO is the authority on seq. Set syncedSeq HERE, before any other
+    // branch, so nothing downstream can skip it. Run41e: onShotResult
+    // returned early (V.resyncing or !lkv) before the old assignment,
+    // so syncedSeq stayed 0 on both tabs.
+    V.syncedSeq = Math.max(V.syncedSeq || 0, m.shotSeq);
+    console.error('[onShotResult] syncedSeq=' + oldSeq + '->' + V.syncedSeq + ' (m.shotSeq=' + m.shotSeq + ', m.shot.shotN=' + (m.shot && m.shot.shotN) + ')');
     if (cab && cab.G && m.restPos) {
       // Set phase here where cab is known valid. finishShot handles
       // position, rest, landed, v, AND phase in one place.
@@ -487,18 +493,18 @@
     }
 
     // 3. GAME STATE: update turn, hole, strokes from the DO.
-    // Use m.shotSeq (the DO's authoritative seq from _linksStateFields),
-    // not m.shot.shotN (the shotN the client sent). They should be the
-    // same, but STATE-RESP reports m.shotSeq, so syncedSeq must match
-    // that to avoid a spurious resync after every shot (run40: both
-    // seats resynced after every normal shot).
-    V.syncedSeq = m.shotSeq;
-    console.error('[onShotResult] syncedSeq=' + oldSeq + '->' + V.syncedSeq + ' (m.shotSeq=' + m.shotSeq + ', m.shot.shotN=' + (m.shot && m.shot.shotN) + ')');
+    // (syncedSeq was already set above, before any branch.)
     applyState(m);
-    // applyState may return early (m.hole undefined). Ensure V.state is
-    // updated so the E2E's DO-state read (__lkNet.state.lastPos/shotSeq)
-    // works. Run41d: V.state stayed 0 because applyState bailed.
-    if (V.state !== m) { V.state = m; V.stateStamp = Date.now(); }
+    // applyState may return early (m.hole undefined). Merge the shot_result
+    // fields into V.state without replacing the full state (which can drop
+    // hole/pin fields) and without touching stateStamp (which hides the
+    // staleness force_recon checks). Run41d/e: V.state stayed 0.
+    if (V.state) {
+      if (m.shotSeq !== undefined) V.state.shotSeq = m.shotSeq;
+      if (m.lastPos) V.state.lastPos = m.lastPos;
+      if (m.turn !== undefined) V.state.turn = m.turn;
+      if (m.hole !== undefined) V.state.hole = m.hole;
+    }
     // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
     //    so the phase never leaves 'FLIGHT'. Move it now:
     //    - 'DONE' if the hole is complete (both screens advance to next hole)
