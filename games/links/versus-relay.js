@@ -423,7 +423,7 @@
     //    rest=true and moves on. Playback (below) is cosmetic.
     if (cab && cab.G && m.restPos) {
       if (m.seat === V.mySeat && cab.G.ball) {
-        cab.G.ball.p.set(m.restPos.x, cab.G.ball.p.y, m.restPos.z);
+        cab.G.ball.p.set(m.restPos.x, m.restPos.y, m.restPos.z);
         cab.G.ball.v.set(0, 0, 0);
         if (cab.G.ball.w) cab.G.ball.w.set(0, 0, 0);
         cab.G.ball.rest = true;
@@ -440,7 +440,7 @@
         }
       }
       if (m.seat !== V.mySeat && cab.G.opp) {
-        cab.G.opp.p.set(m.restPos.x, cab.G.opp.p.y, m.restPos.z);
+        cab.G.opp.p.set(m.restPos.x, m.restPos.y, m.restPos.z);
         cab.G.opp.v.set(0, 0, 0);
         if (cab.G.opp.w) cab.G.opp.w.set(0, 0, 0);
         cab.G.opp.rest = true;
