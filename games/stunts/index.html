@@ -84,6 +84,11 @@
   #callout.show{ animation:callout 1.6s ease forwards; }
   @keyframes callout{ 0%{ opacity:0; transform:translate(-50%,14px) scale(.7); } 14%{ opacity:1; transform:translate(-50%,0) scale(1.06); }
     24%{ transform:translate(-50%,0) scale(1); } 80%{ opacity:1; } 100%{ opacity:0; transform:translate(-50%,-10px) scale(1); } }
+  #callout[data-tone="perfect"] .big{ color:#fff7cf; text-shadow:0 0 28px rgba(255,210,63,1), 0 0 64px rgba(255,120,40,.75), 0 4px 10px rgba(0,0,0,.85); }
+  #callout[data-tone="perfect"] .sub{ color:#ffe9a8; }
+  #callout[data-tone="clean"] .sub{ color:#bfffa8; }
+  #callout[data-tone="crash"] .big{ color:#ffd9d2; text-shadow:0 0 28px rgba(255,80,60,.95), 0 4px 10px rgba(0,0,0,.85); }
+  #callout[data-tone="crash"] .sub{ color:#ffb3a0; }
   /* power gauge */
   #gaugeWrap{ left:50%; bottom:calc(56px + env(safe-area-inset-bottom)); transform:translateX(-50%); width:min(420px,72vw); display:none; text-align:center; }
   #gaugeLabel{ font-size:10px; letter-spacing:3px; color:#fff; font-weight:800; text-shadow:0 1px 4px rgba(0,0,0,.8); margin-bottom:5px;
@@ -138,6 +143,11 @@
   #fader{ position:fixed; inset:0; background:#000; z-index:30; opacity:0; pointer-events:none; transition:opacity .45s; }
   #vignette{ position:fixed; inset:0; z-index:5; pointer-events:none;
     background:radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.45) 100%); }
+  #flash{ position:fixed; inset:0; z-index:9; pointer-events:none; opacity:0; mix-blend-mode:screen; }
+  #flash[data-tone="gold"]{ background:radial-gradient(circle at 50% 55%, rgba(255,255,255,.96), rgba(255,210,63,.62) 38%, rgba(255,120,40,0) 74%); }
+  #flash[data-tone="red"]{ background:radial-gradient(circle at 50% 55%, rgba(255,80,60,.78), rgba(120,0,0,.38) 55%, rgba(0,0,0,0) 76%); }
+  #flash.go{ animation:flashPulse .5s ease-out; }
+  @keyframes flashPulse{ 0%{ opacity:0; } 12%{ opacity:.9; } 100%{ opacity:0; } }
   /* countdown (3..2..1 auto drop-in) */
   #countdown{ position:fixed; top:44%; left:50%; transform:translate(-50%,-50%); z-index:22; pointer-events:none; display:none; }
   #countdownNum{ font-size:120px; font-weight:900; color:#fff; line-height:1;
@@ -368,6 +378,7 @@
 <div id="radioPill"><span class="eq"><i></i><i></i><i></i></span><span id="radioTxt">📻 OFF</span></div>
 <div id="fader"></div>
 <div id="vignette"></div>
+<div id="flash"></div>
 <div id="menu">
   <div class="title">STUNT<span>S</span></div>
   <div class="tag">BMX · DSDA ARCADE</div>
@@ -482,6 +493,9 @@ function track(event, params){ try { if (typeof gtag==='function') gtag('event',
 
 const $ = id => document.getElementById(id);
 const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || matchMedia('(pointer:coarse)').matches;
+function buzz(pattern){
+  try { if (navigator.vibrate && IS_TOUCH) navigator.vibrate(pattern); } catch(e){}
+}
 
 /* ============================== TUNING ============================== */
 const G = 22;                       // gravity
@@ -554,6 +568,7 @@ const S = {
   summaryT:0, lastRun:null,
   countdown:0, spaceHeld:false, cueReady:false, cueWarn:false,
   crashT:0, landT:0, crashVel:{x:0,y:0,z:0}, crashAng:{x:0,y:0,z:0}, timeScale:1,
+  perfectLaunch:false, juiceSlow:0,
   helmVel:{x:0,y:0,z:0}, helmRot:0, helmRotV:0, helmPX:0, helmPY:0, helmPZ:0,
   pedPhase:0, cheer:0, time:0, basePitch:0, crashYaw:0, squash:0, imp:0.1,
   crouch:0,
@@ -670,6 +685,21 @@ const AU = {
   crash(){ this.noiseBurst(0.5, 350, 0.6, 'lowpass'); this.tone(220, 55, 0.45, 0.4, 'sawtooth'); this.tone(340, 130, 0.5, 0.35, 'triangle'); },
   ahh(){ this.tone(330, 120, 0.55, 0.4, 'triangle'); this.tone(660, 240, 0.5, 0.15, 'sine'); },
   ding(){ this.tone(1180, 1180, 0.18, 0.3); this.tone(1760, 1760, 0.25, 0.18); },
+  perfect(){
+    if (!this.ac) return;
+    const t0 = this.ac.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f,i)=>{
+      const o = this.ac.createOscillator(); o.type='sine'; o.frequency.value=f;
+      const g = this.ac.createGain();
+      this.env(g, t0 + i*0.055, 0.01, 0.18, 0.34);
+      o.connect(g); g.connect(this.master); o.start(t0 + i*0.055); o.stop(t0 + i*0.055 + 0.5);
+    });
+    this.noiseBurst(0.2, 6200, 0.10, 'highpass', 0.8);
+  },
+  clean(){
+    this.tone(880, 1320, 0.14, 0.10, 'sine');
+    this.tone(1320, 1760, 0.10, 0.06, 'sine');
+  },
   tick(){ this.tone(820, 820, 0.05, 0.15); },
   beep(freq, dur, peak){ this.tone(freq, freq, dur, peak); },
   ready(){ this.tone(880, 880, 0.08, 0.14); this.tone(1180, 1180, 0.12, 0.10); },
@@ -1895,6 +1925,76 @@ function dirtBurst(x,y,z, n, spread, up, col){
   }
 }
 const DIRT = [0.11, 0.06, 0.028], CONF = [[1,0.8,0.2],[1,0.3,0.4],[0.3,0.9,0.5],[0.4,0.6,1],[1,1,1],[0.9,0.5,1]];
+let flashTimer = 0;
+function flashScreen(tone){
+  const el = $('flash');
+  if (!el) return;
+  el.dataset.tone = tone || 'gold';
+  el.classList.remove('go');
+  void el.offsetWidth;
+  el.classList.add('go');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(()=>el.classList.remove('go'), 520);
+}
+function juicePerfectLaunch(){
+  camShake = Math.max(camShake, 0.38);
+  S.juiceSlow = Math.max(S.juiceSlow, 0.55);
+  flashScreen('gold');
+  buzz([12, 30, 18]);
+  for (let i=0;i<64;i++){
+    const a = i/64*TAU + Math.random()*0.25;
+    const r = 0.7 + Math.random()*1.8;
+    const sp = 3 + Math.random()*7;
+    spawnP(S.x + Math.cos(a)*r, S.y + 1.1 + Math.random()*1.4, Math.sin(a)*r,
+      Math.cos(a)*sp, 1.5 + Math.random()*5, Math.sin(a)*sp*0.6,
+      0.45+Math.random()*0.45, 1, 0.92+Math.random()*0.08, 0.45+Math.random()*0.25);
+  }
+  AU.perfect();
+}
+function juicePerfectLanding(n){
+  camShake = Math.max(camShake, 0.9);
+  S.juiceSlow = Math.max(S.juiceSlow, 0.65);
+  flashScreen('gold');
+  buzz([18, 40, 24]);
+  for (let i=0;i<96;i++){
+    const a = Math.random()*TAU;
+    const r = 0.4 + Math.random()*1.6;
+    const sp = 2 + Math.random()*8;
+    spawnP(S.x + Math.cos(a)*r, S.y + 0.9 + Math.random()*1.2, Math.sin(a)*r,
+      Math.cos(a)*sp, 2+Math.random()*7, Math.sin(a)*sp*0.6,
+      0.5+Math.random()*0.55, 1, 0.9+Math.random()*0.1, 0.4+Math.random()*0.3);
+  }
+  if (n >= 3){
+    for (let i=0;i<40;i++){
+      const c = CONF[(Math.random()*CONF.length)|0];
+      spawnP(S.x, S.y+1.5, (Math.random()-0.5)*2, (Math.random()-0.5)*9, 4+Math.random()*8, (Math.random()-0.5)*9,
+        1+Math.random()*0.9, c[0], c[1], c[2]);
+    }
+  }
+  AU.perfect();
+}
+function juiceCleanLanding(){
+  camShake = Math.max(camShake, 0.22);
+  for (let i=0;i<30;i++){
+    const a = Math.random()*TAU;
+    const sp = 1.5 + Math.random()*4.5;
+    spawnP(S.x + (Math.random()-0.5)*0.8, S.y + 0.8 + Math.random()*1.0, (Math.random()-0.5)*0.8,
+      Math.cos(a)*sp, 1+Math.random()*4, Math.sin(a)*sp*0.6,
+      0.4+Math.random()*0.4, 0.9, 0.95, 0.7);
+  }
+  AU.clean();
+}
+function juiceWipeout(n){
+  camShake = Math.max(camShake, 1.15);
+  flashScreen('red');
+  buzz([70, 80, 40]);
+  for (let i=0;i<44 + (n > 1 ? 16 : 0);i++){
+    const c = Math.random()<0.55 ? [0.75,0.12,0.1] : [1,0.85,0.55];
+    spawnP(S.x + (Math.random()-0.5)*1.2, S.y + 0.7 + Math.random()*1.4, (Math.random()-0.5)*1.6,
+      (Math.random()-0.5)*10, 2+Math.random()*7, (Math.random()-0.5)*10,
+      0.45+Math.random()*0.5, c[0], c[1], c[2]);
+  }
+}
 function updateParticles(dt){
   const pos = pGeo.attributes.position.array, col = pGeo.attributes.color.array;
   for (let i=0;i<P_N;i++){
@@ -1918,6 +2018,7 @@ function resetRun(){
   S.phase = 'ready'; S.x = -10; S.y = 20; S.v = 0; S.vx = 0; S.vy = 0;
   S.charging = false; S.power = 0; S.boost = 0; S.airT = 0; S.maxAlt = 0;
   S.earlyLaunch = false; S.overcranked = false;
+  S.perfectLaunch = false; S.juiceSlow = 0;
   S.pitchOff = 0; S.yawOff = 0; S.frameSpin = 0;
   S.activeTrick = null; S.activeT = 0; S.queue = []; S.tricksDone = [];
   S.crashT = 0; S.landT = 0; S.pedPhase = 0; S.crouch = 0;
@@ -1959,7 +2060,8 @@ function chargeRelease(){
   S.launchT = t;
   if (S.power > 0.55){ AU.tick(); }
   const perfect = Math.abs(S.power - SWEET) <= SWEET_WIN && t > 0.85;
-  if (perfect){ callout('PERFECT LAUNCH', 'right on the line — max air', 1.1); AU.ding(); }
+  S.perfectLaunch = perfect;
+  if (perfect){ callout('PERFECT LAUNCH', 'right on the line — max air', 1.1, 'perfect'); AU.ding(); }
   S.overcranked = S.power > SWEET + SWEET_WIN;   // cranked past the line → lost height
   // launch IMMEDIATELY if released before the lip — no more charging early + coasting to the lip for a free perfect
   if (S.phase === 'roll' && S.x < LIP_X - 0.4) launch();
@@ -1978,6 +2080,7 @@ function launch(){
   AU.whoosh(0.7, 250, 1400, 0.4);
   if (S.boost > 0.25) dirtBurst(S.x, S.y, 0, 16, 6, 5, DIRT);
   S.cheer = Math.max(S.cheer, 0.3 + S.boost*0.4);
+  if (S.perfectLaunch){ S.perfectLaunch = false; juicePerfectLaunch(); }
 }
 function queueTrick(name){
   if (S.phase !== 'air') return;
@@ -2030,11 +2133,17 @@ function doLanding(){
     S.score += total;   // this run's score — the game-total best is set by endRun()
     AU.thud(0.35 + Math.min(0.4, S.maxAlt*0.02));
     dirtBurst(S.x, S.y, 0, 20, 6.5, 5.5, DIRT);
-    if (perfect){ callout('PERFECT LANDING', '+' + (250), 1.2); AU.ding(); AU.roar(); }
-    else if (total >= 1500){ callout('WOOO — SICK!', '+' + total, 1.3); }
-    else if (total >= 800){ callout('SICK LANDING', '+' + total, 1.1); }
-    else if (total >= 300){ callout('NICE!', '+' + total, 1.0); }
-    else { callout('LANDED', '+' + total, 0.9); }
+    if (perfect){
+      callout('PERFECT LANDING', '+250', 1.2, 'perfect');
+      AU.ding(); AU.roar();
+      juicePerfectLanding(n);
+    } else {
+      const big = total >= 1500 ? 'WOOO — SICK!' : total >= 800 ? 'SICK LANDING' : total >= 300 ? 'NICE!' : 'LANDED';
+      const scale = total >= 1500 ? 1.3 : total >= 800 ? 1.1 : total >= 300 ? 1.0 : 0.9;
+      const sub = total >= 300 ? 'clean · +' + total + ' · perfect +250' : 'clean · perfect +250';
+      callout(big, sub, scale, 'clean');
+      juiceCleanLanding();
+    }
     const lvl = clamp(total/1600, 0.25, 1);
     AU.cheer(lvl);
     AU.speak('land');
@@ -2084,12 +2193,15 @@ function doLanding(){
       : 'hit the ramp face';
     S.lastRun = { kind:'crash', score:0, n:S.tricksDone.length, trickPts:0, airBonus:0, perfect:0, mult:0,
       maxAlt:S.maxAlt, tricks:S.tricksDone.map(t=>({name:t.name, pts:t.pts})), reason:crashReason };
-    if (S.earlyLaunch && S.overcranked && !onRamp){ callout('TOO EARLY + OVERCRANKED', 'before the lip and past the line — no score', 1.3); }
-    else if (S.earlyLaunch && !onRamp){ callout('TOO EARLY', 'let go before the lip — no score', 1.3); }
-    else if (S.overcranked && !onRamp){ callout('OVERCRANKED', 'past the line — lost height', 1.3); }
-    else if (onRamp && terrainY(S.x) - S.y > 0.7){ callout('RAMP FACE', 'hit the landing ramp — no score', 1.3); }
-    else { callout('WIPEOUT', 'ate dirt — no score', 1.4); }
+    const nCombo = Math.min(4, S.tricksDone.length);
+    const comboTxt = nCombo > 1 ? 'combo ×' + nCombo + ' lost' : 'combo lost';
+    if (S.earlyLaunch && S.overcranked && !onRamp){ callout('TOO EARLY + OVERCRANKED', comboTxt + ' · before the lip and past the line — no score', 1.3, 'crash'); }
+    else if (S.earlyLaunch && !onRamp){ callout('TOO EARLY', comboTxt + ' · let go before the lip — no score', 1.3, 'crash'); }
+    else if (S.overcranked && !onRamp){ callout('OVERCRANKED', comboTxt + ' · past the line — lost height', 1.3, 'crash'); }
+    else if (onRamp && terrainY(S.x) - S.y > 0.7){ callout('RAMP FACE', comboTxt + ' · hit the landing ramp — no score', 1.3, 'crash'); }
+    else { callout('WIPEOUT', comboTxt + ' · ate dirt — no score', 1.4, 'crash'); }
     AU.crash(); AU.speak('crash'); AU.cheer(0.5, true);
+    juiceWipeout(nCombo);
     track('wipeout', { tricks: S.tricksDone.length });
   }
   $('comboBox').classList.remove('show');
@@ -2104,11 +2216,12 @@ function popup(name, pts){
   setTimeout(()=>d.remove(), 1500);
 }
 let calloutTimer = 0;
-function callout(big, sub, scale=1){
+function callout(big, sub, scale=1, tone=''){
   const el = $('callout');
   $('calloutBig').textContent = big;
   $('calloutSub').textContent = sub;
   $('calloutBig').style.fontSize = (52*scale) + 'px';
+  el.dataset.tone = tone || '';
   el.classList.remove('show');
   void el.offsetWidth;
   el.classList.add('show');
@@ -2240,10 +2353,13 @@ function advance(dt){
     updateHUD();
     return;
   }
-  // slow-motion on crash (dramatic wipeout)
+  // slow-motion on crash, perfect landings and perfect launches
   if (S.phase === 'crash'){
     if (S.crashT < 0.85) S.timeScale = 0.32;
     else S.timeScale = Math.min(1, 0.32 + (S.crashT - 0.85) / 0.8 * 0.68);
+  } else if (S.juiceSlow > 0){
+    S.juiceSlow = Math.max(0, S.juiceSlow - dt);
+    S.timeScale = Math.min(S.timeScale, 0.35);
   } else {
     S.timeScale = 1;
   }
