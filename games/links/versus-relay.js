@@ -422,7 +422,8 @@
     // DO-authoritative shot result: the striker's shot has been validated
     // and stored. Carries the input (for animation), restPos (authoritative),
     // and full game state (turn, hole, strokes).
-    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole);
+    var oldSeq = V.syncedSeq;
+    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' shotSeq=' + m.shotSeq + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole + ' syncedSeq=' + oldSeq + '->(pending)');
     //
     // RULE: game state moves the instant shot_result arrives. Playback is
     // for show only — it animates the ball toward restPos and can be cut
@@ -492,6 +493,7 @@
     // that to avoid a spurious resync after every shot (run40: both
     // seats resynced after every normal shot).
     V.syncedSeq = m.shotSeq;
+    console.error('[onShotResult] syncedSeq=' + oldSeq + '->' + V.syncedSeq + ' (m.shotSeq=' + m.shotSeq + ', m.shot.shotN=' + (m.shot && m.shot.shotN) + ')');
     applyState(m);
     // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
     //    so the phase never leaves 'FLIGHT'. Move it now:
