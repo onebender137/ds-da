@@ -86,15 +86,28 @@
     24%{ transform:translate(-50%,0) scale(1); } 80%{ opacity:1; } 100%{ opacity:0; transform:translate(-50%,-10px) scale(1); } }
   /* power gauge */
   #gaugeWrap{ left:50%; bottom:calc(56px + env(safe-area-inset-bottom)); transform:translateX(-50%); width:min(420px,72vw); display:none; text-align:center; }
-  #gaugeLabel{ font-size:10px; letter-spacing:3px; color:#fff; font-weight:800; text-shadow:0 1px 4px rgba(0,0,0,.8); margin-bottom:5px; }
+  #gaugeLabel{ font-size:10px; letter-spacing:3px; color:#fff; font-weight:800; text-shadow:0 1px 4px rgba(0,0,0,.8); margin-bottom:5px;
+    display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap; }
+  #gaugeLip{ display:none; font-size:8px; letter-spacing:1px; color:#211600; background:linear-gradient(180deg,#ffe08a,#ffd23f);
+    border-radius:999px; padding:1px 5px; font-weight:900; box-shadow:0 0 8px rgba(255,210,63,.55); animation:lipPulse 1s ease infinite; }
+  #gaugeLip.show{ display:inline-block; }
+  @keyframes lipPulse{ 0%,100%{ transform:scale(1) } 50%{ transform:scale(1.12) } }
   #gaugeTrack{ position:relative; height:18px; border-radius:10px; background:rgba(10,22,40,.75); border:2px solid rgba(255,255,255,.35); overflow:hidden; }
   #gaugeFill{ position:absolute; left:0; top:0; bottom:0; width:0%; border-radius:8px;
     background:linear-gradient(90deg,#39d353,#ffd23f 60%,#ff5d3a); transition:width .04s linear; }
   #gaugeZone{ position:absolute; top:0; bottom:0; left:84%; width:7%; border-left:2px solid rgba(255,210,63,.95); border-right:2px solid rgba(255,210,63,.95); background:rgba(255,210,63,.22); }
   #gaugeRelease{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:900;
-    letter-spacing:3px; color:#fff; opacity:0; }
-  #gaugeRelease.flash{ animation:relflash .5s ease; }
-  @keyframes relflash{ 0%{opacity:0} 30%{opacity:1} 100%{opacity:0} }
+    letter-spacing:3px; color:#fff; opacity:0; transition:opacity .1s linear; }
+  #gaugeTrack.ready #gaugeRelease, #gaugeTrack.warn #gaugeRelease{ opacity:1; }
+  #gaugeTrack.ready #gaugeRelease{ animation:relPulse .6s ease infinite; }
+  #gaugeTrack.warn #gaugeRelease{ color:#ffb3a0; animation:relPulse .6s ease infinite; }
+  @keyframes relPulse{ 0%,100%{ opacity:1 } 50%{ opacity:.5 } }
+  #gaugeTrack.ready #gaugeZone{ background:rgba(255,210,63,.5); border-left-color:#ffe08a; border-right-color:#ffe08a;
+    box-shadow:0 0 16px rgba(255,210,63,.85); animation:zonePulse .6s ease infinite; }
+  #gaugeTrack.warn #gaugeZone{ background:rgba(255,93,58,.42); border-left-color:#ff8a70; border-right-color:#ff8a70;
+    box-shadow:0 0 16px rgba(255,93,58,.8); animation:zonePulseRed .6s ease infinite; }
+  @keyframes zonePulse{ 0%,100%{ background:rgba(255,210,63,.28); box-shadow:0 0 8px rgba(255,210,63,.4); } 50%{ background:rgba(255,210,63,.58); box-shadow:0 0 20px rgba(255,210,63,.95); } }
+  @keyframes zonePulseRed{ 0%,100%{ background:rgba(255,93,58,.28); box-shadow:0 0 8px rgba(255,93,58,.4); } 50%{ background:rgba(255,93,58,.55); box-shadow:0 0 20px rgba(255,93,58,.95); } }
   /* hint */
   #hint{ left:14px; bottom:calc(10px + env(safe-area-inset-bottom)); color:rgba(255,255,255,.75); font-size:11px; line-height:1.5;
     text-shadow:0 1px 3px rgba(0,0,0,.8); max-width:46vw; }
@@ -345,7 +358,7 @@
 <div class="hud" id="popups"></div>
 <div class="hud" id="callout"><div class="big" id="calloutBig"></div><div class="sub" id="calloutSub"></div></div>
 <div class="hud" id="gaugeWrap">
-  <div id="gaugeLabel">POWER — RELEASE ON THE LINE</div>
+  <div id="gaugeLabel"><span id="gaugeLabelText">POWER — RELEASE ON THE LINE</span><span id="gaugeLip">LIP</span></div>
   <div id="gaugeTrack"><div id="gaugeFill"></div><div id="gaugeZone"></div><div id="gaugeRelease">RELEASE!</div></div>
 </div>
 <div class="hud" id="hint"></div>
@@ -362,7 +375,7 @@
     <h3>GAME</h3>
     Three runs per game. Your <b>score is the tally of all 3 runs</b> — land clean to bank points, wipe out and that run scores zero. Beat your best and post it to the global board.
     <h3>RIDE</h3>
-    Each run <b>auto-starts after a 3..2..1 countdown</b> — just get ready. You build speed for free. <b>Hold SPACE</b> (or touch-and-hold) on the ramp to charge the power gauge, then <b>release right on the gold line (7/8) as you hit the lip</b> — hit it for max air, <b>crank past it and you lose height</b>.
+    Each run <b>auto-starts after a 3..2..1 countdown</b> — just get ready. You build speed for free. <b>Hold SPACE</b> (or touch-and-hold) on the ramp to charge the power gauge, then <b>release right on the gold line (7/8) as you hit the lip</b> — the gauge glows and pulses with a <b>LIP</b> badge when you're on the line at the lip. Hit it for max air, <b>crank past it and you lose height</b>.
     <h3>TRICKS (IN THE AIR)</h3>
     <b>↑</b> backflip · <b>↓</b> frontflip · <b>←</b> left 360 · <b>→</b> right 360 · <b>W</b> superman · <b>A</b> seat grab · <b>S</b> tailwhip · <b>D</b> no-hander<br>
     <b>hold ↑/↓ + tap ←/→</b> = <b>MCTwist</b> (diagonal flip) · <b>↓ + ←/→</b> = reverse MCTwist
@@ -480,6 +493,8 @@ const BOOST_VY = 24;                // max added vertical velocity
 const BOOST_VX = 0.5;               // max added horizontal fraction
 const LIP_X = 54;                   // lip end
 const RAMP_START_X = -2;            // charging allowed past this
+const LIP_CUE_X = LIP_X - 12;       // 42 — start the lip/approach cue
+const LIP_RELEASE_X = LIP_X - 4;    // 50 — final release cue
 const PERFECT_POSE = 0.08;          // rad — perfect landing window
 const CLEAN_POSE = 0.3;             // rad — clean landing window
 const MAX_QUEUE = 4;
@@ -537,7 +552,7 @@ const S = {
   score:0, best: parseInt(localStorage.getItem('stunts-best')||'0',10),
   runNumber:1, runScores:[], runEnded:false,
   summaryT:0, lastRun:null,
-  countdown:0, spaceHeld:false,
+  countdown:0, spaceHeld:false, cueReady:false, cueWarn:false,
   crashT:0, landT:0, crashVel:{x:0,y:0,z:0}, crashAng:{x:0,y:0,z:0}, timeScale:1,
   helmVel:{x:0,y:0,z:0}, helmRot:0, helmRotV:0, helmPX:0, helmPY:0, helmPZ:0,
   pedPhase:0, cheer:0, time:0, basePitch:0, crashYaw:0, squash:0, imp:0.1,
@@ -657,6 +672,8 @@ const AU = {
   ding(){ this.tone(1180, 1180, 0.18, 0.3); this.tone(1760, 1760, 0.25, 0.18); },
   tick(){ this.tone(820, 820, 0.05, 0.15); },
   beep(freq, dur, peak){ this.tone(freq, freq, dur, peak); },
+  ready(){ this.tone(880, 880, 0.08, 0.14); this.tone(1180, 1180, 0.12, 0.10); },
+  warn(){ this.tone(220, 170, 0.20, 0.16, 'sawtooth'); },
   cheer(level, ooh=false){
     if (!this.ac) return;
     const t0 = this.ac.currentTime;
@@ -2115,11 +2132,42 @@ function updateHUD(){
   if (S.phase === 'roll' && S.x > RAMP_START_X - 4){
     gw.style.display = 'block';
     $('gaugeFill').style.width = (S.power*100).toFixed(1) + '%';
+
+    // Lip/release cue: the gold line glows and RELEASE! shows when the rider is
+    // on the line and at the lip; past the line it warns; before the lip it guides.
+    const track = $('gaugeTrack');
+    const labelEl = $('gaugeLabelText');
+    const lipEl = $('gaugeLip');
+    const rel = $('gaugeRelease');
+    track.classList.remove('ready','warn');
+    let mode = '', label = 'POWER — RELEASE ON THE LINE', showLip = false;
+    if (S.charging){
+      const nearLip = S.x >= LIP_CUE_X;          // 42
+      const releaseZone = S.x >= LIP_RELEASE_X;  // 50
+      const inZone = S.power >= SWEET - SWEET_WIN && S.power <= SWEET + SWEET_WIN;
+      const pastLine = S.power > SWEET + SWEET_WIN;
+      const belowLine = S.power < SWEET - SWEET_WIN;
+      showLip = nearLip;
+      if (releaseZone && inZone){
+        mode = 'ready'; label = 'RELEASE AT THE LIP';
+        if (!S.cueReady){ AU.ready(); S.cueReady = true; }
+      } else if (releaseZone && pastLine){
+        mode = 'warn'; label = 'PAST THE LINE — RELEASE';
+        if (!S.cueWarn){ AU.warn(); S.cueWarn = true; }
+      } else if (releaseZone && belowLine){
+        label = 'GET ON THE LINE';
+      } else if (nearLip){
+        label = (S.power > SWEET - SWEET_WIN) ? 'GET TO THE LIP' : 'KEEP CHARGING';
+      }
+      if (mode !== 'ready') S.cueReady = false;
+      if (mode !== 'warn') S.cueWarn = false;
+    }
+    labelEl.textContent = label;
+    lipEl.classList.toggle('show', showLip);
+    track.classList.toggle('ready', mode === 'ready');
+    track.classList.toggle('warn', mode === 'warn');
+    rel.textContent = mode === 'warn' ? 'PAST LINE' : 'RELEASE!';
   } else gw.style.display = 'none';
-  if (S.power >= 1 && S.charging){
-    const r = $('gaugeRelease');
-    r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash');
-  }
 }
 
 /* ============================== CAMERA ============================== */
