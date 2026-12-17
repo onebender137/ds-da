@@ -423,7 +423,7 @@
     // and stored. Carries the input (for animation), restPos (authoritative),
     // and full game state (turn, hole, strokes).
     var oldSeq = V.syncedSeq;
-    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' shotSeq=' + m.shotSeq + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole + ' syncedSeq=' + oldSeq + '->(pending)');
+    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' shotSeq=' + m.shotSeq + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole + ' syncedSeq=' + oldSeq);
     //
     // RULE: game state moves the instant shot_result arrives. Playback is
     // for show only — it animates the ball toward restPos and can be cut
@@ -495,6 +495,10 @@
     V.syncedSeq = m.shotSeq;
     console.error('[onShotResult] syncedSeq=' + oldSeq + '->' + V.syncedSeq + ' (m.shotSeq=' + m.shotSeq + ', m.shot.shotN=' + (m.shot && m.shot.shotN) + ')');
     applyState(m);
+    // applyState may return early (m.hole undefined). Ensure V.state is
+    // updated so the E2E's DO-state read (__lkNet.state.lastPos/shotSeq)
+    // works. Run41d: V.state stayed 0 because applyState bailed.
+    if (V.state !== m) { V.state = m; V.stateStamp = Date.now(); }
     // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
     //    so the phase never leaves 'FLIGHT'. Move it now:
     //    - 'DONE' if the hole is complete (both screens advance to next hole)
