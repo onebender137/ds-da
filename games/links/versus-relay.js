@@ -431,6 +431,9 @@
       }
     }
     if (cab && cab.G && m.restPos) {
+      // Set phase here where cab is known valid. The later cab2=cabinet()
+      // call can return null (probe confirmed no phase change from 0babbd3).
+      cab.G.phase = m.holeResult ? 'DONE' : 'AIM';
       if (m.seat === V.mySeat && cab.G.ball) {
         cab.G.ball.p.set(m.restPos.x, m.restPos.y, m.restPos.z);
         cab.G.ball.v.set(0, 0, 0);
