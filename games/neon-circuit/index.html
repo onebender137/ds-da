@@ -1639,6 +1639,61 @@ const STYLES={
           prof:[[2.1,.66,.22],[1.9,.86,.40],[1.3,.92,.50],[.7,.92,.56],[.30,.90,.92],[-.6,.88,.96],[-1.1,.90,.64],[-1.8,.90,.58],[-2.08,.82,.42]],
           cab:[[.34,.925,0],[.22,.925,.42],[-.62,.915,.44],[-.98,.915,0]],cabY:.84,wing:"lip"}
 };
+/* ---- sculpted shells ----
+   Each class is a lofted body with hard creases: sill → door → shoulder → beltline → glass → roof.
+   W(z) = half-width (arch flares as bumps), D(z) = deck/beltline height, G(z) = glasshouse top
+   (G<=D means no cabin there: the roof panel lies flat as hood or deck). Panels keep their own
+   vertices so every crease stays sharp; u runs sill→roof→sill exactly like the old loft, so the
+   livery still lands where it did. Wheel openings are cut out of the geometry, not alpha-faked. */
+const ss=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)},bump=(z,c,w)=>Math.exp(-(((z-c)/w)**2));
+const SCULPT={
+ buggy:{z0:2.05,z1:-2.0,gw:.46,
+  W:z=>.30+.36*ss(2.05,1.05,z)+.04*bump(z,-.2,.7)-.30*ss(-1.0,-2.0,z),
+  D:z=>.12+.27*ss(2.05,.55,z)+.13*ss(-.25,-.85,z)*(1-ss(-1.35,-1.95,z))-.12*ss(-1.4,-2.0,z),
+  G:(z,D)=>D+(.8-D)*Math.min(ss(.6,.12,z),ss(-.8,-.28,z))},
+ touring:{z0:2.1,z1:-2.08,gw:.76,
+  W:z=>.84+.1*bump(z,1.2,.4)+.1*bump(z,-1.2,.4)-.2*ss(1.65,2.1,z)-.09*ss(-1.75,-2.08,z),
+  D:z=>.22+.22*ss(2.1,.7,z)+.06*ss(-.6,-1.55,z)-.04*ss(-1.8,-2.08,z),
+  G:(z,D)=>D+(.92-D)*Math.min(ss(.66,.14,z),ss(-1.38,-.55,z))},
+ truck:{z0:2.02,z1:-2.02,gw:.9,
+  W:z=>.9+.2*bump(z,1.15,.45)+.2*bump(z,-1.15,.45)-.07*ss(1.78,2.02,z)-.03*ss(-1.85,-2.02,z),
+  D:z=>.56+.12*ss(2.02,.6,z)-.03*ss(-1.6,-2.02,z),
+  G:(z,D)=>D+(1.12-D)*Math.min(ss(.52,.3,z),ss(-.78,-.52,z))}
+};
+function sculptGeo(S,spec){
+ const y0=S.ride+.12,dz=.04,st=[];for(let z=spec.z0;z>spec.z1-1e-6;z-=dz)st.push(z);if(st[st.length-1]>spec.z1+1e-3)st.push(spec.z1);
+ // half-section: 7 points from sill to roof centre, with crease flags between panels
+ const sec=z=>{const W=spec.W(z),D=spec.D(z),G=Math.max(D,spec.G(z,D)),cab=G>D+.03,gw=spec.gw;
+  return[[W-.05,0],[W,.15],[W-.012,D*.72],[W-.065,D],[cab?W*gw:W*.8,cab?G-.03:D+.012],[cab?W*gw*.55:W*.42,G+.012],[0,G+.022]]};
+ const SEC=st.map(sec),NP=7,PAN=[[0,1],[1,2],[2,3],[3,4],[4,6]];   // last panel = roof (smooth over 3 points)
+ // u: arc length around the full section, sill (0) → roof centre (.5) → other sill (1)
+ const half=SEC.map(pts=>{const c=[0];for(let i=1;i<NP;i++)c.push(c[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return c});
+ const P=[],U=[],I=[],G1=[],G2=[];
+ const axles=[[S.zf,S.rf],[S.zr,S.rr]];
+ const inArch=(x,y,z,W)=>{if(Math.abs(x)<W*.5)return false;for(const [az,r] of axles){const R=r+.11,dy=y+y0-r;if((z-az)**2+dy*dy<R*R)return true}return false};
+ for(const side of [1,-1])for(const [a,b] of PAN){
+  const base=P.length/3,cols=b-a+1;
+  for(let k=0;k<st.length;k++){const z=st[k],pts=SEC[k],L=half[k][NP-1];
+   for(let i=a;i<=b;i++){const [x,y]=pts[i],uu=half[k][i]/L*.5;P.push(side*x,y0+y,z);U.push(side>0?1-uu:uu,(z-spec.z1)/(spec.z0-spec.z1))}}
+  for(let k=0;k<st.length-1;k++)for(let i=0;i<cols-1;i++){
+   const q0=base+k*cols+i,q1=q0+1,q2=q0+cols,q3=q2+1,cx=(P[q0*3]+P[q3*3])/2,cy=(P[q0*3+1]+P[q3*3+1])/2-y0,cz=(P[q0*3+2]+P[q3*3+2])/2;
+   if(inArch(cx,cy,cz,spec.W(cz)))continue;
+   // glass: the side-window panel and the steep roof panels (windshield / rear screen) inside the cabin
+   const D=spec.D(cz),Gv=spec.G(cz,D),cab=Gv>D+.06,slope=Math.abs(spec.G(cz+.05,spec.D(cz+.05))-spec.G(cz-.05,spec.D(cz-.05)))/.1;
+   const glass=cab&&(a===3||(a===4&&slope>.9&&Gv<spec.G(0,spec.D(0))+.5));
+   const tri=side>0?[q0,q2,q1,q1,q2,q3]:[q0,q1,q2,q1,q3,q2];(glass?G2:G1).push(...tri)}
+ }
+ // nose and tail caps (fan to a centre point)
+ for(const [k,front] of [[0,true],[st.length-1,false]]){const z=st[k],pts=SEC[k],c=P.length/3;P.push(0,y0+pts[NP-1][1]*.45,z);U.push(.5,front?1:0);
+  const ring=[];for(let i=0;i<NP;i++)ring.push([pts[i][0],pts[i][1]]);const full=[...ring.map(([x,y])=>[x,y]).reverse(),...ring.slice(1).map(([x,y])=>[-x,y])];
+  const b0=P.length/3;full.forEach(([x,y])=>{P.push(x,y0+y,z);U.push(.5+x/2.4,front?1:0)});
+  for(let i=0;i<full.length-1;i++)front?G1.push(c,b0+i,b0+i+1):G1.push(c,b0+i+1,b0+i)}
+ const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(P,3));g.setAttribute("uv",new THREE.Float32BufferAttribute(U,2));
+ g.setIndex([...G1,...G2]);g.addGroup(0,G1.length,0);g.addGroup(G1.length,G2.length,1);g.computeVertexNormals();
+ // keep S.prof in step with the new body so lights, clips, scoops and sills sit on it
+ S.prof=S.prof.map(([z])=>{const D=spec.D(z);return[z,spec.W(z),Math.max(D,spec.G(z,D))]});
+ S.cabY=y0+spec.G(0,spec.D(0))-.02;
+ return g}
 /* a smooth shell lofted through superellipse cross-sections: |x/w|^n + |y/h|^n = 1, top half.
    UV: u runs around the section (0 = left sill, .5 = roof centre, 1 = right sill), v along the car. */
 function shellGeo(prof,n,y0,segA=20){
@@ -1704,8 +1759,7 @@ function shockGeo(L){const parts=[],body=new THREE.CylinderGeometry(.055,.055,L*
 function buildCarGeo(){
  CG.box=new THREE.BoxGeometry(1.25,1.25,1.25);CG.boxCore=new THREE.OctahedronGeometry(.42,0);
  for(const [k,S] of Object.entries(STYLES)){
-  S.shell=shellGeo(S.prof,S.n,S.ride+.12);
-  S.cabGeo=shellGeo(S.cab,2.2,S.cabY,14);
+  if(SCULPT[k]){S.shell=sculptGeo(S,SCULPT[k]);S.cabGeo=null}else{S.shell=shellGeo(S.prof,S.n,S.ride+.12);S.cabGeo=shellGeo(S.cab,2.2,S.cabY,14)}
   const tk=k==="buggy"?"pin":k==="touring"?"street":"block";S.tyreF=tyreGeo(S.rf,S.wf,tk);S.tyreR=S.rf===S.rr&&S.wf===S.wr?S.tyreF:tyreGeo(S.rr,S.wr,tk);S.tyreKind=tk;
   S.archTex=archAlpha(S);
   S.rimF=rimGeo(S.rf,S.wf);S.rimR=S.rf===S.rr&&S.wf===S.wr?S.rimF:rimGeo(S.rr,S.wr);
@@ -1793,7 +1847,7 @@ function carMesh(color,style,num,seed){
  const S=STYLES[style||"buggy"],root=new THREE.Group();root.rotation.order="YXZ";const body=new THREE.Group(),chassis=new THREE.Group();root.add(chassis);root.add(body);
  const liv=liveryTex(color,num,style,seed);liv.wrapS=THREE.RepeatWrapping;liv.repeat.x=-1;liv.offset.x=1;   // shell u runs right-to-left seen from the front
  // painted polycarbonate: glossy wet-look clearcoat over a non-metal base, trimmed arches
- const paint=new THREE.MeshPhysicalMaterial({map:liv,alphaMap:S.archTex,alphaTest:.5,metalness:.08,roughness:.34,clearcoat:1,clearcoatRoughness:.04,envMapIntensity:.85,side:THREE.DoubleSide});
+ const paint=new THREE.MeshPhysicalMaterial({map:liv,alphaMap:S.cabGeo?S.archTex:null,alphaTest:S.cabGeo?.5:0,metalness:.08,roughness:.34,clearcoat:1,clearcoatRoughness:.04,envMapIntensity:.85,side:THREE.DoubleSide});
  const wingPaint=new THREE.MeshPhysicalMaterial({map:liv,metalness:.08,roughness:.34,clearcoat:1,clearcoatRoughness:.04,envMapIntensity:.85,side:THREE.DoubleSide});
  const accent=new THREE.MeshStandardMaterial({color:new THREE.Color(color).multiplyScalar(.8),metalness:.85,roughness:.3});   // anodized aluminium
  const glowPaint=new THREE.MeshBasicMaterial({color:new THREE.Color(color).multiplyScalar(2.4)});
@@ -1822,11 +1876,17 @@ function carMesh(color,style,num,seed){
   const w1=add(new THREE.CylinderGeometry(.025,.025,.5,5),CARMAT.wire,.12,S.ride+.18,-.75,chassis,Math.PI/2);w1.castShadow=false;
   for(const [sx,sz] of [[.42,1.4],[-.42,1.4],[.42,-1.4],[-.42,-1.4],[0,.95],[0,-.95]])add(CG.screw,CARMAT.chrome,sx,S.ride-.005,sz,chassis).castShadow=false}
  /* ---- shell (sprung) ---- */
- const shell=add(S.shell,paint,0,0,0);
+ const shell=add(S.shell,S.cabGeo?paint:[paint,CARMAT.glass],0,0,0);
+ // class details: touring splitter, diffuser and mirrors; truck bumper hoop and nerf bars
+ if(style==="touring"){add(new THREE.BoxGeometry(1.5,.05,.32),CARMAT.carbon,0,S.ride+.1,S.prof[0][0]-.12);add(new THREE.BoxGeometry(1.4,.12,.3),CARMAT.carbon,0,S.ride+.14,S.prof[S.prof.length-1][0]+.12);
+  const sp=SCULPT.touring;[-1,1].forEach(sg=>{const z=.5,W=sp.W(z),D=sp.D(z);add(new THREE.BoxGeometry(.06,.03,.08),CARMAT.black,sg*(W-.02),S.ride+.12+D+.04,z);add(new THREE.BoxGeometry(.05,.09,.16),paint,sg*(W+.06),S.ride+.12+D+.08,z-.02)})}
+ if(style==="truck"){const t2=new THREE.CylinderGeometry(.05,.05,1,8),hoop=(x1,y1,z1,x2,y2,z2)=>{const m=new THREE.Mesh(t2,CARMAT.black),dx=x2-x1,dy=y2-y1,dz2=z2-z1,L=Math.hypot(dx,dy,dz2);m.scale.y=L;m.position.set((x1+x2)/2,(y1+y2)/2,(z1+z2)/2);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(dx/L,dy/L,dz2/L));m.castShadow=true;body.add(m)};
+  const yb=S.ride+.2;hoop(.6,yb,2.12,-.6,yb,2.12);hoop(.6,yb,2.12,.5,yb+.36,2.08);hoop(-.6,yb,2.12,-.5,yb+.36,2.08);hoop(.5,yb+.36,2.08,-.5,yb+.36,2.08);
+  [-1,1].forEach(sg=>hoop(sg*.98,S.ride+.16,.55,sg*.98,S.ride+.16,-.55))}
  // body posts poking through the shell with R-clips: the tell that this is a hobby-grade RC
  {const P=S.prof,hAt=z=>{for(let i=0;i<P.length-1;i++){const a=P[i],b2=P[i+1];if(z<=a[0]&&z>=b2[0])return lerp(a[2],b2[2],(a[0]-z)/(a[0]-b2[0]))}return P[P.length-1][2]};
   for(const [pz,px] of [[S.zf+.1,.22],[S.zr+.25,.26]]){const top=S.ride+.12+hAt(pz)*.92;for(const sg of [1,-1]){add(CG.post,CARMAT.white2,sg*px,top+.05,pz);const c2=add(CG.clip,CARMAT.chrome,sg*px,top+.08,pz,null,0,Math.PI/2,0);c2.castShadow=false}}}
- add(S.cabGeo,CARMAT.glass,0,.0,0);
+ if(S.cabGeo)add(S.cabGeo,CARMAT.glass,0,.0,0);
  if(style==="buggy")add(CG.helmet,CARMAT.helmet,0,S.cabY+.1,-.1);
  add(CG.lightBar,CARMAT.bar,0,S.ride+.32,S.prof[0][0]-.05);
  [-1,1].forEach(sg=>{const l=add(CG.lamp,CARMAT.lens,sg*S.prof[1][1]*.62,S.ride+.36,S.prof[1][0]+.02);l.rotation.y=0});
