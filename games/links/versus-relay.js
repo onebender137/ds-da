@@ -669,6 +669,7 @@
       // silently kills the watchdog (no send, no re-arm) and leaves the
       // client stale forever. The margin makes the first tick always send.
       if (Date.now() - (V.stateStamp || 0) > 1500) {
+        console.error('[watchdog] state stale: age=' + (Date.now() - (V.stateStamp || 0)) + 'ms stateStamp=' + (V.stateStamp || 0) + ' syncedSeq=' + V.syncedSeq);
         send({ t: 'request_state' });
         V.wdSends = (V.wdSends || 0) + 1;
         // 5+ s of state silence with unanswered request_state: the path
@@ -725,11 +726,13 @@
    *  phase can never be left in FLIGHT by one path and not the other. */
   function finishShot(b, pos, phase) {
     if (!b || !b.p) return;
+    console.error('[finishShot] b=' + (b === G.ball ? 'own' : 'opp') + ' pos=' + (pos ? JSON.stringify(pos) : 'null') + ' phase=' + phase + ' b.rest=' + b.rest + ' b.v=' + b.v.length().toFixed(2));
     var lk = cabinet();
     var G = lk && lk.G, HH = lk && lk.H;
     if (!G || !HH) return;
     if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
       b.p.set(pos.x, Number.isFinite(pos.y) ? pos.y : HH.height(pos.x, pos.z) + 0.05, pos.z);
+      console.error('[finishShot] SET b.p=' + b.p.toArray().map(v => v.toFixed(3)).join(',') + ' (from pos=' + JSON.stringify(pos) + ')');
     } else {
       var t = HH.tee;
       b.p.set(t.x, HH.height(t.x, t.y) + 0.05, t.y);
