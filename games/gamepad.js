@@ -119,11 +119,12 @@
       confirm: ['#goAgain', '#startBtn', '#pause-resume', '#rsRetry', '#rsMenu', '#rsShare']
     },
     tracks: {
-      menus: ['#menu', '#summary'],
+      menus: ['#menu', '#summary', '#pause'],
       stick: 'lr',
       A: 'space', RT: 'space',
       B: 'esc',
-      confirm: ['#startBtn', '#sumRetry', '#sumMenu', '#sumShare']
+      pause: '#pauseBtn',
+      confirm: ['#startBtn', '#sumRetry', '#sumMenu', '#sumShare', '#resumeBtn', '#pauseRestart', '#pauseMenu']
     },
     'angry-nerds': {
       menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
