@@ -123,7 +123,9 @@
 //       arcade-notify.js v8, bioblocks/versus.js v6, checkmate/versus.js v5,
 //       tappycat/versus-race.js v23 (staging ?api= allowlist by pattern, no
 //       account subdomain in public code).
-const CACHE = 'dsda-arcade-v108';
+// v109: Neon Circuit pad layout — X = missile, Y = camera, RB = turbo, LB = oil
+//       (gamepad.js v44 everywhere).
+const CACHE = 'dsda-arcade-v109';
 const CORE = [
   './',
   './manifest.webmanifest',

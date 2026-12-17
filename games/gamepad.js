@@ -97,9 +97,11 @@
     },
     'neon-circuit': {
       menus: ['.screen.show', '#pauseScreen'],
-      // KEY_ALIAS: up=gas, down=brake, space/shift=drift, e/t=turbo, f/x=fire, q=oil
-      stick: 'all', A: 'up', RT: 'up', LT: 'down', B: 'space', X: 'e', Y: 'f', RB: 'q',
-      START: 'p', BACK: 'm', LB: 'bl',
+      // KEY_ALIAS: up=gas, down=brake, space/shift=drift, e/t=turbo, f/x=fire, q=oil, c=camera
+      // Bender's layout (Dec 17 2026): X = missile, Y = camera, RB = turbo, LB = oil
+      // (in options / leaderboard the game reads LB/RB as difficulty -/+)
+      stick: 'all', A: 'up', RT: 'up', LT: 'down', B: 'space', X: 'f', Y: 'c', RB: 'e', LB: 'q',
+      START: 'p', BACK: 'm',
       pause: '#pauseBtn',
       confirm: ['#resumeBtn', '#raceBtn', '#nextBtn', '#ngBtn', '#contBtn', '#startBtn']
     },
