@@ -431,7 +431,10 @@
     // waits on the playback.
     var lkv = lkVs();
     if (!lkv || !m.shot) return;
-    if (V.resyncing) return;
+    if (V.resyncing) {
+      console.error('[onShotResult] SKIP: V.resyncing=true seat=' + m.seat + ' shotSeq=' + m.shotSeq);
+      return;
+    }
     var cab = cabinet();
 
     // 1. IMMEDIATE: set both balls to the DO's authoritative restPos.
@@ -506,6 +509,7 @@
     if (m.lastPos) V.state.lastPos = m.lastPos;
     if (m.turn !== undefined) V.state.turn = m.turn;
     if (m.hole !== undefined) V.state.hole = m.hole;
+    console.error('[onShotResult] V.state after merge: lastPos=' + JSON.stringify(V.state.lastPos) + ' turn=' + V.state.turn + ' hole=' + V.state.hole);
     // Run41h: G.vs.myTurn must be updated even if applyState bailed
     // (m.hole undefined). Without this, the watcher's swing gate
     // (index.html:2828) uses a stale myTurn and allows a swing
@@ -616,7 +620,11 @@
         // lastPos when available, fall back to G.lastShot.
         if (b) {
           var pos = (m.lastPos && m.lastPos[V.mySeat]) || (G.lastShot ? { x: G.lastShot.x, y: G.lastShot.y, z: G.lastShot.z } : null);
-          console.error('[onReject] restoring ball to ' + JSON.stringify(pos) + ' (lastPos=' + JSON.stringify(m.lastPos) + ' mySeat=' + V.mySeat + ' G.lastShot=' + (G.lastShot ? G.lastShot.toArray() : 'null') + ')');
+          try {
+            console.error('[onReject] restoring ball to ' + JSON.stringify(pos) + ' (lastPos=' + JSON.stringify(m.lastPos) + ' mySeat=' + V.mySeat + ' G.lastShot=' + (G.lastShot ? G.lastShot.toArray() : 'null') + ')');
+          } catch (e) {
+            console.error('[onReject] diag error: ' + e.message);
+          }
           finishShot(b, pos, G.phase === 'DONE' ? null : 'AIM');
         }
       }
@@ -749,7 +757,11 @@
      watcher blends to it during path playback. No mid-game position snaps. */
 
   function applyState(m) {
-    if (!m || m.hole === undefined) return;
+    if (!m || m.hole === undefined) {
+      console.error('[applyState] BAIL: m=' + (m ? 'yes' : 'null') + ' hole=' + (m ? m.hole : '?'));
+      return;
+    }
+    console.error('[applyState] OK: hole=' + m.hole + ' turn=' + m.turn + ' shotSeq=' + m.shotSeq);
     V.state = m;
     V.stateStamp = Date.now();
     // A fresh state frame is authoritative: clear the stale-turn gate, the
