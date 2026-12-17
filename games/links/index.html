@@ -1744,7 +1744,7 @@ function placeGolfer(){
   /* VERSUS watch: during the opponent's turn the (single) golfer stands at
      the OPPONENT's ball — both screens show the shooter, not a lone player
      waiting at their own ball. */
-  const watch=G.vs.on&&G.opp&&!G.vs.myTurn;
+  const watch=vsWatching();
   const b=watch?G.opp.p:G.ball.p;
   const aim=watch?((G.vs.watchAim!==undefined)?G.vs.watchAim:Math.atan2(H.green.x-b.x,H.green.y-b.z)):G.aim;
   const gy=H.height(b.x,b.z);
@@ -1760,7 +1760,7 @@ function swingTick(dt){
     if(g.st.mode==='address')g.startSwing();
     g.setPower(G.phase==='POWER'?G.gauge.power:G.gauge.locked);}
   else if(G.phase==='AIM'&&g.st.mode!=='address'&&
-      !(G.vs.on&&G.opp&&!G.vs.myTurn&&G.opp.hold>0))g.toAddress();
+      !(vsWatching()&&(G.opp.hold>0||G._oppPathPlaying)))g.toAddress();
   g.tick(dt);
   /* putting: ghost the golfer so he never hides the cup or the line */
   const want=putt&&G.phase!=='DONE'&&G.camMode!=='target'?.32:1;
@@ -2688,6 +2688,7 @@ function loadHole(idx){
   disposeHole(H);
   G.holeIdx=idx;
   clearBallMarkers();
+  vsStopPlayback();G.ball.authPos=null;
   if(G.vs.on)G.vs.watchAim=undefined;
   if(G.daily){G.daily.done=false;G.daily.result=null;G.daily.official=!store.get(PIN_KEY(G.daily.day),null);}
   H=buildHole(G.course,idx);placeBackdrop(H);
@@ -2825,8 +2826,8 @@ function updateGaugeUI(){
 function shotAction(){
   if(G.screen==='intro'){skipIntro();return;}
   if(G.screen!=='play'||G.paused)return;
-  if(G.vs.on&&!G.vs.myTurn&&G.phase==='AIM')return; // VERSUS: not my turn
-  if(G.phase==='DONE'){nextHole();return;}
+  if(G.vs.on&&vsWatching()&&G.phase==='AIM')return; // VERSUS: not my turn / still watching the shooter
+  if(G.phase==='DONE'){if(G.vs.on)return;nextHole();return;}   // VERSUS: the DO advances the hole
   if(G.camMode==='overview'&&G.phase==='AIM'){G.camMode='orbit';updateGaugeUI();A.ui();return;}
   if(G.camMode==='target'&&G.phase==='AIM'){G.camMode='orbit';$('tgtInfo').classList.remove('on');$('btnTarget').classList.remove('on');}
   if(G.phase==='AIM'){
@@ -2890,11 +2891,13 @@ function strike(){
   // the UI gate at line 2828. Without this check, the client accepts
   // a swing on the wrong turn.
   // Run41j: __lkForceStrike bypasses the gate for the forced reject.
-  if(G.vs.on && !G.vs.myTurn && G.phase === 'AIM' && !window.__lkForceStrike) {
-    console.error('[strike] BLOCKED: not my turn (myTurn=' + G.vs.myTurn + ' phase=' + G.phase + ')');
+  if(G.vs.on&&!vsCanSwing()){
+    console.error('[strike] BLOCKED: myTurn='+G.vs.myTurn+' oppPlaying='+!!G._oppPathPlaying+' rest='+G.ball.rest+' phase='+G.phase);
     return;
   }
-  if(window.__lkForceStrike) window.__lkForceStrike = false;
+  /* VERSUS: an early swing cuts my own cosmetic playback short — the ball
+     launches from the DO's rest position, never from a mid-path point */
+  if(G.vs.on&&G._pathPlaying)vsEndPlayback('me');
   /* VERSUS: the local striker picks this shot's canopy RNG (the shot number
      travels in the relayed input, so the replayer reseeds identically) */
   if(G.vs.on){G.vs.shotN=(G.vs.shotN||0)+1;}
@@ -2947,7 +2950,7 @@ function strike(){
       club:shot.club,aim:shot.aim,power:shot.power,acc:shot.acc,
       shotN:G.vs.shotN||0,wind:__lkVs.wind(),
       restPos:rp?{x:rp.x,y:rp.y,z:rp.z}:null,
-      inHole:!!G.ball.inHole,
+      inHole:!!G.ball.restInHole,
       lie:G.lie||null,
       pinPos:{x:pin.x,z:pin.z},
       teePos:{x:G.shotStart.x,y:G.shotStart.y,z:G.shotStart.z},
@@ -2959,7 +2962,7 @@ function strike(){
     // this just animates the ball along the flight for the viewer.
     if(G.ball._path&&G.ball._path.length>1){
       G._path=G.ball._path;
-      G._pathStart=performance.now();
+      G._pathStart=performance.now()+(G.ball.hold||0)*1000;   /* ball leaves the club after the swing wind-up */
       G._pathPlaying=true;
       G._pathDone=false;
     }
@@ -3070,7 +3073,7 @@ function launchShot(b,mine,perfect,acc,power,windOverride,shotN,club,aim){
       if(G.vs.on&&b._path&&(b._pathSample++%4===0))b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});}
     console.error('[precompute] done steps='+_s+' rest='+b.rest+' p=('+b.p.x.toFixed(2)+','+b.p.y.toFixed(2)+','+b.p.z.toFixed(2)+') pathLen='+(b._path?b._path.length:0));
     if(G.vs.on&&b._path)b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});
-    b.restPos={x:b.p.x,y:b.p.y,z:b.p.z};b.restSteps=_s;
+    b.restPos={x:b.p.x,y:b.p.y,z:b.p.z};b.restSteps=_s;b.restInHole=!!b.inHole;
     b._precomputing=false;
     b.p.set(sp.p[0],sp.p[1],sp.p[2]);b.v.set(sp.v[0],sp.v[1],sp.v[2]);b.w.set(sp.w[0],sp.w[1],sp.w[2]);
     b.rest=sp.rest;b.splash=sp.splash;b.inHole=sp.inHole;b.landed=sp.landed;b.reported=sp.reported;
@@ -3202,6 +3205,15 @@ function onLanding(s,b){
 }
 function doSplash(b){
   b=b||G.ball;
+  /* precompute (launchShot's run-to-rest): no sound/particles/penalty UI.
+     Versus: the rest position IS the drop spot (waterDrop is pure), so the
+     relayed restPos already includes the drop. Solo: just stop the loop — the
+     live flight hits the water again and runs the real penalty. */
+  if(b._precomputing){
+    b.splash=true;b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0);
+    if(G.vs.on){const d=waterDrop(b);b.p.copy(d);b.splash=false;b.landed=true;b.reported=true;}
+    return;
+  }
   b.splash=true;b.rest=true;b.v.set(0,0,0);
   A.splash();
   const wy=H.edgeD(b.p.x,b.p.z)<7?H.seaY():WATER_Y;
@@ -3241,6 +3253,10 @@ function waterDrop(b){
 function doPenalty(label,dropAt,b){
   b=b||G.ball;
   b.penaltyPending=false;
+  if(b._precomputing){   /* precompute: position only — no stroke, toast or onRest */
+    b.p.copy(dropAt||(b===G.ball?G.lastShot:b.lastShot));b.v.set(0,0,0);b.w.set(0,0,0);
+    b.rest=true;b.landed=true;b.reported=true;b.splash=false;return;
+  }
   if(b===G.ball){G.strokes++;G.scores[G.holeIdx].strokes=G.strokes;}
   else b.strokes++;
   if(b===G.ball)toast(label+' · +1 · '+(dropAt?'drop':'replay'),'bad');
@@ -3261,6 +3277,7 @@ function onRest(fromPenalty,b){
   b=b||G.ball;
   b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0);b.lipped=false;
   b.p.y=H.height(b.p.x,b.p.z)+BALL_R;
+  if(b._precomputing)return;   /* precompute (flight timeout): just stop — no UI/turn side effects */
   if(b!==G.ball){
     /* opponent's ball at rest (versus): just settle it. Water → penalty drop,
        10 strokes → picked up (hole over for that seat). No local UI. */
@@ -3306,7 +3323,7 @@ function doCup(b){
   b=b||G.ball;
   b.rest=true;b.v.set(0,0,0);
   b.p.set(H.green.x,H.cupY-.1,H.green.y);
-  if(b!==G.ball){b.inHole=true;return;}
+  if(b!==G.ball||b._precomputing){b.inHole=true;return;}   /* precompute: mark it, finishHole runs on the DO's word */
   if(G.daily){pinResult(0);return;}
   finishHole(false);
 }
@@ -3555,19 +3572,20 @@ function updateCamera(dt){
     tp.set(lerp(H.green.x+14,behind.x,t),lerp(H.cupY+26,behind.y,t)+Math.sin(t*Math.PI)*8,lerp(H.green.y-12,behind.z,t));
     tl.set(lerp(H.green.x,b.p.x,t),lerp(H.cupY,b.p.y,t),lerp(H.green.y,b.p.z,t));
     if(G.introT>3.6)skipIntro();
-  }else if(G.vs.on&&G.opp&&!G.vs.myTurn&&G.screen==='play'){
+  }else if(vsWatching()&&G.screen==='play'){
     /* VERSUS watch: both screens follow the SHOOTER — orbit behind their
        ball at address, chase the flight. Aim falls back to the pin until
        the relayed shot input arrives (replayShot sets G.vs.watchAim). */
     const ob=G.opp;
     const oa=(G.vs.watchAim!==undefined)?G.vs.watchAim:Math.atan2(H.green.x-ob.p.x,H.green.y-ob.p.z);
-    if(!ob.rest){
-      const sp=Math.hypot(ob.v.x,ob.v.z);
-      const dir=sp>2?Math.atan2(ob.v.x,ob.v.z):oa;
+    if(!ob.rest||G._oppPathPlaying){
+      const ov=G._oppPathPlaying?G._oppPlayV:ob.v;
+      const sp=Math.hypot(ov.x,ov.z);
+      const dir=sp>2?Math.atan2(ov.x,ov.z):oa;
       const a=dir+Math.PI;
       tp.set(ob.p.x+Math.sin(a)*13,ob.p.y+5.5,ob.p.z+Math.cos(a)*13);
       tp.y=Math.max(tp.y,H.height(tp.x,tp.z)+2);
-      tl.set(ob.p.x+ob.v.x*.25,ob.p.y+ob.v.y*.12,ob.p.z+ob.v.z*.25);
+      tl.set(ob.p.x+ov.x*.25,ob.p.y+ov.y*.12,ob.p.z+ov.z*.25);
     }else{
       const d=G.cam.dist,ph=G.cam.pitch;
       const a=oa+Math.PI;
@@ -3890,10 +3908,10 @@ function loop(now){
     // G.ball.rest — game state is already set by onShotResult.
     if(G.vs.on&&G._pathPlaying&&!G._pathDone){
       const elapsed=performance.now()-G._pathStart;
-      const idx=Math.min(Math.floor(elapsed*0.03),G._path.length-1);
+      const idx=Math.max(0,Math.min(Math.floor(elapsed*0.03),G._path.length-1));
       const pos=G._path[idx];
       G.ball.p.set(pos.x,pos.y,pos.z);
-      if(idx>=G._path.length-1){G._pathPlaying=false;G._pathDone=true;}
+      if(idx>=G._path.length-1)vsEndPlayback('me');
     }
     if(G.phase==='FLIGHT'&&!G.ball.rest&&!G.ball.penaltyPending&&G.ball.hold>0){G.ball.hold-=dt;}
     else if(G.phase==='FLIGHT'&&!G.ball.rest&&!G.ball.penaltyPending){
@@ -3916,19 +3934,13 @@ function loop(now){
        Solo: live physics. */
     if(G.vs.on&&G.opp&&G._oppPathPlaying&&!G._oppPathDone){
       const elapsed=performance.now()-G._oppPathStart;
-      const idx=Math.min(Math.floor(elapsed*0.03),G._oppPath.length-1);
+      const idx=Math.max(0,Math.min(Math.floor(elapsed*0.03),G._oppPath.length-1));
       const pos=G._oppPath[idx];
-      const t=idx/G._oppPath.length;
-      if(t>0.9&&G._oppRestPos){
-        const blend=(t-0.9)/0.1;
-        G.opp.p.set(pos.x+(G._oppRestPos.x-pos.x)*blend,pos.y,pos.z+(G._oppRestPos.z-pos.z)*blend);
-      } else {
-        G.opp.p.set(pos.x,pos.y,pos.z);
-      }
-      if(idx>=G._oppPath.length-1){
-        G._oppPathPlaying=false;G._oppPathDone=true;
-        if(G._oppRestPos)G.opp.p.set(G._oppRestPos.x,G._oppRestPos.y,G._oppRestPos.z);
-      }
+      /* chase-cam heading for the watcher (the replayed ball has no live v) */
+      const prv=G._oppPath[Math.max(0,idx-2)];
+      G._oppPlayV.set((pos.x-prv.x)*15,(pos.y-prv.y)*15,(pos.z-prv.z)*15);
+      G.opp.p.set(pos.x,pos.y,pos.z);
+      if(idx>=G._oppPath.length-1)vsEndPlayback('opp');
     } else if(!G.vs.on&&G.opp&&!G.opp.rest&&!G.opp.penaltyPending){
       if(G.opp.hold>0){G.opp.hold-=dt;}
       else{accOpp+=simDt;let n=0;
@@ -4053,6 +4065,73 @@ window.__lk={get G(){return G;},get H(){return H;},start:i=>startRound(COURSES[i
    The deterministic shot-replay API: versus-dev.html (P0) and the P2 client.
    Solo play never sets G.vs.on — vrand() → Math.random, holeWindSeed →
    Math.random, G.opp stays null, and nothing above changes behaviour. */
+/* VERSUS: the watcher stays in watch mode (golfer + camera on the shooter,
+   controls off) until the shooter's replayed flight has finished, even if
+   the DO has already handed the turn over. */
+function vsWatching(){return G.vs.on&&!!G.opp&&(!G.vs.myTurn||!!G._oppPathPlaying);}
+function vsCanSwing(){return G.vs.on&&!!G.vs.myTurn&&!G._oppPathPlaying&&G.ball.rest&&G.phase==='AIM'&&G.screen==='play';}
+G._oppPlayV=new THREE.Vector3();
+function vsStopPlayback(who){
+  if(who!=='opp'){G._pathPlaying=false;G._pathDone=true;}
+  if(who!=='me'){G._oppPathPlaying=false;G._oppPathDone=true;}
+}
+/* playback over: park the ball on its authoritative rest spot (if the DO has
+   answered yet) and drop the marker there */
+function vsEndPlayback(who){
+  const b=who==='opp'?G.opp:G.ball;
+  const was=who==='opp'?G._oppPathPlaying:G._pathPlaying;
+  vsStopPlayback(who);
+  if(!b)return;
+  if(b.rest&&b.authPos)b.p.set(b.authPos.x,b.authPos.y,b.authPos.z);
+  if(was&&b.rest&&!b.inHole)updateBallMarker(who,b);
+  if(was&&who==='opp'&&window.__lkNet&&__lkNet.onPlaybackEnd)__lkNet.onPlaybackEnd('opp');
+}
+/* Put a ball at rest on a DO-authoritative position (null = the tee).
+   o.shot: this is a shot result (the ball's previous spot becomes the shot
+   start for the marker distance); o.keepPlayback: leave a running cosmetic
+   playback alone (it ends on this spot); o.inHole; o.phase. */
+function vsSettle(who,pos,o){
+  o=o||{};
+  const b=who==='opp'?G.opp:G.ball;
+  if(!b||!H)return false;
+  const prev=b.authPos||{x:b.p.x,y:b.p.y,z:b.p.z};
+  let x,y,z;
+  if(pos&&Number.isFinite(pos.x)&&Number.isFinite(pos.z)){x=pos.x;z=pos.z;y=Number.isFinite(pos.y)?pos.y:H.height(x,z)+BALL_R;}
+  else{const t=H.tee;x=t.x;z=t.y;y=H.height(x,z)+BALL_R;}
+  const playing=who==='opp'?G._oppPathPlaying:G._pathPlaying;
+  if(!(o.keepPlayback&&playing)){vsStopPlayback(who);b.p.set(x,y,z);}
+  b.authPos={x,y,z};
+  b.v.set(0,0,0);b.w.set(0,0,0);
+  b.rest=true;b.landed=true;b.reported=true;b.splash=false;b.penaltyPending=false;
+  b.inHole=!!o.inHole;b.pickedUp=false;b.hold=0;
+  const lie=b.inHole?'green':H.surface(x,z);
+  if(who==='opp'){
+    b.lie=lie;b.flightT=0;b.restT=0;
+    if(o.shot){b.lastShot.set(prev.x,prev.y,prev.z);b.strokes=o.strokes!=null?o.strokes:b.strokes+1;}
+    else b.lastShot.set(x,y,z);
+  }else{
+    G.lie=lie;G.flightT=0;G.restT=0;
+    if(!o.shot)G.lastShot.set(x,y,z);
+    if(o.strokes!=null){G.strokes=o.strokes;if(G.scores[G.holeIdx])G.scores[G.holeIdx].strokes=o.strokes;}
+    trail.visible=false;
+    if(!b.inHole){
+      /* ready to aim: same set-up the solo onRest does (pin/layup aim, club, camera) */
+      const q=H.closest(x,z),remain=(1-q.t)*H.total;
+      let target=H.green;
+      if(G.lie!=='green'&&remain>240)target=H.pathPoint(q.t+170/H.total,0);
+      G.aim=Math.atan2(target.x-x,target.y-z);
+      G.tgtUser=false;G.tgtWant=null;G.tgtDirty=true;G.tgtLand=null;
+      if(G.lie==='green'){G.puttKey=null;calcPuttMax();G.cam.dist=isMobile?5.2:4.2;G.cam.pitch=.3;}
+      else{G.cam.dist=isMobile?6.8:4.6;G.cam.pitch=.16;}
+      G.camMode='orbit';G.cam.yawOff=0;
+      autoClub();G.previewDirty=true;
+    }
+  }
+  if(o.phase)G.phase=o.phase;
+  if(!(o.keepPlayback&&playing)&&!b.inHole)updateBallMarker(who,b);
+  updateHUD();updateGaugeUI();
+  return true;
+}
 function newOppBall(){
   return{p:new THREE.Vector3(),v:new THREE.Vector3(),w:new THREE.Vector3(),
     rest:true,landed:false,splash:false,reported:false,penaltyPending:false,
@@ -4103,6 +4182,23 @@ window.__lkVs={
     // __lkVs.input(), which re-reads G.aim/G.clubIdx/G.gauge AFTER strike()
     // and captures clobbered values. This is what the DO actually relays.
     return strike();
+  },
+  settle:(who,pos,o)=>vsSettle(who,pos,o),
+  canSwing:()=>vsCanSwing(),
+  watching:()=>vsWatching(),
+  playing:()=>({me:!!G._pathPlaying,opp:!!G._oppPathPlaying}),
+  stopPlayback:who=>vsStopPlayback(who),
+  /* the watcher's view of the shooter's shot: swing at the opponent ball,
+     then the relayed path (cosmetic, time-based) */
+  playOpp:(s,path)=>{
+    if(!G.vs.on||!G.opp||!path||path.length<2)return false;
+    const putt=CLUBS[s.club]&&CLUBS[s.club].id==='PT';
+    G.vs.watchAim=s.aim;
+    const hold=putt?.24:.2;
+    if(golfer.g)golfer.g.strike(putt);
+    G._oppPath=path;G._oppPathStart=performance.now()+hold*1000;
+    G._oppPathPlaying=true;G._oppPathDone=false;
+    return true;
   },
   /* replay the opponent's relayed shot on the opponent's ball */
   replayShot:(s,mine)=>{

@@ -215,12 +215,7 @@
       case 'reject': onReject(m); break;
       case 'snap_req': {
         // DO tells us to snap to its authoritative positions (post-reconnect).
-        var cabS = cabinet();
-        if (cabS && cabS.G && m.lastPos) {
-          finishShot(cabS.G.ball, m.lastPos[V.mySeat], null);
-          finishShot(cabS.G.opp, m.lastPos[V.mySeat === 'A' ? 'B' : 'A'], null);
-          if (cabS.G.phase !== 'DONE') cabS.G.phase = 'AIM';
-        }
+        if (V.state && m.lastPos) snapToState(Object.assign({}, V.state, { lastPos: m.lastPos }), 'snap_req');
         break;
       }
       case 'paused': onPaused(m); break;
@@ -373,6 +368,9 @@
     V.active = true; V.started = true; V.resultShown = false;
     V.paused = false; V.oppAwayUntil = null; _stopAwayCd();
     V.state = null;
+    // The match starts at the DO's shotSeq (0): nothing to resync.
+    V.syncedSeq = (stateFields && Number.isInteger(stateFields.shotSeq)) ? stateFields.shotSeq : 0;
+    V.pendingShot = null;
     // Unpause locally (a match can start while the pause modal is up).
     var G = lk.G;
     if (G.paused) { G.paused = false; if (el('pauseModal')) el('pauseModal').classList.add('hidden'); }
@@ -393,191 +391,125 @@
   // exact relayable input {club,aim,power,acc,shotN,wind}.
   V.onStrike = function (input) {
     if (!V.active || !V.started || !input) return;
-    // Stale-turn gate: after a reject (or a held streak) the turn view is
-    // untrusted — no shots out until a fresh state frame re-allows it.
-    if (V.stale || V.holdStrikes) return;
+    // The ball is already flying locally (precomputed to rest). Track the
+    // outstanding shot so a lost/refused one can be undone (onReject, or the
+    // watchdog's state check if no answer ever comes).
+    V.pendingShot = { n: input.shotN, at: Date.now() };
     send({ t: 'shot', shot: input });
-    // Do NOT set V.syncedSeq here from input.shotN — the client's shotN can
-    // be out of sync with the DO (the E2E's forced reject adds +100). The
-    // shot_result message sets syncedSeq from the DO's authoritative shotN.
-    // A reject resyncs via the reject frame's shotSeq.
-  };
-  // My ball came to rest (settle) or the hole is over (inHole/pickup). The
-  // cabinet calls from onRest (my ball, before phase AIM) and finishHole().
-  // Idempotent on the DO: a duplicate shot_end (resync replay) just re-records
-  // the rest — strokes are counted on `shot`, not here.
-  V.onShotEnd = function (inHole) {
-    if (!V.active || !V.started) return;
-    var lkv = lkVs(), lk = cabinet();
-    if (!lkv || !lk) return;
-    try {
-      var r = lkv.rest('mine'), s = lkv.state();
-      send({ t: 'shot_end', pos: { x: r.pos.x, z: r.pos.z }, dist: s.dist,
-        inHole: !!(inHole || r.inHole) });
-      // the DO's state frame (next turn) follows shot_end — watch for it
-      armStateWatchdog();
-    } catch (e) {}
-  };
-  function onShotResult(m) {
-    // DO-authoritative shot result: the striker's shot has been validated
-    // and stored. Carries the input (for animation), restPos (authoritative),
-    // and full game state (turn, hole, strokes).
-    var oldSeq = V.syncedSeq;
-    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' shotSeq=' + m.shotSeq + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole + ' syncedSeq=' + oldSeq + ' lastPos=' + JSON.stringify(m.lastPos));
-    //
-    // RULE: game state moves the instant shot_result arrives. Playback is
-    // for show only — it animates the ball toward restPos and can be cut
-    // short or skipped without changing anything. Nothing in the game
-    // waits on the playback.
-    var lkv = lkVs();
-    if (!lkv || !m.shot) return;
-    if (V.resyncing) {
-      console.error('[onShotResult] SKIP: V.resyncing=true seat=' + m.seat + ' shotSeq=' + m.shotSeq);
-      return;
-    }
-    var cab = cabinet();
-    // Run41k: cabinet() can return null if window.__lk isn't set yet
-    // (the game hasn't finished loading). Retry after a short delay.
-    // Without this, finishShot never runs and the striker's ball stays
-    // in FLIGHT forever.
-    if (!cab) {
-      console.error('[onShotResult] NO CABINET: window.__lk is null — retrying in 50ms seat=' + m.seat);
-      setTimeout(function () { onShotResult(m); }, 50);
-      return;
-    }
-
-    // 1. IMMEDIATE: set both balls to the DO's authoritative restPos.
-    //    This unlocks the next striker — the E2E's waitSettled sees
-    //    rest=true and moves on. Playback (below) is cosmetic.
-    // NaN guard: log loudly if restPos is missing a coordinate.
-    if (m.restPos) {
-      if (!Number.isFinite(m.restPos.x) || !Number.isFinite(m.restPos.y) || !Number.isFinite(m.restPos.z)) {
-        console.error('[onShotResult] BAD restPos: ' + JSON.stringify(m.restPos) + ' seat=' + m.seat + ' — dropping');
-        return;
-      }
-    }
-    // DO is the authority on seq. Set syncedSeq HERE, before any other
-    // branch, so nothing downstream can skip it. Run41e: onShotResult
-    // returned early (V.resyncing or !lkv) before the old assignment,
-    // so syncedSeq stayed 0 on both tabs.
-    V.syncedSeq = Math.max(V.syncedSeq || 0, m.shotSeq);
-    console.error('[onShotResult] syncedSeq=' + oldSeq + '->' + V.syncedSeq + ' (m.shotSeq=' + m.shotSeq + ', m.shot.shotN=' + (m.shot && m.shot.shotN) + ')');
-    if (cab && cab.G && m.restPos) {
-      // Set phase here where cab is known valid. finishShot handles
-      // position, rest, landed, v, AND phase in one place.
-      var phase = m.holeResult ? 'DONE' : 'AIM';
-      console.error('[onShotResult] FINISH-CHECK: seat=' + m.seat + ' mySeat=' + V.mySeat + ' cab=' + (cab ? 'yes' : 'null') + ' cab.G=' + (cab.G ? 'yes' : 'null') + ' cab.G.ball=' + (cab.G.ball ? 'yes' : 'null') + ' cab.G.opp=' + (cab.G.opp ? 'yes' : 'null') + ' restPos=' + JSON.stringify(m.restPos));
-      if (m.seat === V.mySeat && cab.G.ball) {
-        finishShot(cab.G.ball, m.restPos, phase);
-        // Update the dry spot so waterDrop() searches from the right location.
-        if (cab.G.ball.dry && H && H.surface) {
-          var s = H.surface(m.restPos.x, m.restPos.z);
-          if (s !== 'water' && s !== 'sand') {
-            cab.G.ball.dry.x = m.restPos.x;
-            cab.G.ball.dry.z = m.restPos.z;
-          }
-        }
-      }
-      if (m.seat !== V.mySeat && cab.G.opp) {
-        finishShot(cab.G.opp, m.restPos, phase);
-        if (cab.G.opp.dry && H && H.surface) {
-          var so = H.surface(m.restPos.x, m.restPos.z);
-          if (so !== 'water' && so !== 'sand') {
-            cab.G.opp.dry.x = m.restPos.x;
-            cab.G.opp.dry.z = m.restPos.z;
-          }
-        }
-      }
-    }
-
-    // 2. COSMETIC: set up path playback for the visual. The ball is
-    //    already at restPos (game state); the path just animates the
-    //    ball along its flight for the viewer. If a new shot_result
-    //    arrives or the tab is hidden, the playback is cut short —
-    //    no game-state effect.
-    if (m.seat !== V.mySeat && m.shot.path && m.shot.path.length > 1 && cab && cab.G) {
-      // Watcher: play back the relayed path (time-based, performance.now()).
-      cab.G._oppPath = m.shot.path;
-      cab.G._oppPathStart = performance.now();
-      cab.G._oppPathPlaying = true;
-      cab.G._oppPathDone = false;
-      cab.G._oppRestPos = m.restPos || null;
-      try { lkv.replayShot(m.shot); } catch (e) {}
-    }
-
-    // 3. GAME STATE: update turn, hole, strokes from the DO.
-    // (syncedSeq was already set above, before any branch.)
-    applyState(m);
-    // applyState may return early (m.hole undefined). Merge the shot_result
-    // fields into V.state without replacing the full state (which can drop
-    // hole/pin fields) and without touching stateStamp (which hides the
-    // staleness force_recon checks). Run41d/e: V.state stayed 0.
-    // Run41h: V.state was null (applyState never ran), so the merge
-    // skipped and V.state.turn stayed null. Initialize V.state if needed.
-    if (!V.state) V.state = {};
-    if (m.shotSeq !== undefined) V.state.shotSeq = m.shotSeq;
-    if (m.lastPos) V.state.lastPos = m.lastPos;
-    if (m.turn !== undefined) V.state.turn = m.turn;
-    if (m.hole !== undefined) V.state.hole = m.hole;
-    console.error('[onShotResult] V.state after merge: lastPos=' + JSON.stringify(V.state.lastPos) + ' turn=' + V.state.turn + ' hole=' + V.state.hole);
-    // Run41h: G.vs.myTurn must be updated even if applyState bailed
-    // (m.hole undefined). Without this, the watcher's swing gate
-    // (index.html:2828) uses a stale myTurn and allows a swing
-    // on the wrong turn.
-    var cabMT = cabinet();
-    if (cabMT && cabMT.G && cabMT.G.vs && m.turn !== undefined) {
-      cabMT.G.vs.myTurn = (m.turn === V.mySeat);
-    }
-    // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
-    //    so the phase never leaves 'FLIGHT'. Move it now:
-    //    - 'DONE' if the hole is complete (both screens advance to next hole)
-    //    - 'AIM' ONLY on the seat the DO says is up; the other screen stays
-    //      in a watching state (controls off, "Viewing" banner via myTurn=false)
-    var cab2 = cabinet();
-    if (cab2 && cab2.G) {
-      if (m.holeResult) {
-        cab2.G.phase = 'DONE';
-        // Explicit next-hole advance: re-tee from the DO's positions.
-        // After hole 9 the match is over (DO sends 'result').
-        setTimeout(function () {
-          var c2 = cabinet();
-          if (c2 && c2.G && c2.G.phase === 'DONE') {
-            if (lkv && lkv.hole) lkv.hole(c2.G.holeIdx + 1);
-            if (c2.G) c2.G.phase = 'AIM';
-          }
-        }, 500);
-      } else {
-        // Always move out of FLIGHT. If it's my turn, 'AIM' unlocks the
-        // swing. If it's not my turn, 'AIM' is the watching state — controls
-        // are gated by G.vs.myTurn (set by applyState above), so the watcher
-        // can't swing even though the phase says AIM. Leaving the phase at
-        // FLIGHT made the screen think a ball was still in the air.
-        cab2.G.phase = 'AIM';
-      }
-    }
-    if (m.holeResult) {
-      var w = m.holeResult.winner;
-      var text = !w ? 'HOLE HALVED' : (w === V.mySeat ? 'HOLE WON' : 'HOLE LOST');
-      toast(text, w === V.mySeat ? 'gold' : 'info');
-    }
     armStateWatchdog();
-  }
-  function onOppShot(m) {
-    // The DO relays the opponent's shot input verbatim — replay it in our own
-    // deterministic sim (the opponent's ball).
+  };
+  // Legacy hook (the cabinet still calls it from onRest/finishHole): restPos
+  // now rides the shot record, so there is nothing to send.
+  V.onShotEnd = function () {};
+
+  function other(seat) { return seat === 'A' ? 'B' : 'A'; }
+  function validPos(p) { return !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z); }
+  /** Put a ball (who = 'me' | 'opp') at rest on a DO-authoritative spot.
+   *  The cabinet owns the mechanics (__lkVs.settle: position, rest, lie,
+   *  marker, playback, aim reset); this is the one call site wrapper. */
+  function settleBall(who, pos, o) {
     var lkv = lkVs();
-    if (!lkv || !m.shot) return;
-    // While a hole-replay resync is in flight, IGNORE live opp_shots: the
-    // resync's shotLog (DO-authoritative, complete up to its shotSeq) will
-    // replay this same shot. Replaying it live too would launch the ball
-    // from a mid-replay position and race the resync's own pump — the two
-    // writers fought over the opponent ball and desynced the view.
-    if (V.resyncing) return;
-    try { lkv.replayShot(m.shot); } catch (e) {}
+    if (!lkv || !lkv.settle) { console.error('[settle] no __lkVs.settle'); return false; }
+    try { return lkv.settle(who, pos, o); }
+    catch (e) { console.error('[settle] ' + who + ' threw: ' + ((e && e.stack) || e)); return false; }
+  }
+  /** Snap both balls + counters to a DO state frame (reconnect, missed
+   *  shot_result, refused/lost shot). No replay: the DO's positions ARE the
+   *  game state. */
+  function snapToState(m, why) {
+    var cab = cabinet(), lkv = lkVs();
+    if (!cab || !cab.G || !lkv || !m || m.hole === undefined) return false;
+    var G = cab.G;
+    if (!G.vs || !G.vs.on) return false;
+    if (G.holeIdx !== (m.hole | 0) - 1) applyHole(m, false);
+    if (G.screen === 'intro') { try { lkv.skip(); } catch (e) {} }
+    if (G.screen !== 'play') return false;
+    var lp = m.lastPos || {}, hs = m.holeStrokes || {}, done = m.holeDone || {};
+    var me = V.mySeat, op = other(V.mySeat);
+    var inMe = !!(done[me] && lp[me] && lp[me].dist < 0.12);
+    var inOp = !!(done[op] && lp[op] && lp[op].dist < 0.12);
+    settleBall('me', lp[me] || null, { strokes: hs[me] | 0, inHole: inMe, phase: 'AIM' });
+    settleBall('opp', lp[op] || null, { strokes: hs[op] | 0, inHole: inOp });
+    V.pendingShot = null;
     V.syncedSeq = m.shotSeq;
-    // the DO's state frame follows this relay — watch for it
-    armStateWatchdog();
+    if (G.vs) G.vs.shotN = m.shotSeq;
+    console.error('[snapToState] ' + (why || '') + ' hole=' + m.hole + ' seq=' + m.shotSeq + ' me=' + JSON.stringify(lp[me] || 'tee') + ' opp=' + JSON.stringify(lp[op] || 'tee'));
+    netEvent('resync', (why || '') + ' seq=' + m.shotSeq);
+    return true;
   }
+
+  function onShotResult(m) {
+    // DO-authoritative shot result. Game state moves the instant it lands;
+    // the path playback is cosmetic and nothing waits on it.
+    var cab = cabinet(), lkv = lkVs();
+    console.error('[onShotResult] seat=' + m.seat + ' shotSeq=' + m.shotSeq + ' synced=' + V.syncedSeq + ' turn=' + m.turn + ' hole=' + m.hole + ' inHole=' + !!m.inHole + ' holeResult=' + JSON.stringify(m.holeResult || null) + ' restPos=' + JSON.stringify(m.restPos));
+    if (!cab || !cab.G || !lkv || !m.shot || !validPos(m.restPos)) {
+      console.error('[onShotResult] unusable (cab=' + !!cab + ' shot=' + !!m.shot + ') — asking for state');
+      send({ t: 'request_state' });
+      return;
+    }
+    if (V.syncedSeq !== undefined && m.shotSeq <= V.syncedSeq) {
+      console.error('[onShotResult] DUP/OLD shotSeq=' + m.shotSeq + ' <= synced ' + V.syncedSeq + ' — ignored');
+      return;
+    }
+    var G = cab.G, mine = m.seat === V.mySeat;
+    // m.hole is the DO's hole AFTER the shot (a hole-ending shot already
+    // advanced it, except on the match-ending one).
+    var shotHole = (m.holeResult && !m.matchOver) ? m.hole - 1 : m.hole;
+    if (G.holeIdx !== shotHole - 1 || (V.syncedSeq !== undefined && m.shotSeq !== V.syncedSeq + 1)) {
+      // Missed a frame or on the wrong hole: take the DO's state wholesale.
+      console.error('[onShotResult] OUT OF STEP holeIdx=' + G.holeIdx + ' shotHole=' + shotHole + ' synced=' + V.syncedSeq + ' — snapping');
+      applyHole(m, false);
+      V.state = m; V.stateStamp = Date.now();
+      snapToState(m, 'out-of-step');
+      applyState(m);
+      return;
+    }
+    V.syncedSeq = m.shotSeq;
+    if (G.vs) G.vs.shotN = m.shotSeq;   // next strike sends shotSeq+1
+    if (mine) V.pendingShot = null;
+    var hr = m.holeResult;
+    var strokes = hr ? (m.seat === 'A' ? hr.a : hr.b) : (m.holeStrokes ? m.holeStrokes[m.seat] : null);
+    var phase = hr ? 'DONE' : 'AIM';
+    if (mine) {
+      settleBall('me', m.restPos, { shot: true, keepPlayback: true, inHole: !!m.inHole, strokes: strokes, phase: phase });
+    } else {
+      if (m.shot.path && m.shot.path.length > 1) { try { lkv.playOpp(m.shot, m.shot.path); } catch (e) { console.error('[onShotResult] playOpp threw ' + e); } }
+      settleBall('opp', m.restPos, { shot: true, keepPlayback: true, inHole: !!m.inHole, strokes: strokes, phase: phase });
+    }
+    applyState(m);   // turn / scorecard / myTurn (seq already matches → no resync)
+    if (hr) {
+      var w = hr.winner;
+      toast((!w ? 'HOLE HALVED' : (w === V.mySeat ? 'HOLE WON' : 'HOLE LOST')) + ' · ' + (V.mySeat === 'A' ? hr.a + '-' + hr.b : hr.b + '-' + hr.a), 2400);
+      if (!m.matchOver) scheduleHoleAdvance(m.hole);
+    }
+  }
+  /** After a hole ends, move to the next one once both flights have played
+   *  out (min 1.5 s for the hole toast, max 15 s). */
+  function scheduleHoleAdvance(holeNum) {
+    var t0 = Date.now();
+    (function tick() {
+      var cab = cabinet(), lkv = lkVs();
+      if (!cab || !cab.G || !lkv || !V.started) return;
+      var G = cab.G;
+      if (G.holeIdx >= holeNum - 1) return;   // already there (a snap got us there)
+      var pl = lkv.playing ? lkv.playing() : { me: false, opp: false };
+      var age = Date.now() - t0;
+      if (age < 1500 || ((pl.me || pl.opp) && age < 15000)) { setTimeout(tick, 100); return; }
+      try { lkv.hole(holeNum - 1); lkv.skip(); } catch (e) { console.error('[holeAdvance] ' + e); }
+      console.error('[holeAdvance] -> hole ' + holeNum + ' after ' + age + 'ms');
+      // A shot on the new hole may already be in (the other seat advanced
+      // first): pick up the DO's positions.
+      if (V.state && V.state.hole === holeNum && V.state.shotLog && V.state.shotLog.length) snapToState(V.state, 'hole-advance');
+      renderVsHud();
+    })();
+  }
+
+  function onOppShot(m) {
+    // Legacy relay frame (pre shot_result). The DO no longer sends it.
+    console.error('[onOppShot] ignored legacy opp_shot seq=' + m.shotSeq);
+  }
+
   function onState(m) {
     // Advance the cabinet to the DO's hole BEFORE the resync: resyncHole
     // re-tees G.holeIdx and replays the log on whatever hole is current.
@@ -594,121 +526,55 @@
     }
   }
   function onReject(m) {
-    // A shot/shot_end the DO didn't take (wrong turn, bad payload, bad
-    // shotN, out-of-range aim). The reject frame carries the DO's full
-    // links state. NOW BROADCAST TO BOTH SEATS so the non-striker's turn
-    // view corrects too (run18: A's stale netTurn caused a reject storm).
-    var isMyReject = m && m.seat === V.mySeat;
-    if (isMyReject) toast('SHOT NOT TAKEN · RESYNC');
-    // A reject frame NEVER moves syncedSeq forward. Only an accepted shot
-    // relay (onStrike) or a state-frame resync (resyncHole via applyState)
-    // advances it. The old code set V.syncedSeq = m.shotSeq here, which
-    // jumped the non-striker's seq past shots it hadn't replayed yet —
-    // the incremental resync then skipped them (run19: replay log frozen
-    // at n1/n4/n6/n8 while seqs read 9/9).
-    applyState(m);
-    // The cabinet's own shotN counter (what strike() sends) was already
-    // bumped for the rejected shot — reset it to the DO's shotSeq so the
-    // next strike sends exactly shotSeq+1. Striker only.
-    if (isMyReject) {
-      var cab0 = cabinet();
-      if (cab0 && cab0.G && cab0.G.vs && m && Number.isInteger(m.shotSeq)) {
-        cab0.G.vs.shotN = m.shotSeq;
-      }
-      // O(1) undo of the rejected shot: it already flew locally, so
-      // restore the ball to its pre-shot position (launchShot saved it
-      // to lastShot). The opponent's ball is untouched — the DO never
-      // relayed the rejected shot, so the non-striker's opp ball never
-      // moved.
-      var cab = cabinet();
-      if (cab && cab.G) {
-        var G = cab.G;
-        var b = G.ball;
-        // The player's own ball has NO b.lastShot — index.html keeps the
-        // pre-shot position on G.lastShot (2345, 2989). Only opp balls
-        // have b.lastShot (4051, 2993). Use the DO's authoritative
-        // lastPos when available, fall back to G.lastShot.
-        if (b) {
-          var pos = (m.lastPos && m.lastPos[V.mySeat]) || (G.lastShot ? { x: G.lastShot.x, y: G.lastShot.y, z: G.lastShot.z } : null);
-          try {
-            console.error('[onReject] restoring ball to ' + JSON.stringify(pos) + ' (lastPos=' + JSON.stringify(m.lastPos) + ' mySeat=' + V.mySeat + ' G.lastShot=' + (G.lastShot ? G.lastShot.toArray() : 'null') + ')');
-          } catch (e) {
-            console.error('[onReject] diag error: ' + e.message);
-          }
-          finishShot(b, pos, G.phase === 'DONE' ? null : 'AIM');
-        }
-      }
-    }
-    // STALE-TURN GATE (both seats): until a FRESH state frame arrives,
-    // this client's turn view is untrusted. The reject frame carries
-    // turnSeat + full state, so correct the turn from it, block striking,
-    // and start the state watchdog. A stale client can never fire a
-    // reject storm this way.
-    var cab2 = cabinet();
-    if (cab2 && cab2.G && cab2.G.vs) cab2.G.vs.myTurn = false;
-    V.stale = true;
+    // A shot the DO didn't take. Broadcast to both seats with the DO's full
+    // links state — which is itself a fresh, authoritative state frame.
+    var isMine = !!m && m.seat === V.mySeat;
+    console.error('[onReject] why=' + m.why + ' seat=' + m.seat + ' mine=' + isMine + ' pending=' + JSON.stringify(V.pendingShot) + ' shotSeq=' + m.shotSeq + ' turn=' + m.turn);
     V.rejectStreak = (V.rejectStreak || 0) + 1;
-    if (V.rejectStreak >= 3 && !V.holdStrikes) {
-      V.holdStrikes = true;
-      showReconnectHold();
+    if (isMine) toast('SHOT NOT TAKEN');
+    var cab = cabinet(), G = cab && cab.G;
+    // My shot already launched locally: undo it (cancels its playback too).
+    if (isMine && V.pendingShot && G && m.hole !== undefined && G.holeIdx === (m.hole | 0) - 1) {
+      V.pendingShot = null;
+      settleBall('me', m.lastPos ? m.lastPos[V.mySeat] : null, {
+        strokes: m.holeStrokes ? (m.holeStrokes[V.mySeat] | 0) : null,
+        phase: G.phase === 'DONE' ? null : 'AIM' });
     }
-    armStateWatchdog();
+    if (G && G.vs && Number.isInteger(m.shotSeq)) G.vs.shotN = m.shotSeq;
+    applyState(m);
   }
-  /** ~2 s state watchdog: if no fresh state frame lands after a reject /
-   *  shot, ask the DO for it (request_state → the DO replies with the full
-   *  links state to this seat only). Re-arms until state arrives. */
+  /** Watchdog for an outstanding shot: if the DO hasn't answered it (no
+   *  shot_result / reject) within ~4 s, ask for state; the state frame then
+   *  either carries it (resync) or proves it was lost (undo). If even that
+   *  goes unanswered for ~12 s, rebuild the socket. Idle otherwise — no
+   *  state polling while nothing is outstanding. */
   var _stateWdT = null;
   function armStateWatchdog() {
-    if (_stateWdT) clearTimeout(_stateWdT);
-    // Jittered period: a fixed 2000 ms re-arm can phase-lock with the page's
-    // other periodic work (the pump interval), and under load the dev WS
-    // relay drops a high % of frames sent while the main thread is busy.
-    // Jittering desynchronizes the sends so some land in quiet windows.
+    if (_stateWdT) return;
     _stateWdT = setTimeout(function () {
       _stateWdT = null;
       V.wdFires = (V.wdFires || 0) + 1;
-      if (!V.active || !V.started) return;
-      // Position-drift check runs every tick (~2 s) against the latest
-      // state — a position-only desync can sit between state frames (the
-      // opponent's ball just rested, my turn is coming); this catches it
-      // within one tick instead of waiting for the next state frame.
-      if (V.state) { /* checkPosDrift removed — DO-authoritative restPos */ }
-      // 1500 ms, not 2000: setTimeout(2000) can fire at EXACTLY 2000 ms
-      // (Chrome timer precision), and the reject's applyState set stateStamp
-      // milliseconds before the arm — so a `> 2000` test is a coin flip that
-      // silently kills the watchdog (no send, no re-arm) and leaves the
-      // client stale forever. The margin makes the first tick always send.
-      if (Date.now() - (V.stateStamp || 0) > 1500) {
-        console.error('[watchdog] state stale: age=' + (Date.now() - (V.stateStamp || 0)) + 'ms stateStamp=' + (V.stateStamp || 0) + ' syncedSeq=' + V.syncedSeq);
+      if (!V.active || !V.started || !V.pendingShot) return;
+      var age = Date.now() - V.pendingShot.at;
+      if (age > 4000 && Date.now() - (V._wdLastReq || 0) > 3000) {
+        V._wdLastReq = Date.now();
+        console.error('[watchdog] shot n=' + V.pendingShot.n + ' unanswered ' + age + 'ms — request_state');
         send({ t: 'request_state' });
         V.wdSends = (V.wdSends || 0) + 1;
-        // 5+ s of state silence with unanswered request_state: the path
-        // itself may be degraded (a flaky phone, a backgrounded tab, or a
-        // dev-transport glitch). Re-establish the socket — a fresh /join
-        // ticket + welcome resyncs everything the stale gate needs, and a
-        // fresh relay path is not subject to the stale path's loss.
-        if (Date.now() - (V.stateStamp || 0) > 5000 && !V._forceReconT && !V.resyncing) {
-          V._forceReconT = setTimeout(function () {
-            V._forceReconT = null;
-            if (V.active && V.started && Date.now() - (V.stateStamp || 0) > 6000) {
-              netEvent('force_recon', 'stateAgeMs=' + (Date.now() - (V.stateStamp || 0)) + ' syncedSeq=' + (V.syncedSeq === undefined ? '?' : V.syncedSeq) + ' phase=' + (cabinet() && cabinet().G ? cabinet().G.phase : '?') + ' rest=' + (cabinet() && cabinet().G && cabinet().G.ball ? cabinet().G.ball.rest : '?'));
-              var code = V.code;
-              try { if (V.ws) V.ws.close(); } catch (e) {}
-              if (code) rest('/join', { code: code }).then(function (j) {
-                V.room = j.room; V.ticket = j.ticket; connect();
-              }).catch(function () { connect(); });
-              else connect();
-            }
-          }, 0);
-        }
       }
-      // ALWAYS re-arm: a false condition on one tick (stateStamp refreshed)
-      // must not kill the loop — the chain lives for the whole match (it is
-      // deliberately NOT cleared in applyState; ticks are no-ops while
-      // state is fresh).
+      if (age > 12000 && !V._forceRecon) {
+        V._forceRecon = true;
+        netEvent('force_recon', 'pendingShot=' + V.pendingShot.n + ' age=' + age);
+        var code = V.code;
+        try { if (V.ws) V.ws.close(); } catch (e) {}
+        if (code) rest('/join', { code: code }).then(function (j) {
+          V.room = j.room; V.ticket = j.ticket; V._forceRecon = false; connect();
+        }).catch(function () { V._forceRecon = false; connect(); });
+      }
       armStateWatchdog();
-    }, 2000 + (Math.random() * 500 | 0));
+    }, 2000);
   }
+
   function clearStateWatchdog() {
     if (_stateWdT) { clearTimeout(_stateWdT); _stateWdT = null; }
   }
@@ -734,30 +600,8 @@
    *  Single source of truth for "shot finished": position, rest, landed,
    *  velocity, AND phase. Called from onShotResult AND snapBallTo so the
    *  phase can never be left in FLIGHT by one path and not the other. */
-  function finishShot(b, pos, phase) {
-    if (!b || !b.p) return;
-    console.error('[finishShot] b=' + (b === G.ball ? 'own' : 'opp') + ' pos=' + (pos ? JSON.stringify(pos) : 'null') + ' phase=' + phase + ' b.rest=' + b.rest + ' b.v=' + b.v.length().toFixed(2));
-    var lk = cabinet();
-    var G = lk && lk.G, HH = lk && lk.H;
-    if (!G || !HH) return;
-    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
-      b.p.set(pos.x, Number.isFinite(pos.y) ? pos.y : HH.height(pos.x, pos.z) + 0.05, pos.z);
-      console.error('[finishShot] SET b.p=' + b.p.toArray().map(v => v.toFixed(3)).join(',') + ' (from pos=' + JSON.stringify(pos) + ')');
-    } else {
-      var t = HH.tee;
-      b.p.set(t.x, HH.height(t.x, t.y) + 0.05, t.y);
-    }
-    b.v.set(0, 0, 0);
-    if (b.w) b.w.set(0, 0, 0);
-    b.rest = true; b.landed = true; b.inHole = false; b.pickedUp = false;
-    b.hold = 0; b.flightT = 0;
-    var ls = (b === G.ball) ? G.lastShot : b.lastShot;
-    if (ls) ls.copy(b.p);
-    // Phase: the one thing snapBallTo was missing.
-    if (phase) G.phase = phase;
-  }
-  /** Backward-compat wrapper. */
-  function snapBallTo(b, pos) { finishShot(b, pos, null); }
+  // (finishShot/snapBallTo were replaced by settleBall → __lkVs.settle.)
+
   // Apply the DO's links state to the sim (turn) + HUD (scorecard).
   /** Position self-check against the DO's authoritative rest positions.
    *  The seq-based resync cannot catch POSITION-ONLY desync — both seats
@@ -771,90 +615,32 @@
 
   function applyState(m) {
     if (!m || m.hole === undefined) {
-      console.error('[applyState] BAIL: m=' + (m ? 'yes' : 'null') + ' hole=' + (m ? m.hole : '?'));
+      console.error('[applyState] BAIL: hole=' + (m ? m.hole : '?'));
       return;
     }
-    console.error('[applyState] OK: hole=' + m.hole + ' turn=' + m.turn + ' shotSeq=' + m.shotSeq);
     V.state = m;
     V.stateStamp = Date.now();
-    // A fresh state frame is authoritative: clear the stale-turn gate, the
-    // reject streak and the Reconnecting hold, and stop the watchdog.
     V.stale = false;
     V.rejectStreak = 0;
     if (V.holdStrikes) { V.holdStrikes = false; hideReconnectHold(); }
-    // Do NOT clear the watchdog here: it is a self-re-arming chain whose
-    // ticks are no-ops while state is fresh. Clearing it on every state
-    // frame left the client with NO watchdog while idle (waiting for the
-    // opponent's shot) — a half-open socket death in that window was never
-    // detected (no onclose on the browser side of a half-open WS) and the
-    // client sat stale forever. The chain must stay alive for the whole
-    // match; ticks only act when stateStamp is stale.
     var lk = cabinet();
     if (lk && lk.G && lk.G.vs) lk.G.vs.myTurn = (m.turn === V.mySeat);
     resyncHole(m);
+    // A shot of mine the DO never saw (lost on a dead socket): the state is
+    // no newer than what we have, yet our ball is still out — undo it.
+    if (V.pendingShot && Date.now() - V.pendingShot.at > 4000 && m.shotSeq === V.syncedSeq) {
+      console.error('[applyState] pending shot n=' + V.pendingShot.n + ' never reached the DO — undoing');
+      snapToState(m, 'lost-shot');
+    }
     renderVsHud();
   }
-  /** Hole-replay resync. When the DO's shotSeq is not exactly what this
-   *  client has fully processed (a lost opp_shot frame, a rejected shot, a
-   *  page reload), re-tee both balls and replay this hole's shot log in
-   *  order. The sim is deterministic (seed + verbatim inputs), so the final
-   *  positions equal the DO's — the trailing snap to lastPos removes float
-   *  drift.
-   *  CHUNKED: each shot's flight is pumped in ~150-iter chunks with a
-   *  setTimeout yield between, so the event loop keeps draining WS messages
-   *  (pings, state) while a whole hole replays. A synchronous replay of a
-   *  long hole blocked the main thread for seconds — long enough for the DO
-   *  to mark the seat away and pause the match. While resyncing, strikes are
-   *  gated (V.stale) and re-entry is skipped (V.resyncing). */
+  /** The DO is ahead of us (missed shot_result, reconnect): snap to it. */
   function resyncHole(m, force) {
-    if (!m || !Array.isArray(m.shotLog)) return;
-    if (!force && V.syncedSeq !== undefined && m.shotSeq === V.syncedSeq) return;
-    // Never resync BACKWARDS: if the DO's seq is <= our local seq, we're
-    // already ahead (optimistic shotN) or in sync. A backwards resync
-    // replays an empty log, snaps to stale positions, and leaves phase
-    // in FLIGHT (run38: B's socket killed itself this way at shot 12).
-    if (V.syncedSeq !== undefined && m.shotSeq <= V.syncedSeq) {
-      V.syncedSeq = m.shotSeq;
-      return;
-    }
-    var cab = cabinet(), lkv = lkVs();
-    if (!cab || !lkv || !cab.G) { V.syncedSeq = m.shotSeq; return; }
-    var G = cab.G;
-    if (G.screen !== 'play') { V.syncedSeq = m.shotSeq; return; }
-    if (V.resyncing) return;
-    V.resyncing = true;
-    V.stale = true;
-    netEvent('resync_start', 'fromSeq=' + (V.syncedSeq === undefined ? '?' : V.syncedSeq) + ' toSeq=' + m.shotSeq + ' log=' + (m.shotLog || []).length);
-    var log = m.shotLog.slice(), seq = m.shotSeq, lastPos = m.lastPos, hs = m.holeStrokes;
-    // Re-tee ONLY for a forced (reconnect) resync — the watcher's state is
-    // unknown, so start clean. An in-flight resync (force=false) starts from
-    // the watcher's CURRENT state (balls at their rest positions).
-    if (force) {
-      try {
-        lkv.hole(G.holeIdx);    // re-tee both balls (screen → intro)
-        lkv.skip();             // intro → play, phase AIM
-      } catch (e) { V.resyncing = false; V.stale = false; V.syncedSeq = seq; return; }
-    }
-    // INSTANT RESYNC: no animated replay, no per-frame physics. At 10 fps
-    // the old setTimeout(step, 0) path took 35 s for one shot (run40).
-    // Just snap to the DO's authoritative final positions.
-    var G2 = cabinet() && cabinet().G;
-    if (G2 && lastPos) {
-      finishShot(G2.ball, lastPos[V.mySeat], null);
-      finishShot(G2.opp, lastPos[V.mySeat === 'A' ? 'B' : 'A'], null);
-      if (G2.phase !== 'DONE') G2.phase = 'AIM';
-    }
-    // Restore the scorecard from the DO's authoritative stroke counts
-    if (G2 && hs) {
-      if (!G2.scores[G2.holeIdx]) G2.scores[G2.holeIdx] = { strokes: 0, putts: 0, fw: false };
-      G2.scores[G2.holeIdx].strokes = hs[V.mySeat] || 0;
-      G2.strokes = hs[V.mySeat] || 0;
-    }
-    V.syncedSeq = Math.max(V.syncedSeq || 0, seq);
-    V.resyncing = false;
-    V.stale = false;
-    netEvent('resync_done', 'toSeq=' + seq);
+    if (!m || m.shotSeq === undefined) return;
+    if (!force && V.syncedSeq !== undefined && m.shotSeq <= V.syncedSeq) return;
+    snapToState(m, force ? 'forced' : 'behind');
   }
+
   // Advance the cabinet to the DO's current hole. resync=true is the
   // reconnect path (also replay the in-flight lastShot, if any).
   function applyHole(m, resync) {
@@ -889,7 +675,18 @@
     renderVsHud();
   }
 
+  V.onPlaybackEnd = function () { renderVsHud(); };
+  /** Result frame: let the final flight finish on screen first (max 12 s). */
   function onResult(m) {
+    var lkv = lkVs(), t0 = Date.now();
+    V.active = false;
+    (function wait() {
+      var pl = lkv && lkv.playing ? lkv.playing() : { me: false, opp: false };
+      if ((pl.me || pl.opp) && Date.now() - t0 < 12000) { setTimeout(wait, 150); return; }
+      showResult(m);
+    })();
+  }
+  function showResult(m) {
     V.active = false; V.started = false; V.resultShown = true;
     V.paused = false;
     cancelCountdown();
@@ -1180,8 +977,13 @@
     if (!V.started || !G || !G.vs.on) { h.style.display = 'none'; return; }
     h.style.display = 'flex';
     var turn = el('lknet-turn');
+    var lkvH = lkVs();
+    var watching = lkvH && lkvH.watching ? lkvH.watching() : !(V.state ? V.state.turn === V.mySeat : G.vs.myTurn);
+    var mine = !watching;
+    // "Your shot" cue: the moment watch mode ends on my turn.
+    if (V._wasWatching && mine && !V.paused && G.vs.myTurn) { toast('YOUR SHOT', 1600); _beep(880, 0.12, 0.14); }
+    V._wasWatching = watching;
     if (turn) {
-      var mine = (V.state ? V.state.turn === V.mySeat : G.vs.myTurn);
       if (V.paused) {
         turn.textContent = 'PAUSED';
         turn.className = 'lknet-turn';
@@ -1197,10 +999,7 @@
     // Watch mode: the shot controls belong to the shooter — dim + disable
     // the local controls so nobody thinks it's their turn.
     var hud = document.getElementById('hud');
-    if (hud) {
-      var watching = !V.paused && !(V.state ? V.state.turn === V.mySeat : G.vs.myTurn);
-      hud.classList.toggle('lknet-watch', watching);
-    }
+    if (hud) hud.classList.toggle('lknet-watch', !V.paused && watching);
     var card = el('lknet-card');
     if (card) {
       if (!V.state) { card.innerHTML = 'H' + (G.holeIdx + 1); return; }
