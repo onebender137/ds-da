@@ -54,10 +54,9 @@
     resyncing: false, wdFires: 0, wdSends: 0 };
   window.__lkNet = V;
 
-  // LINKS_LIVE: the VERSUS button shows without ?vs=1 once the Worker has the
-  // links relay kind deployed + the board row is live. Off for now (staging
-  // via ?vs=1).
-  var LINKS_LIVE = false;
+  // LINKS_LIVE: the VERSUS button works without ?vs=1. On since the prod
+  // Worker got the links relay kind (c98cf307, 2026-12-17).
+  var LINKS_LIVE = true;
 
   var COURSE_KEYS = { links: 'dunes', links_hollow: 'hollow', links_ridge: 'ridge',
     links_maple: 'maple', links_canyon: 'canyon', links_glacier: 'glacier' };
