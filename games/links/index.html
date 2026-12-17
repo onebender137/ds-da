@@ -2701,6 +2701,7 @@ function loadHole(idx){
   const t=H.tee;
   G.ball.p.set(t.x,H.height(t.x,t.y)+BALL_R,t.y);G.ball.v.set(0,0,0);
   G.ball.rest=true;G.ball.landed=false;G.ball.splash=false;G.ball.w.set(0,0,0);
+  G.ball.inHole=false;G.ball.pickedUp=false;G.ball.penaltyPending=false;   /* a holed ball must not carry inHole to the next tee */
   G.lastShot.copy(G.ball.p);
   if(G.opp)teeOppBall();   /* VERSUS: opponent on the same tee (hole geometry ready now) */
   G.strokes=0;if(!G.scores[idx])G.scores[idx]={strokes:0,putts:0,fw:false};
@@ -2897,7 +2898,7 @@ function strike(){
   }
   /* VERSUS: an early swing cuts my own cosmetic playback short — the ball
      launches from the DO's rest position, never from a mid-path point */
-  if(G.vs.on&&G._pathPlaying)vsEndPlayback('me');
+  if(G.vs.on&&G._pathPlaying){vsEndPlayback('me');G.puttKey=null;if(CLUBS[G.clubIdx].id==='PT')calcPuttMax();}
   /* VERSUS: the local striker picks this shot's canopy RNG (the shot number
      travels in the relayed input, so the replayer reseeds identically) */
   if(G.vs.on){G.vs.shotN=(G.vs.shotN||0)+1;}
@@ -3029,7 +3030,7 @@ function launchShot(b,mine,perfect,acc,power,windOverride,shotN,club,aim){
      and a replay mid-flight offset the draws) */
   if(G.vs.on)b._rng=mulberry32((G.vs.seed^Math.imul(shotN||G.vs.shotN||0,0x9E3779B9))>>>0);
   else b._rng=null;
-  b.rest=false;b.landed=putt;b.reported=false;b.splash=false;b.treeHits=null;b.lipped=false;b.stepCount=0;b._penDepth=0;
+  b.rest=false;b.landed=putt;b.reported=false;b.splash=false;b.treeHits=null;b.lipped=false;b.stepCount=0;b._penDepth=0;b.inHole=false;
   if(mine){G.flightT=0;G.restT=0;}else{b.flightT=0;b.restT=0;}
   if(mine){
     G.phase='FLIGHT';
@@ -4115,7 +4116,10 @@ function vsSettle(who,pos,o){
     if(o.strokes!=null){G.strokes=o.strokes;if(G.scores[G.holeIdx])G.scores[G.holeIdx].strokes=o.strokes;}
     trail.visible=false;
     if(!b.inHole){
-      /* ready to aim: same set-up the solo onRest does (pin/layup aim, club, camera) */
+      /* ready to aim: same set-up the solo onRest does (pin/layup aim, club, camera).
+         Run it with the ball on its rest spot — during the cosmetic playback
+         b.p is mid-flight, and distToPin/calcPuttMax read b.p. */
+      const px=b.p.x,py=b.p.y,pz=b.p.z;b.p.set(x,y,z);
       const q=H.closest(x,z),remain=(1-q.t)*H.total;
       let target=H.green;
       if(G.lie!=='green'&&remain>240)target=H.pathPoint(q.t+170/H.total,0);
@@ -4125,6 +4129,7 @@ function vsSettle(who,pos,o){
       else{G.cam.dist=isMobile?6.8:4.6;G.cam.pitch=.16;}
       G.camMode='orbit';G.cam.yawOff=0;
       autoClub();G.previewDirty=true;
+      if(o.keepPlayback&&playing)b.p.set(px,py,pz);
     }
   }
   if(o.phase)G.phase=o.phase;
