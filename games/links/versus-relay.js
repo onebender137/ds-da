@@ -213,6 +213,15 @@
       case 'shot_result': onShotResult(m); break;
       case 'state': onState(m); break;
       case 'reject': onReject(m); break;
+      case 'snap_req': {
+        // DO tells us to snap to its authoritative positions (post-reconnect).
+        var cabS = cabinet();
+        if (cabS && cabS.G && m.lastPos) {
+          finishShot(cabS.G.ball, m.lastPos[V.mySeat], null);
+          finishShot(cabS.G.opp, m.lastPos[V.mySeat === 'A' ? 'B' : 'A'], null);
+        }
+        break;
+      }
       case 'paused': onPaused(m); break;
       case 'resumed': onResumed(m); break;
       case 'pause_reject':
@@ -431,18 +440,12 @@
       }
     }
     if (cab && cab.G && m.restPos) {
-      // Set phase here where cab is known valid. The later cab2=cabinet()
-      // call can return null (probe confirmed no phase change from 0babbd3).
-      cab.G.phase = m.holeResult ? 'DONE' : 'AIM';
+      // Set phase here where cab is known valid. finishShot handles
+      // position, rest, landed, v, AND phase in one place.
+      var phase = m.holeResult ? 'DONE' : 'AIM';
       if (m.seat === V.mySeat && cab.G.ball) {
-        cab.G.ball.p.set(m.restPos.x, m.restPos.y, m.restPos.z);
-        cab.G.ball.v.set(0, 0, 0);
-        if (cab.G.ball.w) cab.G.ball.w.set(0, 0, 0);
-        cab.G.ball.rest = true;
-        cab.G.ball.landed = true;
+        finishShot(cab.G.ball, m.restPos, phase);
         // Update the dry spot so waterDrop() searches from the right location.
-        // (Solo updates b.dry during physics steps; versus sets position
-        //  directly from shot_result and skips those steps.)
         if (cab.G.ball.dry && H && H.surface) {
           var s = H.surface(m.restPos.x, m.restPos.z);
           if (s !== 'water' && s !== 'sand') {
@@ -452,11 +455,7 @@
         }
       }
       if (m.seat !== V.mySeat && cab.G.opp) {
-        cab.G.opp.p.set(m.restPos.x, m.restPos.y, m.restPos.z);
-        cab.G.opp.v.set(0, 0, 0);
-        if (cab.G.opp.w) cab.G.opp.w.set(0, 0, 0);
-        cab.G.opp.rest = true;
-        cab.G.opp.landed = true;
+        finishShot(cab.G.opp, m.restPos, phase);
         if (cab.G.opp.dry && H && H.surface) {
           var so = H.surface(m.restPos.x, m.restPos.z);
           if (so !== 'water' && so !== 'sand') {
@@ -681,15 +680,17 @@
     var d = el('lknet-hold');
     if (d) d.style.opacity = '0';
   }
-  /** Put a ball at rest at a DO-authoritative position (null = the tee). */
-  function snapBallTo(b, pos) {
+  /** Put a ball at rest at a DO-authoritative position (null = the tee).
+   *  Single source of truth for "shot finished": position, rest, landed,
+   *  velocity, AND phase. Called from onShotResult AND snapBallTo so the
+   *  phase can never be left in FLIGHT by one path and not the other. */
+  function finishShot(b, pos, phase) {
     if (!b || !b.p) return;
     var lk = cabinet();
     var G = lk && lk.G, HH = lk && lk.H;
-    if (!G || !HH) return; // hole transition in flight — the next
-                            // state/resync snaps once the hole is live
+    if (!G || !HH) return;
     if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
-      b.p.set(pos.x, HH.height(pos.x, pos.z) + 0.05, pos.z);
+      b.p.set(pos.x, Number.isFinite(pos.y) ? pos.y : HH.height(pos.x, pos.z) + 0.05, pos.z);
     } else {
       var t = HH.tee;
       b.p.set(t.x, HH.height(t.x, t.y) + 0.05, t.y);
@@ -699,7 +700,11 @@
     b.rest = true; b.landed = true; b.inHole = false; b.pickedUp = false;
     b.hold = 0; b.flightT = 0;
     if (b.lastShot) b.lastShot.copy(b.p);
+    // Phase: the one thing snapBallTo was missing.
+    if (phase) G.phase = phase;
   }
+  /** Backward-compat wrapper. */
+  function snapBallTo(b, pos) { finishShot(b, pos, null); }
   // Apply the DO's links state to the sim (turn) + HUD (scorecard).
   /** Position self-check against the DO's authoritative rest positions.
    *  The seq-based resync cannot catch POSITION-ONLY desync — both seats
