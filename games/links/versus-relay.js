@@ -428,6 +428,16 @@
         if (cab.G.ball.w) cab.G.ball.w.set(0, 0, 0);
         cab.G.ball.rest = true;
         cab.G.ball.landed = true;
+        // Update the dry spot so waterDrop() searches from the right location.
+        // (Solo updates b.dry during physics steps; versus sets position
+        //  directly from shot_result and skips those steps.)
+        if (cab.G.ball.dry && H && H.surface) {
+          var s = H.surface(m.restPos.x, m.restPos.z);
+          if (s !== 'water' && s !== 'sand') {
+            cab.G.ball.dry.x = m.restPos.x;
+            cab.G.ball.dry.z = m.restPos.z;
+          }
+        }
       }
       if (m.seat !== V.mySeat && cab.G.opp) {
         cab.G.opp.p.set(m.restPos.x, cab.G.opp.p.y, m.restPos.z);
@@ -435,6 +445,13 @@
         if (cab.G.opp.w) cab.G.opp.w.set(0, 0, 0);
         cab.G.opp.rest = true;
         cab.G.opp.landed = true;
+        if (cab.G.opp.dry && H && H.surface) {
+          var so = H.surface(m.restPos.x, m.restPos.z);
+          if (so !== 'water' && so !== 'sand') {
+            cab.G.opp.dry.x = m.restPos.x;
+            cab.G.opp.dry.z = m.restPos.z;
+          }
+        }
       }
     }
 
