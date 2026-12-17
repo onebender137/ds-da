@@ -680,6 +680,7 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
     <div class="optRow"><span>TOUCH STEERING</span><button class="btn ghost" id="steerBtn">STEER: SLIDE</button></div>
     <div class="optRow"><span>DRIFT ASSIST</span><button class="btn ghost" id="dassistBtn">ON</button></div>
     <div class="optRow"><span>CAMERA</span><button class="btn ghost" id="camOptBtn">CHASE</button></div>
+    <div class="optRow"><span>GHOST CAR</span><button class="btn ghost" id="ghostBtn">ARCADE #1</button></div>
     <div class="optRow"><span>GRAPHICS</span><button class="btn ghost" id="gfxBtn">HIGH</button></div>
     <div class="optRow"><span>SOUND</span><button class="btn ghost" id="muteOptBtn">ON</button></div>
     <details class="ctrlHelp"><summary>CONTROLS</summary>
@@ -2921,7 +2922,7 @@ function resetRace(idx){{const pr=recGet(Game.track,save.diff);Game.prevLap=pr&&
  if(Game.built!==idx)buildTrack(idx);clearPools();Track.pickups.forEach(p=>{p.active=true;p.respawn=0;p.g.visible=true});Track.cones.forEach(c=>{c.alive=true;c.t=0;c.g.visible=true});
  const D=Track.data,n=cars.length,order=[...Array(n-1).keys()].map(k=>k+1).sort(()=>Math.random()-.5);order.push(0); // the player always starts at the back of the pack
  order.forEach((ci,slot)=>{const lane=(slot%2?1:-1)*D.hw*.3,si=D.N-Math.round((6+Math.floor(slot/2)*8+(slot%2)*3)/D.spacing),s=D.samples[si],c=cars[ci];resetCar(c,s.p.x-s.t.z*lane,s.p.z+s.t.x*lane,s.a,ci!==0);if(ci===0){const st=stats();c.turboN=st.startTurbo;c.missN=st.startMiss;c.oilN=st.startOil}else{c.turboN=1;c.missN=1;c.oilN=1}});
- Game.raceTime=0;Game.coins=0;Game.wrong=0;Game.count=CD_TIME;Game.pos=cars.length;Game.results=null;Game.finishDelay=0;lastCd=CD_TIME+1;clearInput();updateChips();hudCache={};$("trackLabel").textContent=TRACKS[idx].name;
+ Game.raceTime=0;Game.coins=0;Game.wrong=0;ghostReset();Game.count=CD_TIME;Game.pos=cars.length;Game.results=null;Game.finishDelay=0;lastCd=CD_TIME+1;clearInput();updateChips();hudCache={};$("trackLabel").textContent=TRACKS[idx].name;
 }
 function startRace(idx){Game.track=idx;Game.round=clamp(save.track|0,0,3);Game.quick=false;resetRace(idx);setState("countdown");$("cdNum").textContent="3";document.querySelectorAll("#lights i").forEach(i=>i.className="");toast(TRACKS[idx].name+" · "+TRACKS[idx].laps+" LAPS");track('game_start',{mode:'championship',track:TRACKS[idx].name});focusCanvas()}
 function quickRace(){
@@ -2933,8 +2934,8 @@ function quickRace(){
 function onLap(c){
  // lap 0 == the car just crossed the line for the first time. The grid sits BEHIND the
  // line, so without this every lap-1 time was inflated by the run-up to the start.
- if(c.lap===0){c.lapStart=Game.raceTime;return}
- if(c.lap>=1&&c.lap<=Track.data.def.laps){const lt=Game.raceTime-c.lapStart;c.lapStart=Game.raceTime;if(c.best==null||lt<c.best)c.best=lt;if(c.player&&Game.state==="race"){if(save.best[Game.track]==null||lt<save.best[Game.track]){save.best[Game.track]=lt;persist()}
+ if(c.lap===0){c.lapStart=Game.raceTime;if(c.player){GH.rec=[];GH.recT=0}return}
+ if(c.lap>=1&&c.lap<=Track.data.def.laps){const lt=Game.raceTime-c.lapStart;c.lapStart=Game.raceTime;if(c.best==null||lt<c.best)c.best=lt;if(c.player&&Game.state==="race")ghostLapDone(lt);if(c.player&&Game.state==="race"){if(save.best[Game.track]==null||lt<save.best[Game.track]){save.best[Game.track]=lt;persist()}
    if(recSubmit(Game.track,save.diff,lt,null).length){toast("★ "+DIFFS[save.diff]+" LAP RECORD "+timef(lt),"gold");AudioSys.record()}if(c.lap<Track.data.def.laps){toast("LAP "+Math.min(c.lap+1,Track.data.def.laps)+"/"+Track.data.def.laps+" · "+timef(lt));AudioSys.lap()}if(c.lap===Track.data.def.laps-1){showBanner("FINAL LAP!","gold",1500);AudioSys.finalLap()}}}
  if(c.lap>=Track.data.def.laps&&!c.finished){c.finished=true;c.finishTime=Game.raceTime;if(c.player)playerFinish()}
 }
@@ -3093,6 +3094,62 @@ async function postScore(score){
  else if(r==="pb"){msg.textContent="PERSONAL BEST STANDS — NOT REPOSTED";msg.classList.add("ok");}
  else msg.textContent="BOARD OFFLINE — TRY AGAIN IN A BIT";
 }
+/* ============ GHOSTS ============
+   The player's car is sampled 10x a second (x, y, z, heading) through each lap. The best
+   lap on every circuit is kept as a ghost: in this browser for "MY BEST", and uploaded with
+   the hot lap so others can race "ARCADE #1". A ghost is a see-through car that starts
+   its lap when you cross the line and drives exactly the line its owner drove.
+   Encoding: Int16 deltas (x, y, z in 1/20 units, heading in 1/4000 rad), base64 — about
+   4 KB for a 40 s lap. Format {v:1, dt:.1, st:style, lap:seconds, n:name, d:base64}. */
+const GHOST_DT=.1,GH_KEY="dsda_nc_ghosts";
+let GH={rec:[],recT:0,mine:{},remote:{},cur:null,mesh:{},tag:null,shown:null};
+try{GH.mine=JSON.parse(localStorage.getItem(GH_KEY)||"{}")||{}}catch(e){GH.mine={}}
+function ghEncode(arr){const n=arr.length,b=new Int16Array(n*4);let px=0,py=0,pz=0,ph=0;
+ for(let i=0;i<n;i++){const[x,y,z,h]=arr[i],qx=Math.round(x*20),qy=Math.round(y*20),qz=Math.round(z*20);let qh=Math.round(h*4000)%25133;
+  let dh=qh-ph;while(dh>12566)dh-=25133;while(dh<-12566)dh+=25133;
+  b[i*4]=clamp(qx-px,-32767,32767);b[i*4+1]=clamp(qy-py,-32767,32767);b[i*4+2]=clamp(qz-pz,-32767,32767);b[i*4+3]=dh;px+=b[i*4];py+=b[i*4+1];pz+=b[i*4+2];ph+=dh}
+ let str="";const u=new Uint8Array(b.buffer);for(let i=0;i<u.length;i++)str+=String.fromCharCode(u[i]);return btoa(str)}
+function ghDecode(d){try{const s=atob(d),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);const b=new Int16Array(u.buffer),n=b.length>>2,out=new Float32Array(n*4);let x=0,y=0,z=0,h=0;
+ for(let i=0;i<n;i++){x+=b[i*4];y+=b[i*4+1];z+=b[i*4+2];h+=b[i*4+3];out[i*4]=x/20;out[i*4+1]=y/20;out[i*4+2]=z/20;out[i*4+3]=h/4000}return out}catch(e){return null}}
+function ghostSaveMine(){try{localStorage.setItem(GH_KEY,JSON.stringify(GH.mine))}catch(e){}}
+/* called every physics frame of a live race */
+function ghostRecord(dt){const c=cars[0];if(c.lap<0||c.finished)return;GH.recT+=dt;
+ while(GH.recT>=GHOST_DT){GH.recT-=GHOST_DT;GH.rec.push([c.x,c.y,c.z,c.h]);if(GH.rec.length>3000)GH.rec.length=0}}
+/* a lap just finished: keep it if it's this circuit's best so far */
+function ghostLapDone(lt){const ti=Game.track,cur=GH.mine[ti];
+ if(GH.rec.length>8&&(!cur||lt<cur.lap)){GH.mine[ti]={v:1,dt:GHOST_DT,st:save.car||"buggy",lap:lt,n:"YOU",d:ghEncode(GH.rec)};ghostSaveMine();GH.newBest=true}
+ GH.rec=[];GH.recT=0}
+function ghostReset(){GH.rec=[];GH.recT=0;GH.newBest=false;if(GH.shown){GH.shown.root.visible=false}if(GH.tag)GH.tag.visible=false;
+ const ti=Game.track,mode=save.ghost??0;GH.cur=null;if(mode===2)return;
+ const pick=g=>g&&g.d?Object.assign({},g,{pts:ghDecode(g.d)}):null;
+ const mine=pick(GH.mine[ti]);if(mode===1){GH.cur=mine;ghostTagFor();return}
+ GH.cur=mine;ghostTagFor();
+ fetchGhost(ti).then(g=>{const r=pick(g);if(r&&r.pts&&Game.track===ti&&(save.ghost??0)===0&&(!GH.cur||r.lap<=GH.cur.lap+.001)){GH.cur=r;ghostTagFor()}})}
+async function fetchGhost(i){const c=GH.remote[i];if(c&&Date.now()-c.t<120000)return c.g;let g=null;
+ try{const r=await fetchT(BOARD_API+"/ghost?game="+encodeURIComponent(LAP_ID(i)),{cache:"no-store"},4000);if(r.ok){const j=await r.json();if(j&&j.d&&j.lap>1)g={v:1,dt:j.dt||GHOST_DT,st:VEH[j.st]?j.st:"buggy",lap:+j.lap,n:j.h?String(j.h).replace(/[^a-z0-9_-]/gi,""):cleanInits(j.n),d:j.d}}}catch(e){}
+ GH.remote[i]={t:Date.now(),g};return g}
+async function uploadGhost(i,sec,inits){const g=GH.mine[i];if(!g||Math.abs(g.lap-sec)>.006)return;
+ try{await fetchT(BOARD_API+"/ghost",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({game:LAP_ID(i),initials:inits,secret:SCORE_SECRET,score:lapPts(sec),lap:+sec.toFixed(3),dt:g.dt,st:g.st,d:g.d})},6000)}catch(e){}}
+function ghostMeshFor(style){if(GH.mesh[style])return GH.mesh[style];
+ const m=carMesh(0xbfefff,style,"G",0);const seen=new Map();
+ m.root.traverse(o=>{if(!o.material)return;if(o.isSprite||o.isPoints||o.isLight){o.visible=false;return}const mats=Array.isArray(o.material)?o.material:[o.material];
+  const nm=mats.map(mt=>{if(!seen.has(mt)){const g=new THREE.MeshBasicMaterial({color:0x9fe8ff,transparent:true,opacity:.28,depthWrite:false,blending:THREE.AdditiveBlending,map:null});seen.set(mt,g)}return seen.get(mt)});o.material=Array.isArray(o.material)?nm:nm[0];o.castShadow=false;o.receiveShadow=false});
+ ["blob","sunSh","under","brakeGlow"].forEach(k=>{if(m[k])m[k].visible=false});if(m.flame)m.flame.forEach(f=>f.visible=false);
+ if(m.up)Object.values(m.up).forEach(a=>a.forEach(o=>o.visible=false));
+ m.root.visible=false;scene.add(m.root);GH.mesh[style]=m;return m}
+function ghostTagFor(){if(!GH.tag){GH.tag=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false,depthTest:false}));GH.tag.scale.set(3.2,.9,1);scene.add(GH.tag)}
+ GH.tag.visible=false;if(!GH.cur)return;if(GH.tag.material.map)GH.tag.material.map.dispose();GH.tag.material.map=ceremonyTag("👻 "+(GH.cur.n||"YOU")+" "+timef(GH.cur.lap),"#9fe8ff");GH.tag.material.needsUpdate=true}
+/* every frame in a race: put the ghost where its owner was at this point of the lap */
+function ghostPose(){const c=cars[0],g=GH.cur,st=Game.state;
+ if(!g||!g.pts||!(st==="race"||st==="finish")||c.lap<0||c.finished){if(GH.shown)GH.shown.root.visible=false;if(GH.tag)GH.tag.visible=false;return}
+ const m=ghostMeshFor(g.st);if(GH.shown&&GH.shown!==m)GH.shown.root.visible=false;GH.shown=m;
+ const P=g.pts,n=P.length>>2,f=(Game.raceTime-c.lapStart)/(g.dt||GHOST_DT),i=Math.floor(f);
+ if(i>=n-1){m.root.visible=false;GH.tag.visible=false;return}
+ const k=f-i,a=i*4,b=a+4,x=lerp(P[a],P[b],k),y=lerp(P[a+1],P[b+1],k),z=lerp(P[a+2],P[b+2],k),h=angLerp(P[a+3],P[b+3],k);
+ m.root.visible=true;m.root.position.set(x,y,z);m.root.rotation.set(0,h,0);
+ const near=d2(x,z,c.x,c.z)<9;m.root.visible=!near||Math.floor(performance.now()/90)%2===0;   // don't sit inside the player's own car
+ GH.tag.visible=true;GH.tag.position.set(x,y+2.6,z)}
+
 /* ---- HOT LAPS: one arcade board per circuit (neon-circuit-lap0 … lap15) ----
    The board Worker accepts "<cabinet>-<anything>" variants and ranks highest-first, so a
    lap is posted as round(1e6 / seconds): 44.58 s -> 22,432. Shown back as a time. The
@@ -3114,7 +3171,7 @@ async function postLap(i,sec){
  if(!(sec>1)||!(i>=0&&i<TRACKS.length))return;const prev=save.lapPosted[i];if(prev&&sec>=prev-.0005)return;
  const inits=memberHandle()?DSDA.memberInits():getInits();if(!inits)return;
  try{const r=await fetchT(BOARD_API+"/score",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initials:inits,score:lapPts(sec),secret:SCORE_SECRET,game:LAP_ID(i)})},6000);
-  if(!r.ok)return;save.lapPosted[i]=sec;persist();track('score_submit',{type:"HOTLAP",track:TRACKS[i].name});
+  if(!r.ok)return;save.lapPosted[i]=sec;persist();uploadGhost(i,sec,inits);track('score_submit',{type:"HOTLAP",track:TRACKS[i].name});
   const b=await fetchLapBoard(i,true),top=(b&&b.top)||[],rk=top.findIndex(e=>Math.abs(lapSec(e.s)-sec)<.006&&(e.n===inits||memberHandle()));
   if(rk>=0)toast("🔥 HOT LAP #"+(rk+1)+" · "+TRACKS[i].name,"gold")}catch(e){}}
 let boardTab="score",lapSel=0;
@@ -3265,6 +3322,7 @@ function renderOptions(){
  $("camOptBtn").textContent=["CHASE","PRO-AM (NES)","CINEMA"][save.cam|0];
  $("gfxBtn").textContent=save.gfx===0?"LOW":"HIGH";hint("gfxBtn",save.gfx===0?"No bloom or depth blur, lighter textures — faster on phones":"Bloom, depth blur and full-res textures");
  $("muteOptBtn").textContent=save.muted?"OFF":"ON";
+ $("ghostBtn").textContent=["ARCADE #1","MY BEST","OFF"][save.ghost??0];hint("ghostBtn",["Race the hot-lap record holder's best lap (your own when there isn't one)","Race your own best lap on each circuit","No ghost"][save.ghost??0]);
  $("dassistBtn").textContent=save.dassist===false?"OFF":"ON";hint("dassistBtn",save.dassist===false?"Raw drift — you hold the line":"Follows the bend; steer to tighten or widen");
 }
 function applyGfx(){const hi=save.gfx!==0;if(bloomPass)bloomPass.enabled=hi;const pr=hi?DPR:1;renderer.setPixelRatio(pr);if(composer){composer.setPixelRatio(pr);composer.setSize(innerWidth,innerHeight)}}
@@ -3428,6 +3486,7 @@ document.querySelectorAll("#boardDiff button").forEach(b=>b.onclick=()=>{$("boar
 $("garageBack").onclick=()=>{AudioSys.back();if(Game.built!==globalTrack())placeShowroom();enterTitle()};
 $("optBtn").onclick=()=>{AudioSys.confirm();renderOptions();setState("options");setTimeout(()=>{if(!coarse)$("optBack").focus()},50)};
 $("optBack").onclick=()=>{AudioSys.back();renderTitle();setState("title")};
+$("ghostBtn").onclick=()=>{save.ghost=((save.ghost??0)+1)%3;persist();renderOptions();AudioSys.click()};
 $("camOptBtn").onclick=()=>{save.cam=((save.cam|0)+1)%3;persist();renderOptions();AudioSys.click()};
 $("gfxBtn").onclick=()=>{save.gfx=save.gfx===0?1:0;persist();applyGfx();renderOptions();AudioSys.click()};
 $("muteOptBtn").onclick=()=>{toggleMute();renderOptions()};
@@ -3459,6 +3518,7 @@ function simulate(dt,t){
  if(Game.state==="results"||Game.state==="champion")poseCeremony(dt,t);else stopCeremony();
  if(SHOWROOM.includes(st))poseShowroom(dt,t);
  else if(st!=="countdown"&&st!=="results"&&st!=="champion"){if(TT)TT.visible=false;cars.forEach(c=>{if(c.parked)return;if(st==="race"&&c.player&&!window.__auto)playerStep(dt,t);else aiStep(c,dt,t)});carBumps();updateMissiles(dt)}
+ if(st==="race")ghostRecord(dt);ghostPose();
  updateWorld(dt,t);if(CER&&CER.on)poseCeremony(0,t);
 }
 function loop(){requestAnimationFrame(loop);if(window.__noLoop)return;const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;if(skyUni)skyUni.time.value=t;KIT.wind.value=t;if(Track&&Track.water){Track.water.offset.set(t*.012,t*.008)}if(tiltH){tiltH.uniforms.delta.value.set(1/innerWidth,0);tiltV.uniforms.delta.value.set(0,1/innerHeight)}if(!Game.paused)simulate(dt,t);if(Game.state==="garage")drawPreview(t);updateCamera(dt,t);updateHUD(dt,t);AudioSys.frame();composer.render()}
