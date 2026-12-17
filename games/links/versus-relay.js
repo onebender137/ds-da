@@ -584,14 +584,14 @@
       if (cab && cab.G) {
         var G = cab.G;
         var b = G.ball;
-        if (b && b.lastShot) {
-          b.p.copy(b.lastShot);
-          b.v.set(0, 0, 0);
-          if (b.w) b.w.set(0, 0, 0);
-          b.rest = true; b.landed = true; b.inHole = false; b.pickedUp = false;
-          b.hold = 0; b.flightT = 0;
+        // The player's own ball has NO b.lastShot — index.html keeps the
+        // pre-shot position on G.lastShot (2345, 2989). Only opp balls
+        // have b.lastShot (4051, 2993). Use the DO's authoritative
+        // lastPos when available, fall back to G.lastShot.
+        if (b) {
+          var pos = (m.lastPos && m.lastPos[V.mySeat]) || (G.lastShot ? { x: G.lastShot.x, y: G.lastShot.y, z: G.lastShot.z } : null);
+          finishShot(b, pos, G.phase === 'DONE' ? null : 'AIM');
         }
-        if (G.phase !== 'DONE') G.phase = 'AIM';
       }
     }
     // STALE-TURN GATE (both seats): until a FRESH state frame arrives,
@@ -703,7 +703,8 @@
     if (b.w) b.w.set(0, 0, 0);
     b.rest = true; b.landed = true; b.inHole = false; b.pickedUp = false;
     b.hold = 0; b.flightT = 0;
-    if (b.lastShot) b.lastShot.copy(b.p);
+    var ls = (b === G.ball) ? G.lastShot : b.lastShot;
+    if (ls) ls.copy(b.p);
     // Phase: the one thing snapBallTo was missing.
     if (phase) G.phase = phase;
   }
