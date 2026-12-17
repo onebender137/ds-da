@@ -568,6 +568,9 @@
   // soft-launched board would otherwise fire "👑 … is the new champ!" toasts
   // before launch. Add a key here while it's unlisted; REMOVE it at public launch.
   var CHAMP_SKIP = { checkmate: true }; // legacy practice board, hidden in the cabinet UI; the public board is checkmate_gauntlet
+  // Neon Circuit hot-lap boards (neon-circuit-lap0..15): lap times encoded as 1e6/seconds,
+  // shown inside the cabinet only — not cabinets of their own, and no champ toasts.
+  for (var nl = 0; nl < 16; nl++) CHAMP_SKIP['neon-circuit-lap' + nl] = true;
   var MODE_LABEL = { master: 'Masters', initiate: 'Initiates', casual: 'Casual', standard: 'Standard',
     overpressure: 'Overpressure', breeze: 'Breeze', storm: 'Storm', journey: '' };
   function boardName(id) {

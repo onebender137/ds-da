@@ -125,7 +125,10 @@
 //       account subdomain in public code).
 // v109: Neon Circuit pad layout — X = missile, Y = camera, RB = turbo, LB = oil
 //       (gamepad.js v44 everywhere).
-const CACHE = 'dsda-arcade-v109';
+// v110: Neon Circuit hot-lap boards (neon-circuit-lap0..15) join the shared
+//       skip list so they stay off the leaderboards page and champ toasts
+//       (arcade-social.js v33 everywhere).
+const CACHE = 'dsda-arcade-v110';
 const CORE = [
   './',
   './manifest.webmanifest',
