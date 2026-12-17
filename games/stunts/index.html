@@ -232,7 +232,10 @@
   .tb-trick.active .tb-tag{ color:#ffe9a8; }
   .tb-trick.queued{ border-color:rgba(90,210,255,.55); background:rgba(90,210,255,.09); }
   .tb-trick.queued .tb-tag{ color:#a8e6ff; }
-  .tb-trick.done{ opacity:.45; }
+  .tb-trick.done{ opacity:.45; pointer-events:none; }
+  .tb-trick{ pointer-events:auto; cursor:pointer; }
+  .tb-trick:active{ transform:scale(.97); }
+  .tb-grid{ pointer-events:auto; }
   .tb-trick.done .tb-tag{ color:var(--dim); }
   .tb-side{ flex:0 0 210px; display:flex; flex-direction:column; gap:6px; min-width:0; }
   .tb-next, .tb-bonus{ background:rgba(8,18,34,.72); border:1px solid rgba(255,255,255,.12); border-radius:8px; padding:5px 7px; }
@@ -263,6 +266,9 @@
     .tb-foot span{ white-space:normal; }
   }
   /* hint */
+  #ghostVal{ font-size:10px; font-weight:800; letter-spacing:1.6px; color:#8fe6ff;
+    margin-top:2px; text-shadow:0 1px 4px rgba(0,0,0,.9); }
+  #ghostVal.empty{ color:var(--dim); }
   #hint{ left:14px; bottom:calc(10px + env(safe-area-inset-bottom)); color:rgba(255,255,255,.75); font-size:11px; line-height:1.5;
     text-shadow:0 1px 3px rgba(0,0,0,.8); max-width:46vw; }
   #hint b{ color:var(--gold); }
@@ -384,6 +390,9 @@
   .btn-chip:hover{ background:rgba(201,162,39,.18); border-color:rgba(201,162,39,.75); color:#fff; }
   #menuBest{ min-height:16px; margin-top:12px; color:var(--gold); font-size:11.5px; font-weight:800;
     letter-spacing:2.5px; text-shadow:0 2px 8px rgba(0,0,0,.9); }
+  #dailyInfo{ margin-top:8px; font-size:10px; letter-spacing:1.6px; color:var(--muted); font-weight:700; min-height:14px; }
+  #dailyInfo b{ color:var(--gold); font-weight:900; }
+  #dailyInfo .daily-best{ color:#7CFF6B; }
   #menu .foot{ position:absolute; bottom:calc(14px + env(safe-area-inset-bottom)); left:0; right:0;
     color:var(--dim); font-size:10px; letter-spacing:2px; text-align:center; }
   /* how to play overlay */
@@ -564,6 +573,8 @@
     .rs-btn:active{ transform:scale(.96); }
     #rsRetry{ background:var(--gold); color:var(--navy); border:none; }
     #rsMenu{ background:transparent; color:#cfd8e3; }
+    #rsShare{ background:transparent; color:#5ad2ff; border-color:rgba(90,210,255,.55); }
+    #rsShare:hover{ background:rgba(90,210,255,.18); }
     .rs-bar{ margin-top:8px; height:4px; border-radius:2px; background:rgba(255,255,255,.12); overflow:hidden; }
   #rsBarFill{ height:100%; width:100%; background:linear-gradient(90deg,#39d353,#ffd23f); transform-origin:left; transform:scaleX(0); }
   .rs-skip{ margin-top:10px; font-size:9px; letter-spacing:2px; color:rgba(201,162,39,.7); font-weight:700; }
@@ -632,6 +643,7 @@
   <div class="lbl">SCORE</div>
   <div id="scoreVal">0</div>
   <div id="bestVal" style="display:none">BEST 0</div>
+  <div id="ghostVal" class="ghost-val">GHOST —</div>
   <div id="runScores" class="run-scores"></div>
 </div>
 <div class="hud" id="hudRun" style="display:none">
@@ -703,7 +715,9 @@
     <div id="modeRow">
       <button id="startBtn" class="btn btn-primary">RIDE</button>
       <button id="freestyleBtn" class="btn btn-ghost">FREESTYLE</button>
+      <button id="dailyBtn" class="btn btn-ghost">DAILY</button>
     </div>
+    <div id="dailyInfo"></div>
     <div class="menu-actions">
       <button id="helpBtn" class="btn btn-chip">HOW TO PLAY</button>
       <button id="menuBoardBtn" class="btn btn-chip">LEADERBOARD</button>
@@ -737,13 +751,17 @@
         <p>Two lines on one run — <b>kicker → step-down</b>. Chain tricks across the landing; no 3-run tally and no board. Wipe out → <b>RETRY</b>.</p>
       </section>
       <section class="help-sec">
+        <h3>DAILY</h3>
+        <p>One run on the day's line with a rotating target. Beat your daily best, share the run, and come back tomorrow for a new line/target.</p>
+      </section>
+      <section class="help-sec">
         <h3>TRICKS (IN THE AIR)</h3>
         <p><b>↑</b> backflip · <b>↓</b> frontflip · <b>←</b> left 360 · <b>→</b> right 360 · <b>W</b> superman · <b>A</b> seat grab · <b>S</b> tailwhip · <b>D</b> no-hander<br>
         <b>hold ↑/↓ + tap ←/→</b> = <b>MCTwist</b> (diagonal flip) · <b>↓ + ←/→</b> = reverse MCTwist</p>
       </section>
       <section class="help-sec">
         <h3>TOUCH</h3>
-        <p>Swipe ↑/↓ flips · swipe ←/→ 360s · <b>diagonal swipe = MCTwist</b> · tap = no-hander · double-tap = 360 · hold = tailwhip</p>
+        <p>Swipe ↑/↓ flips · swipe ←/→ 360s · <b>diagonal swipe = MCTwist</b> · tap = no-hander · double-tap = 360 · hold = tailwhip · <b>tap a move on the trick board to queue it</b></p>
       </section>
       <section class="help-sec">
         <h3>LAND</h3>
@@ -821,6 +839,7 @@
     <div class="rs-actions">
       <button id="rsRetry" class="rs-btn hidden">RETRY</button>
       <button id="rsMenu" class="rs-btn hidden">MENU</button>
+      <button id="rsShare" class="rs-btn hidden">SHARE</button>
     </div>
     <div class="rs-bar"><div id="rsBarFill"></div></div>
     <div class="rs-skip">TAP TO SKIP</div>
@@ -974,6 +993,7 @@ const S = {
   summaryDuration:SUMMARY_TIME,
   runNumber:1, runScores:[], runEnded:false,
   summaryT:0, lastRun:null,
+  trail:[], lastTrail:0,
   countdown:0, spaceHeld:false, cueReady:false, cueWarn:false,
   crashT:0, landT:0, crashVel:{x:0,y:0,z:0}, crashAng:{x:0,y:0,z:0}, timeScale:1,
   perfectLaunch:false, juiceSlow:0,
@@ -2548,6 +2568,9 @@ function resetRun(){
   S.crashT = 0; S.landT = 0; S.pedPhase = 0; S.crouch = 0;
   S.score = 0;   // each run's score is fresh — the game total is the tally of all 3
   S.line = 0; S.launchedLine = 0; S.lineScores = [];
+  S.trail = []; S.lastTrail = 0;
+  loadGhost(S.mode);
+  updateGhostHud();
   S.cueReady = false; S.cueWarn = false;
   S.summaryDuration = SUMMARY_TIME;
   S.runEnded = false;
@@ -2574,6 +2597,96 @@ function dropIn(){
   S.phase = 'roll'; S.v = 0.5;
   $('readyPrompt').style.display = 'none';
   track('game_start');
+}
+
+/* ============================== GHOST RUNS ============================== */
+let ghostData = null, ghostScore = 0, ghostMode = '', ghostLine = null, ghostPts = null;
+const GHOST_KEY = m => 'stunts-ghost-' + m;
+function saveGhostRun(){
+  if (!S.lastRun || S.lastRun.kind !== 'clean') return;
+  let best = 0;
+  try { const d = JSON.parse(localStorage.getItem(GHOST_KEY(S.mode)) || 'null'); best = (d && d.score) ? d.score : 0; } catch(e){}
+  if (S.score > best) saveGhost(S.mode, S.score, S.trail);
+}
+function ghostScoreFor(mode){
+  if (ghostMode === mode) return ghostScore;
+  try { const d = JSON.parse(localStorage.getItem(GHOST_KEY(mode)) || 'null'); return (d && d.score) ? d.score : 0; } catch(e){ return 0; }
+}
+/* ============================== DAILY CHALLENGE ============================== */
+function dateKey(d = new Date()){
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function hashString(str){
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function dailyInfo(){
+  const key = dateKey();
+  const line = hashString(key) % LINES.length;
+  const target = 900 + line * 200;
+  let best = 0;
+  try { best = parseInt(localStorage.getItem('stunts-daily-best-' + key) || '0', 10) || 0; } catch(e){}
+  return { date: key, line, target, best };
+}
+function updateDailyInfo(){
+  const el = $('dailyInfo');
+  if (!el) return;
+  const d = dailyInfo();
+  el.innerHTML = 'DAILY · LINE <b>' + (d.line + 1) + '</b> · TARGET <b>' + fmt(d.target) + '</b>' +
+    (d.best > 0 ? ' · BEST <span class="daily-best">' + fmt(d.best) + '</span>' : ' · BEST —');
+}
+function ghostColor(m){ if (m === 'freestyle') return 0x7CFF6B; if (m === 'daily') return 0xffd24a; return 0x5ad2ff; }
+function paintGhost(){
+  if (!ghostLine || !ghostPts) return;
+  const raw = (ghostData && ghostData.trail) ? ghostData.trail : [];
+  const pts = raw.map(p => new THREE.Vector3(p[0], p[1], 0));
+  if (!ghostLine.geometry) ghostLine.geometry = new THREE.BufferGeometry();
+  if (!ghostPts.geometry) ghostPts.geometry = new THREE.BufferGeometry();
+  ghostLine.geometry.dispose(); ghostLine.geometry.setFromPoints(pts);
+  ghostPts.geometry.dispose(); ghostPts.geometry.setFromPoints(pts);
+  const c = new THREE.Color(ghostColor(ghostMode));
+  ghostLine.material.color.copy(c); ghostPts.material.color.copy(c);
+  const on = !!ghostData && pts.length > 1;
+  ghostLine.visible = on; ghostPts.visible = on;
+}
+function loadGhost(mode){
+  ghostMode = mode;
+  try {
+    const raw = localStorage.getItem(GHOST_KEY(mode));
+    ghostData = raw ? JSON.parse(raw) : null;
+    ghostScore = (ghostData && Number.isFinite(ghostData.score)) ? ghostData.score : 0;
+  } catch(e){ ghostData = null; ghostScore = 0; }
+  paintGhost(); updateGhostHud();
+}
+function saveGhost(mode, score, trail){
+  const data = { score, trail, date: new Date().toISOString().slice(0,10) };
+  try { localStorage.setItem(GHOST_KEY(mode), JSON.stringify(data)); } catch(e){}
+  if (mode === ghostMode){ ghostData = data; ghostScore = score; paintGhost(); updateGhostHud(); }
+}
+function updateGhostHud(){
+  const el = $('ghostVal');
+  if (!el) return;
+  if (ghostData && ghostScore > 0){
+    el.textContent = 'GHOST ' + fmt(ghostScore);
+    el.classList.remove('empty');
+  } else {
+    el.textContent = 'GHOST —';
+    el.classList.add('empty');
+  }
+}
+function initGhost(){
+  ghostLine = new THREE.Line(new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color:0x5ad2ff, transparent:true, opacity:0.55,
+      blending:THREE.AdditiveBlending, depthWrite:false }));
+  ghostLine.frustumCulled = false; ghostLine.renderOrder = 1; ghostLine.visible = false;
+  scene.add(ghostLine);
+  ghostPts = new THREE.Points(new THREE.BufferGeometry(),
+    new THREE.PointsMaterial({ color:0x5ad2ff, size:0.16, transparent:true, opacity:0.9,
+      blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:true }));
+  ghostPts.frustumCulled = false; ghostPts.renderOrder = 1; ghostPts.visible = false;
+  scene.add(ghostPts);
+  loadGhost(S.mode);
 }
 function chargeStart(){
   if (S.phase !== 'roll') return;
@@ -2823,8 +2936,10 @@ function buildTrickBoard(){
     card.append(top, bottom, prog);
     grid.appendChild(card);
     tbCards[key] = { el:card, tag, prog };
+    card.addEventListener('click', () => { if (S.phase === 'air') queueTrick(key); });
   });
   tbBuilt = true;
+  if (IS_TOUCH) $('tbFootR').textContent = 'TAP A MOVE TO QUEUE · SWIPE ALSO WORKS';
 }
 function updateTrickBoard(){
   const board = $('trickBoard');
@@ -2837,7 +2952,9 @@ function updateTrickBoard(){
   const mult = Math.min(4, Math.max(1, n));
   $('tbLine').textContent = S.mode === 'freestyle'
     ? 'LINE ' + (S.line + 1) + '/' + LINES.length
-    : 'RUN ' + S.runNumber + '/' + MAX_RUNS;
+    : S.mode === 'daily'
+      ? 'DAILY L' + (S.line + 1) + '/' + LINES.length
+      : 'RUN ' + S.runNumber + '/' + MAX_RUNS;
   const cw = $('tbComboWrap');
   $('tbCombo').textContent = '×' + mult;
   $('tbComboSub').textContent = n + '/4';
@@ -2899,10 +3016,14 @@ function updateHUD(){
   $('hudRun').style.display = inRun ? 'flex' : 'none';
   $('runVal').textContent = S.mode === 'freestyle'
     ? ('L' + (S.line + 1) + '/' + LINES.length)
-    : (S.runNumber + '/' + MAX_RUNS);
+    : S.mode === 'daily'
+      ? ('L' + (S.line + 1) + '/' + LINES.length)
+      : (S.runNumber + '/' + MAX_RUNS);
   $('bestVal').textContent = S.mode === 'freestyle'
     ? ('FREESTYLE BEST ' + (S.freestyleBest || 0))
-    : ('BEST ' + S.best);
+    : S.mode === 'daily'
+      ? ('DAILY BEST ' + (dailyInfo().best || 0))
+      : ('BEST ' + S.best);
   const gw = $('gaugeWrap');
   if (S.phase === 'roll'){
     gw.style.display = 'block';
@@ -2957,6 +3078,10 @@ function updateHUD(){
     rel.textContent = mode === 'warn' ? 'PAST LINE' : 'RELEASE!';
     if (hintEl) hintEl.textContent = S.charging ? 'RELEASE ON THE GOLD LINE · 7/8' : 'HOLD TO CHARGE · RELEASE ON THE LINE';
   } else gw.style.display = 'none';
+  const showGhost = !!ghostData && S.phase !== 'menu' && S.phase !== 'over' && S.phase !== 'summary' && S.phase !== 'fade';
+  if (ghostLine) ghostLine.visible = showGhost;
+  if (ghostPts) ghostPts.visible = showGhost;
+  updateGhostHud();
   updateTrickBoard();
 }
 
@@ -3150,6 +3275,8 @@ function advance(dt){
         spawnP(S.x - 0.8, S.y + 0.1, (Math.random()-0.5)*1.6, -S.v*0.25, 1.5+Math.random()*2, (Math.random()-0.5)*2,
           0.4+Math.random()*0.3, 0.45, 0.33, 0.21);
       }
+      // ghost trail sampling — a compact breadcrumb path of this run
+      if (S.time - S.lastTrail > 0.12){ S.trail.push([S.x, S.y]); S.lastTrail = S.time; }
       AU.setRumble(S.v/40);
       const lipX = (LINES[S.line] || LINES[0]).lipX;
       if (S.x >= lipX - 0.4){
@@ -3165,7 +3292,11 @@ function advance(dt){
       S.x += S.vx*dt; S.y += S.vy*dt;
       S.vy -= G*dt;
       S.vx *= (1 - 0.015*dt);
-      // speed lines: subtle bright trail behind the rider while flying fast
+      // ghost trail sampling — a compact breadcrumb path of this run
+    if (S.phase === 'roll' || S.phase === 'air'){
+      if (S.time - S.lastTrail > 0.12){ S.trail.push([S.x, S.y]); S.lastTrail = S.time; }
+    }
+    // speed lines: subtle bright trail behind the rider while flying fast
       const spd = Math.hypot(S.vx, S.vy);
       if (spd > 11 && S.time - lastSpeed > 0.022){
         lastSpeed = S.time;
@@ -3317,9 +3448,10 @@ function rsConfetti(n){
 function showRunSummary(run, score, stats, tally, mode='arcade', isBest=false){
   stats = stats || { kind:'clean', score:score, n:0, trickPts:score, airBonus:0, perfect:0, mult:1, maxAlt:0, tricks:[], reason:'' };
   const freestyle = mode === 'freestyle';
+  const daily = mode === 'daily';
   const clean = stats.kind === 'clean';
   const grade = gradeFor(stats, score, freestyle);
-  $('rsKicker').textContent = (freestyle ? 'FREESTYLE LINE ' : 'RUN ') + run + (clean ? ' COMPLETE' : ' WRECKED');
+  $('rsKicker').textContent = (freestyle ? 'FREESTYLE LINE ' : daily ? 'DAILY CHALLENGE · RUN ' : 'RUN ') + run + (clean ? ' COMPLETE' : ' WRECKED');
   $('rsScore').textContent = '0';
   const sub = $('rsSub');
   if (clean){
@@ -3349,6 +3481,10 @@ function showRunSummary(run, score, stats, tally, mode='arcade', isBest=false){
     (S.lineScores || []).forEach((v,i)=>{ if (i < ls.length) ls[i] = v; });
     $('rsBreak').textContent = ls.map((v,i)=> 'LINE ' + (i+1) + ' ' + (v > 0 ? '+' + fmt(v) : '—')).join('  ·  ') + ' = ' + fmt(score);
     $('rsFoot').textContent = isBest ? ('NEW FREESTYLE BEST ' + fmt(score)) : ('FREESTYLE BEST ' + fmt(S.freestyleBest || 0));
+  } else if (daily){
+    $('rsBreak').textContent = fmt(stats.trickPts) + ' tricks + ' + fmt(stats.airBonus) + ' air' +
+      (stats.perfect ? ' + 250 perfect' : '') + ' = ' + fmt(score);
+    $('rsFoot').textContent = isBest ? ('NEW DAILY BEST ' + fmt(score)) : ('DAILY BEST ' + fmt(dailyInfo().best));
   } else if (clean){
     $('rsBreak').textContent = fmt(stats.trickPts) + ' tricks + ' + fmt(stats.airBonus) + ' air' +
       (stats.perfect ? ' + 250 perfect' : '') + ' = ' + fmt(score);
@@ -3358,11 +3494,13 @@ function showRunSummary(run, score, stats, tally, mode='arcade', isBest=false){
     $('rsFoot').textContent = 'RUN SCORE 0';
   }
   $('rsTally').textContent = fmt(freestyle ? score : tally);
-  $('rsNext').textContent = freestyle ? 'TAP TO RETRY' : 'NEXT RUN INCOMING';
-  $('rsRetry').textContent = freestyle ? 'RETRY' : 'NEXT RUN';
+  $('rsNext').textContent = freestyle ? 'TAP TO RETRY' : daily ? 'RETRY OR MENU' : 'NEXT RUN INCOMING';
+  $('rsRetry').textContent = freestyle ? 'RETRY' : daily ? 'RETRY' : 'NEXT RUN';
   $('rsMenu').textContent = 'MENU';
   $('rsRetry').classList.remove('hidden');
   $('rsMenu').classList.remove('hidden');
+  if (daily) $('rsShare').classList.remove('hidden');
+  else $('rsShare').classList.add('hidden');
   const g = $('rsGrade'), gv = $('rsGradeVal');
   if (g && gv){
     gv.textContent = grade;
@@ -3372,6 +3510,8 @@ function showRunSummary(run, score, stats, tally, mode='arcade', isBest=false){
     g.style.animation = '';
   }
   rsConfetti(clean ? (grade === 'S' ? 40 : grade === 'A' ? 30 : grade === 'B' ? 16 : 4) : 0);
+  const gs = ghostScoreFor(S.mode);
+  if (gs > 0) $('rsFoot').textContent += '  ·  GHOST ' + fmt(gs);
   countScore($('rsScore'), score, 900);
   const bar = $('rsBarFill');
   if (bar) bar.style.transform = 'scaleX(0)';
@@ -3389,8 +3529,19 @@ function hideRunSummary(){
 function finishSummary(){
   if (S.phase !== 'summary') return;
   const freestyle = S.mode === 'freestyle';
+  const daily = S.mode === 'daily';
   hideRunSummary();
   S.phase = 'fade';
+  if (daily){
+    // retry the same daily line/target; the daily best persists
+    fadeReset();
+    const d = dailyInfo();
+    S.mode = 'daily';
+    S.line = d.line; S.launchedLine = 0; S.lineScores = [];
+    S.runNumber = 1; S.runScores = [];
+    S.summaryDuration = 5.0;
+    return;
+  }
   if (freestyle){
     // new attempt: keep the mode/best, reset line 0 and the attempt score
     fadeReset();
@@ -3405,6 +3556,18 @@ function finishSummary(){
 function endRun(){
   if (S.runEnded) return;
   S.runEnded = true;
+  saveGhostRun();
+  if (S.mode === 'daily'){
+    const total = S.score;
+    const info = dailyInfo();
+    const isBest = total > info.best;
+    if (isBest){ try { localStorage.setItem('stunts-daily-best-' + info.date, String(total)); } catch(e){} }
+    S.summaryDuration = 5.0;
+    S.summaryT = S.summaryDuration;
+    showRunSummary(1, total, S.lastRun, total, 'daily', isBest);
+    S.phase = 'summary';
+    return;
+  }
   if (S.mode === 'freestyle'){
     const total = S.score;
     const isBest = total > S.freestyleBest;
@@ -3553,6 +3716,42 @@ async function shareScore(){
     window.prompt('Copy your score share:', text + ' ' + SHARE_URL);
   }
 }
+
+async function shareDaily(){
+  if (S.mode !== 'daily' || S.phase !== 'summary') return;
+  const info = dailyInfo();
+  const score = S.score;
+  const text = 'DAILY CHALLENGE: ' + fmt(score) + '/' + fmt(info.target) + ' · LINE ' + (info.line + 1) +
+    ' — ' + (score >= info.target ? 'TARGET HIT' : 'KEEP GOING') + ' in STUNTS';
+  const payload = { title: 'STUNTS — DAILY CHALLENGE', text, url: SHARE_URL };
+  if (navigator.share) {
+    try {
+      const cv = await makeScoreCard(fmt(score), 'DAILY · LINE ' + (info.line + 1) + ' · TARGET ' + fmt(info.target));
+      const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+      let files = null;
+      if (blob) {
+        const f = [new File([blob], 'stunts-daily.png', { type: 'image/png' })];
+        if (!navigator.canShare || navigator.canShare(Object.assign({ files: f }, payload))) files = f;
+      }
+      if (files) payload.files = files;
+      await navigator.share(payload);
+      $('rsShare').textContent = 'SHARED ✓';
+      setTimeout(() => { $('rsShare').textContent = 'SHARE'; }, 2200);
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text + ' ' + SHARE_URL);
+    $('rsShare').textContent = 'COPIED ✓';
+  } catch (e) {
+    window.prompt('Copy your daily share:', text + ' ' + SHARE_URL);
+  }
+  setTimeout(() => { $('rsShare').textContent = 'SHARE'; }, 2200);
+}
+$('rsShare').addEventListener('click', shareDaily);
+$('dailyBtn').addEventListener('click', () => startGame('daily'));
 
 /* ============================== GAME OVER + LEADERBOARD ============================== */
 const BOARD_API = '/api/board';
@@ -3895,6 +4094,12 @@ function startGame(mode='arcade'){
   S.runNumber = 1;
   S.runScores = [];
   resetRun();
+  if (mode === 'daily'){
+    const d = dailyInfo();
+    S.line = d.line; S.launchedLine = 0; S.lineScores = [];
+    S.runNumber = 1; S.runScores = [];
+    S.summaryDuration = 5.0;
+  }
   $('helpOverlay').classList.add('hidden');
   if (mode === 'arcade') loadBoard();          // freestyle has no board/tally
   $('hudRun').style.display = 'block';
@@ -3919,6 +4124,7 @@ function toMenu(){
   if (S.best > 0) bestParts.push('BEST ' + S.best);
   if (S.freestyleBest > 0) bestParts.push('FREESTYLE BEST ' + S.freestyleBest);
   $('menuBest').textContent = bestParts.length ? bestParts.join('  ·  ') : '';
+  updateDailyInfo();
   $('comboBox').classList.remove('show');
   hideRunSummary();
 }
@@ -4122,6 +4328,7 @@ function boot(){
   buildWorld();
   buildRider();
   buildParticles();
+  initGhost();
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth/window.innerHeight;
@@ -4141,6 +4348,7 @@ function boot(){
     if (S.freestyleBest > 0) parts.push('FREESTYLE BEST ' + S.freestyleBest);
     return parts.join('  ·  ');
   })();
+  updateDailyInfo();
   booted.ok = true;
   tick();
 }
