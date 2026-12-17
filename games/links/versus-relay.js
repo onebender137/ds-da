@@ -240,6 +240,7 @@
       case 'rematch_offer': onRematchOffer(m); break;
       case 'chat': if (window.__lkNetOnChat) window.__lkNetOnChat(m); break;
       case 'pong': V.lastPing = Date.now(); break;
+      default: console.error('[onMsg] UNKNOWN message type: ' + m.t + ' — ' + JSON.stringify(m).slice(0, 200)); break;
     }
   }
 
@@ -408,6 +409,7 @@
     // DO-authoritative shot result: the striker's shot has been validated
     // and stored. Carries the input (for animation), restPos (authoritative),
     // and full game state (turn, hole, strokes).
+    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole);
     //
     // RULE: game state moves the instant shot_result arrives. Playback is
     // for show only — it animates the ball toward restPos and can be cut
