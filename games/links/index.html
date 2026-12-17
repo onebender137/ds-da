@@ -3062,7 +3062,7 @@ function launchShot(b,mine,perfect,acc,power,windOverride,shotN,club,aim){
       rest:b.rest,splash:b.splash,inHole:b.inHole,landed:b.landed,reported:b.reported,
       penaltyPending:b.penaltyPending,pickedUp:b.pickedUp,lipped:b.lipped,treeHits:b.treeHits,
       dry:[b.dry.x,b.dry.z],flightT:ft0.flightT,restT:ft0.restT};
-    b._precomputing=true;b.restSnapped=false;
+    b._precomputing=true;b.restSnapped=false;b._penHit=false;
     /* VERSUS: record the ball's path during precompute (sample every 4
        steps = 30 Hz at 120 Hz physics). Both screens play back this
        recorded path in real time — rendering never drives physics. */
@@ -3074,7 +3074,7 @@ function launchShot(b,mine,perfect,acc,power,windOverride,shotN,club,aim){
       if(G.vs.on&&b._path&&(b._pathSample++%4===0))b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});}
     console.error('[precompute] done steps='+_s+' rest='+b.rest+' p=('+b.p.x.toFixed(2)+','+b.p.y.toFixed(2)+','+b.p.z.toFixed(2)+') pathLen='+(b._path?b._path.length:0));
     if(G.vs.on&&b._path)b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});
-    b.restPos={x:b.p.x,y:b.p.y,z:b.p.z};b.restSteps=_s;b.restInHole=!!b.inHole;
+    b.restPos={x:b.p.x,y:b.p.y,z:b.p.z};b.restSteps=_s;b.restInHole=!!b.inHole;b.restPenalty=!!b._penHit;
     b._precomputing=false;
     b.p.set(sp.p[0],sp.p[1],sp.p[2]);b.v.set(sp.v[0],sp.v[1],sp.v[2]);b.w.set(sp.w[0],sp.w[1],sp.w[2]);
     b.rest=sp.rest;b.splash=sp.splash;b.inHole=sp.inHole;b.landed=sp.landed;b.reported=sp.reported;
@@ -3211,6 +3211,7 @@ function doSplash(b){
      relayed restPos already includes the drop. Solo: just stop the loop — the
      live flight hits the water again and runs the real penalty. */
   if(b._precomputing){
+    b._penHit=true;
     b.splash=true;b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0);
     if(G.vs.on){const d=waterDrop(b);b.p.copy(d);b.splash=false;b.landed=true;b.reported=true;}
     return;
@@ -3255,6 +3256,7 @@ function doPenalty(label,dropAt,b){
   b=b||G.ball;
   b.penaltyPending=false;
   if(b._precomputing){   /* precompute: position only — no stroke, toast or onRest */
+    b._penHit=true;
     b.p.copy(dropAt||(b===G.ball?G.lastShot:b.lastShot));b.v.set(0,0,0);b.w.set(0,0,0);
     b.rest=true;b.landed=true;b.reported=true;b.splash=false;return;
   }
@@ -4179,6 +4181,9 @@ window.__lkVs={
   wind:()=>({x:Math.sin(G.wind.curDir)*G.wind.cur/3.6,z:Math.cos(G.wind.curDir)*G.wind.cur/3.6}),
   input:()=>({club:G.clubIdx,aim:G.aim,power:G.gauge.locked,acc:G.gauge.acc,shotN:G.vs.shotN||0,wind:__lkVs.wind()}),
   setClub:i=>{G.clubIdx=i;updateClubUI();},
+  /* dev/bot: the auto-picked club and its full-power carry from this lie */
+  club:()=>G.clubIdx,
+  carry:i=>CLUBS[i].carry*(CLUBS[i].id==='PT'?1:LIE_CAP[G.lie]),
   /* local (bot) strike from explicit values; returns the relayable input */
   botShot:(aim,power,acc)=>{
     if(G.screen!=='play'||G.phase!=='AIM')return null;
