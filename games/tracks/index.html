@@ -74,7 +74,7 @@
   }
 </style>
 <script src="../gfx.js?v=3"></script>
-<script src="../gamepad.js?v=46" defer></script>
+<script src="../gamepad.js?v=47" defer></script>
 </head>
 <body>
 <div id="scene"></div>
@@ -120,7 +120,8 @@
     </div>
     <div class="menu-info">
       One test loop with 2 turns and 2 ramps. Steer with <b>A/D</b> or <b>←/→</b> (touch the left/right zones).<br>
-      Hold <b>SPACE</b> (or the charge zone) to build jump power, then <b>release on the gold line</b> before each ramp. Clean landings bank points; a perfect release is a bigger jump.
+      Hold <b>SPACE</b> (or the charge zone) to build jump power, then <b>release on the gold line</b> before each ramp. Clean landings bank points; a perfect release is a bigger jump.<br>
+      <b>Controller:</b> left stick / D-pad steer, <b>A</b> or <b>RT</b> to charge &amp; jump, <b>A</b> on menus to start/retry.
     </div>
     <div class="menu-best" id="menuBest">BEST —</div>
   </div>
@@ -459,21 +460,7 @@ $('zoneR').addEventListener('pointerdown', e => { e.preventDefault(); keys.charg
 $('zoneR').addEventListener('pointerup', e => { e.preventDefault(); keys.charge = false; }, { passive:false });
 $('zoneR').addEventListener('pointercancel', () => { keys.charge = false; });
 
-/* gamepad: steer left stick / buttons, hold RT to charge */
-function padAxes(){
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  let best = null;
-  for (const p of pads) if (p && p.connected) best = p;
-  if (!best) return { lx:0, rx:0, rt:0 };
-  return { lx: best.axes[0] || 0, rx: best.buttons[7]?.pressed ? 1 : 0, rt: best.buttons[6]?.pressed ? 1 : 0 };
-}
-function updateGamepad(){
-  const p = padAxes();
-  if (p.lx > 0.35) keys.left = false, keys.right = true;
-  else if (p.lx < -0.35) keys.right = false, keys.left = true;
-  else { keys.left = false; keys.right = false; }
-  if (p.rt > 0.35) keys.charge = true; else keys.charge = false;
-}
+/* gamepad is handled by the shared ../gamepad.js (A/RT = charge, stick/D-pad = steer) */
 
 /* ---------------- track simulation ---------------- */
 function jumpRelease(){
@@ -529,7 +516,6 @@ function advanceTrack(dt){
       S.charging = !!keys.charge;
       if (S.charging){
         S.charge = clamp(S.charge + dt/1.4, 0, 1);
-        if (S.charge >= 1){ S.charge = 0; S.charging = false; }
       } else {
         S.charge = Math.max(0, S.charge - dt*0.4);
       }
@@ -611,7 +597,6 @@ function tick(){
   let dt = Math.min((now - lastT)/1000, 0.05);
   lastT = now;
   if (S.phase !== 'menu' && S.phase !== 'summary'){
-    updateGamepad();
     advanceTrack(dt);
   }
   renderer.render(scene, camera);
@@ -679,7 +664,6 @@ tick = function(){
   const dt = Math.min((now - lastT)/1000, 0.05);
   lastT = now;
   if (S.phase !== 'menu' && S.phase !== 'summary'){
-    updateGamepad();
     advanceTrack(dt);
     updateCamera(dt);
   } else {

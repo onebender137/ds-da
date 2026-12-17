@@ -118,6 +118,13 @@
       pause: '#pauseBtn',
       confirm: ['#goAgain', '#startBtn', '#pause-resume', '#rsRetry', '#rsMenu', '#rsShare']
     },
+    tracks: {
+      menus: ['#menu', '#summary'],
+      stick: 'lr',
+      A: 'space', RT: 'space',
+      B: 'esc',
+      confirm: ['#startBtn', '#sumRetry', '#sumMenu', '#sumShare']
+    },
     'angry-nerds': {
       menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
     'poke-it': {
