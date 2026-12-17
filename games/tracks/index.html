@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>TRACK — BMX · DSDA Arcade</title>
+<style>
+  :root{ --navy:#0a1628; --gold:#c9a227; --white:#fafaf8; --dim:#94a3b8; --muted:#cbd5e1; }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html,body{ width:100%; height:100%; overflow:hidden; background:#000; font-family:'Chakra Petch','Segoe UI',system-ui,-apple-system,sans-serif; }
+  #scene{ position:fixed; inset:0; touch-action:none; }
+  #scene canvas{ display:block; width:100%; height:100%; }
+  .hud{ position:fixed; z-index:10; pointer-events:none; color:#fff; text-shadow:0 2px 8px rgba(0,0,0,.65); }
+  .lbl{ font-size:10px; letter-spacing:2.5px; color:#e8eef5; font-weight:800; }
+  #top{ top:calc(10px + env(safe-area-inset-top)); left:14px; right:14px; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  #top .panel{ background:linear-gradient(180deg, rgba(12,24,44,.94), rgba(6,14,28,.90)); border:1px solid rgba(255,255,255,.18); border-radius:14px; padding:8px 12px; min-width:150px; }
+  #top .panel.right{ text-align:right; }
+  #trackName{ font-size:11px; letter-spacing:2px; color:var(--gold); font-weight:900; }
+  #timeVal{ font-size:28px; font-weight:900; line-height:1; font-variant-numeric:tabular-nums; }
+  #speedVal{ font-size:22px; font-weight:900; line-height:1; font-variant-numeric:tabular-nums; }
+  #bestVal{ font-size:11px; color:var(--gold); font-weight:700; letter-spacing:1px; margin-top:2px; }
+  #chargeWrap{ left:50%; bottom:calc(112px + env(safe-area-inset-bottom)); transform:translateX(-50%); width:min(520px,88vw); display:none; text-align:center; padding:8px 12px 6px; background:linear-gradient(180deg, rgba(12,24,44,.94), rgba(6,14,28,.90)); border:1px solid rgba(255,255,255,.18); border-radius:16px; box-shadow:0 18px 50px rgba(0,0,0,.50), inset 0 1px 0 rgba(255,255,255,.12); backdrop-filter:blur(12px); }
+  #chargeWrap.charging{ opacity:1; }
+  #chargeWrap.ready{ border-color:rgba(255,210,63,.70); box-shadow:0 18px 50px rgba(0,0,0,.50), 0 0 34px rgba(255,210,63,.28); }
+  #chargeWrap.warn{ border-color:rgba(255,93,58,.70); box-shadow:0 18px 50px rgba(0,0,0,.50), 0 0 34px rgba(255,93,58,.24); }
+  #chargeTop{ display:flex; justify-content:space-between; font-size:10px; font-weight:800; letter-spacing:2px; color:#e8eef5; margin-bottom:4px; }
+  #chargeTop b{ color:var(--gold); }
+  #chargeTrack{ position:relative; height:28px; border-radius:14px; background:linear-gradient(180deg, rgba(4,10,20,.96), rgba(10,22,40,.90)); border:1px solid rgba(255,255,255,.35); overflow:visible; }
+  #chargeFill{ position:absolute; left:0; top:0; bottom:0; width:0%; border-radius:13px; background:linear-gradient(90deg,#39d353,#a8e54a 45%,#ffd23f 72%,#ff5d3a); box-shadow:0 0 18px rgba(255,210,63,.35); transition:width .04s linear; }
+  #chargeZone{ position:absolute; top:0; bottom:0; left:84%; width:7%; background:rgba(255,210,63,.18); border-left:1px solid rgba(255,210,63,.80); border-right:1px solid rgba(255,210,63,.80); }
+  #chargeLine{ position:absolute; top:-4px; bottom:-4px; left:87.5%; width:2px; margin-left:-1px; background:linear-gradient(180deg,#fff7cf,#ffd23f 45%,#c9a227); box-shadow:0 0 10px rgba(255,210,63,.90); }
+  #chargeKnob{ position:absolute; top:50%; left:0%; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:2px solid #fff7d6; background:radial-gradient(circle at 35% 30%, #fff, #ffd23f 45%, #c9a227 100%); box-shadow:0 0 14px rgba(255,210,63,.90); transition:left .04s linear; }
+  #chargeHint{ font-size:9px; font-weight:700; letter-spacing:1.4px; color:rgba(255,255,255,.62); margin-top:5px; }
+  #steerZones{ position:fixed; inset:0; z-index:6; pointer-events:none; }
+  .zone{ position:absolute; bottom:0; width:50vw; height:55vh; pointer-events:auto; }
+  #zoneL{ left:0; }
+  #zoneR{ right:0; }
+  #zoneLabel{ position:absolute; bottom:18px; font-size:10px; font-weight:900; letter-spacing:2px; color:rgba(255,255,255,.35); }
+  #zoneL #zoneLabel{ left:18px; }
+  #zoneR #zoneLabel{ right:18px; }
+  #menu{ position:fixed; inset:0; z-index:30; display:flex; align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 40%, rgba(10,22,40,.92), rgba(2,6,14,.97)); }
+  #menu.hidden{ display:none; }
+  .menu-card{ width:min(760px,92vw); background:linear-gradient(180deg, rgba(12,24,44,.98), rgba(6,14,28,.96)); border:1px solid rgba(255,255,255,.18); border-radius:24px; padding:28px; text-align:center; box-shadow:0 30px 90px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.12); }
+  .kicker{ font-size:11px; letter-spacing:4px; color:var(--gold); font-weight:900; }
+  h1{ font-size:clamp(38px,8vw,72px); line-height:.92; color:#fff; font-weight:900; letter-spacing:1px; margin:8px 0 4px; text-shadow:0 8px 30px rgba(0,0,0,.6), 0 0 30px rgba(255,210,63,.18); }
+  h1 span{ color:#ffd23f; }
+  .tag{ font-size:12px; letter-spacing:2.5px; color:#cfe0ff; font-weight:800; margin-bottom:18px; }
+  .menu-row{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .btn{ appearance:none; border:1px solid rgba(255,255,255,.22); background:rgba(10,22,40,.7); color:#fff; font:900 14px 'Chakra Petch',system-ui,sans-serif; letter-spacing:1.5px; padding:14px 24px; border-radius:12px; cursor:pointer; transition:transform .15s, background .15s, border-color .15s; }
+  .btn:hover{ transform:translateY(-2px); background:rgba(201,162,39,.18); border-color:var(--gold); }
+  .btn.primary{ background:linear-gradient(180deg,#ffd23f,#c9a227); color:#14203a; border:none; }
+  .btn.primary:hover{ filter:brightness(1.06); }
+  .btn.ghost{ background:transparent; }
+  .menu-info{ margin:18px auto 0; max-width:620px; color:#cbd5e1; font-size:13px; line-height:1.6; }
+  .menu-info b{ color:#fff; }
+  .menu-best{ margin-top:12px; font-size:14px; color:var(--gold); font-weight:800; letter-spacing:1px; }
+  .foot{ position:absolute; bottom:18px; left:0; right:0; text-align:center; font-size:10px; letter-spacing:2px; color:rgba(255,255,255,.4); }
+  #summary{ position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center; background:rgba(2,6,14,.72); backdrop-filter:blur(6px); }
+  #summary.hidden{ display:none; }
+  .sum-card{ width:min(560px,92vw); background:linear-gradient(180deg, rgba(12,24,44,.98), rgba(6,14,28,.96)); border:1px solid rgba(255,210,63,.45); border-radius:22px; padding:26px; text-align:center; box-shadow:0 30px 90px rgba(0,0,0,.7), 0 0 50px rgba(255,210,63,.14); }
+  .sum-kicker{ font-size:11px; letter-spacing:3px; color:var(--gold); font-weight:900; }
+  .sum-time{ font-size:64px; font-weight:900; line-height:1; color:#fff; font-variant-numeric:tabular-nums; margin:8px 0 2px; text-shadow:0 0 30px rgba(255,210,63,.35); }
+  .sum-par{ font-size:13px; letter-spacing:1.5px; color:#cbd5e1; font-weight:700; }
+  .sum-best{ margin-top:14px; font-size:14px; color:var(--gold); font-weight:800; }
+  .sum-row{ display:flex; gap:10px; justify-content:center; margin-top:20px; flex-wrap:wrap; }
+  .hidden{ display:none !important; }
+  #toast{ position:fixed; left:50%; top:16px; transform:translateX(-50%); z-index:100; background:rgba(8,14,28,.94); color:#e8eef8; border:1px solid rgba(255,210,63,.5); border-radius:12px; padding:10px 16px; font-size:13px; font-weight:800; opacity:0; pointer-events:none; transition:opacity .25s; }
+  @media (max-width:768px){
+    #top .panel{ min-width:120px; padding:6px 9px; }
+    #timeVal{ font-size:22px; }
+    #speedVal{ font-size:18px; }
+    .menu-card{ padding:22px 18px; }
+    .sum-time{ font-size:52px; }
+  }
+</style>
+<script src="../gfx.js?v=3"></script>
+<script src="../gamepad.js?v=46" defer></script>
+</head>
+<body>
+<div id="scene"></div>
+<div id="bootErr" style="position:fixed;left:8px;bottom:8px;z-index:50;max-width:80vw;background:#200;color:#fbb;font:11px/1.4 monospace;padding:8px;border-radius:6px;display:none;white-space:pre-wrap"></div>
+
+<div id="top" class="hud">
+  <div class="panel">
+    <div class="lbl">TRACK · LOOP TEST</div>
+    <div id="trackName">LOOP TEST</div>
+    <div id="timeVal">0.0</div>
+  </div>
+  <div class="panel right">
+    <div class="lbl">SPEED</div>
+    <div id="speedVal">0</div>
+    <div id="bestVal">BEST —</div>
+  </div>
+</div>
+
+<div id="chargeWrap">
+  <div id="chargeTop"><span>JUMP CHARGE</span><span id="chargePct">0%</span></div>
+  <div id="chargeTrack">
+    <div id="chargeFill"></div>
+    <div id="chargeZone"></div>
+    <div id="chargeLine"></div>
+    <div id="chargeKnob"></div>
+  </div>
+  <div id="chargeHint">HOLD TO CHARGE · RELEASE ON THE GOLD LINE (7/8)</div>
+</div>
+
+<div id="steerZones">
+  <div class="zone" id="zoneL"><span id="zoneLabel">← STEER</span></div>
+  <div class="zone" id="zoneR"><span id="zoneLabel">STEER →</span></div>
+</div>
+
+<div id="menu">
+  <div class="menu-card">
+    <div class="kicker">DSDA ARCADE · TRACK</div>
+    <h1>TRACK <span>TEST</span></h1>
+    <div class="tag">STEER · CHARGE · JUMP · TIME</div>
+    <div class="menu-row">
+      <button id="startBtn" class="btn primary">RIDE THE LOOP</button>
+      <a class="btn ghost" href="../stunts/">← STUNTS</a>
+    </div>
+    <div class="menu-info">
+      One test loop with 2 turns and 2 ramps. Steer with <b>A/D</b> or <b>←/→</b> (touch the left/right zones).<br>
+      Hold <b>SPACE</b> (or the charge zone) to build jump power, then <b>release on the gold line</b> before each ramp. Clean landings bank time/par bonuses; a perfect release is a bigger jump.
+    </div>
+    <div class="menu-best" id="menuBest">BEST —</div>
+  </div>
+</div>
+
+<div id="summary" class="hidden">
+  <div class="sum-card">
+    <div class="sum-kicker" id="sumKicker">RUN COMPLETE</div>
+    <div class="sum-time" id="sumTime">0.0</div>
+    <div class="sum-par" id="sumPar">PAR 0.0 · BEST —</div>
+    <div class="sum-best" id="sumBest">—</div>
+    <div class="sum-row">
+      <button id="sumRetry" class="btn primary">RETRY</button>
+      <button id="sumMenu" class="btn ghost">MENU</button>
+      <button id="sumShare" class="btn ghost">SHARE</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script type="importmap">
+{ "imports": { "three": "../stunts/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const $ = id => document.getElementById(id);
+const TAU = Math.PI*2;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const lerp = (a,b,t) => a + (b-a)*t;
+
+/* ---------------- track data: a loop/downhill with 2 turns + 2 ramps ---------------- */
+const TRACK_POINTS = [
+  new THREE.Vector3(0, 0, 0),
+  new THREE.Vector3(22, 1.5, 18),
+  new THREE.Vector3(54, 4, 34),
+  new THREE.Vector3(86, 10, 52),
+  new THREE.Vector3(112, 18, 70),
+  new THREE.Vector3(128, 27, 92),
+  new THREE.Vector3(132, 38, 116),
+  new THREE.Vector3(124, 46, 140),
+  new THREE.Vector3(108, 50, 160),
+  new THREE.Vector3(86, 51, 178),
+  new THREE.Vector3(62, 49, 194),
+  new THREE.Vector3(38, 44, 208),
+  new THREE.Vector3(16, 37, 220),
+  new THREE.Vector3(0, 30, 230)
+];
+const trackCurve = new THREE.CatmullRomCurve3(TRACK_POINTS, false, 'catmullrom', 0.35);
+const TRACK_LEN = trackCurve.getLength();
+const JUMPS = [
+  { at: 0.30, ramp: 1.6, name:'RAMP 1' },
+  { at: 0.72, ramp: 2.2, name:'RAMP 2' }
+];
+const PAR = 22.0;
+const TRACK_WIDTH = 7.5;
+const BEST_KEY = 'stunts-track-best';
+
+/* ---------------- renderer/scene ---------------- */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8cc6f0);
+scene.fog = new THREE.Fog(0xbcdcf5, 140, 620);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.1, 1200);
+camera.position.set(0, 20, 20);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+$('scene').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xdbe9ff, 0x6a8a4f, 1.0));
+scene.add(new THREE.AmbientLight(0xffffff, 0.22));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
+sun.position.set(80, 120, 70);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left = -70; sun.shadow.camera.right = 70;
+sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 400;
+scene.add(sun); scene.add(sun.target);
+const fill = new THREE.DirectionalLight(0x9fc4ff, 0.55);
+fill.position.set(-80, 50, -80);
+scene.add(fill);
+
+/* sky dome */
+const skyTex = (() => {
+  const c = document.createElement('canvas'); c.width = 8; c.height = 1024;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0,0,0,1024);
+  gr.addColorStop(0,'#0b3585'); gr.addColorStop(0.25,'#2f77d8'); gr.addColorStop(0.5,'#8cc6f0');
+  gr.addColorStop(0.72,'#dcebf6'); gr.addColorStop(1,'#e8f1f8');
+  g.fillStyle = gr; g.fillRect(0,0,8,1024);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 24),
+  new THREE.MeshBasicMaterial({ map:skyTex, side:THREE.BackSide, fog:false }));
+scene.add(sky);
+
+/* ground + track ribbon */
+const groundGeo = new THREE.PlaneGeometry(900, 900, 1, 1);
+groundGeo.rotateX(-Math.PI/2);
+const groundMat = new THREE.MeshStandardMaterial({ color:0x6f8f4a, roughness:1 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.position.set(65, -1.2, 115);
+ground.receiveShadow = true;
+scene.add(ground);
+
+function buildTrackMesh(){
+  const pts = [];
+  const N = 260;
+  for (let i=0;i<=N;i++){
+    const p = trackCurve.getPoint(i/N);
+    pts.push(p);
+  }
+  const pos = [], idx = [];
+  const half = TRACK_WIDTH/2;
+  for (let i=0;i<=N;i++){
+    const p = pts[i];
+    const p0 = pts[Math.max(0,i-1)], p1 = pts[Math.min(N,i+1)];
+    const tan = new THREE.Vector3().subVectors(p1,p0).normalize();
+    const side = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    pos.push(p.x - side.x*half, p.y + 0.12, p.z - side.z*half);
+    pos.push(p.x + side.x*half, p.y + 0.12, p.z + side.z*half);
+    if (i < N){
+      const a = i*2, b = i*2+1, c = i*2+2, d = i*2+3;
+      idx.push(a,c,b, b,c,d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ color:0xb9a37c, roughness:0.92, metalness:0.02 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+const trackMesh = buildTrackMesh();
+
+/* track edge lines + a few visual blocks/sections */
+(function(){
+  const pts = [];
+  const N = 240;
+  for (let i=0;i<=N;i++) pts.push(trackCurve.getPoint(i/N));
+  const lineMat = new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.30 });
+  for (const side of [-1,1]){
+    const arr = [];
+    for (let i=0;i<=N;i++){
+      const p = pts[i];
+      const p0 = pts[Math.max(0,i-1)], p1 = pts[Math.min(N,i+1)];
+      const tan = new THREE.Vector3().subVectors(p1,p0).normalize();
+      const s = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+      arr.push(new THREE.Vector3(p.x + s.x*side*(TRACK_WIDTH/2 - 0.35), p.y + 0.18, p.z + s.z*side*(TRACK_WIDTH/2 - 0.35)));
+    }
+    const g = new THREE.BufferGeometry().setFromPoints(arr);
+    scene.add(new THREE.Line(g, lineMat));
+  }
+})();
+
+/* ramps as raised boxes along the curve at JUMPS positions */
+function rampAt(t){
+  const p = trackCurve.getPoint(t);
+  const p0 = trackCurve.getPoint(Math.max(0,t-0.01));
+  const p1 = trackCurve.getPoint(Math.min(1,t+0.01));
+  const tan = new THREE.Vector3().subVectors(p1,p0).normalize();
+  const side = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+  return { p, tan, side };
+}
+JUMPS.forEach((j, idx) => {
+  const r = rampAt(j.at);
+  const h = j.ramp;
+  const len = 5.5, wid = TRACK_WIDTH * 0.92;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(wid, h, len),
+    new THREE.MeshStandardMaterial({ color:0xc9a227, roughness:0.6, metalness:0.25 }));
+  box.position.set(r.p.x, r.p.y + h/2, r.p.z);
+  box.rotation.y = Math.atan2(-r.tan.z, r.tan.x);
+  box.castShadow = true; box.receiveShadow = true;
+  scene.add(box);
+  // highlight ramp
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(wid*0.9, 0.12, len*0.92),
+    new THREE.MeshBasicMaterial({ color:0xffe9a8, transparent:true, opacity:0.85 }));
+  strip.position.set(r.p.x, r.p.y + h + 0.08, r.p.z);
+  strip.rotation.y = box.rotation.y;
+  scene.add(strip);
+});
+
+/* simple bike + rider */
+const rig = new THREE.Group();
+const bike = new THREE.Group();
+const riderG = new THREE.Group();
+const body = new THREE.Group();
+body.position.y = -0.9;
+body.add(bike, riderG);
+rig.add(body);
+scene.add(rig);
+
+const frameMat = new THREE.MeshStandardMaterial({ color:0xd7263d, roughness:0.3, metalness:0.6 });
+const darkMat = new THREE.MeshStandardMaterial({ color:0x2b3038, roughness:0.5, metalness:0.5 });
+const tireMat = new THREE.MeshStandardMaterial({ color:0x14161b, roughness:0.95 });
+const rimMat = new THREE.MeshStandardMaterial({ color:0xdfe5ec, roughness:0.2, metalness:0.9 });
+const goldMat = new THREE.MeshStandardMaterial({ color:0xc9a227, roughness:0.3, metalness:0.85 });
+
+function wheel(x){
+  const w = new THREE.Group();
+  w.add(new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 12, 36), tireMat));
+  w.add(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.018, 8, 40), rimMat));
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.13,12), rimMat);
+  hub.rotation.x = Math.PI/2; w.add(hub);
+  for (const s of [-1,1]){
+    const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.12,10), goldMat);
+    peg.rotation.x = Math.PI/2; peg.position.z = s*0.12; w.add(peg);
+  }
+  w.position.set(x, 0.36, 0);
+  return w;
+}
+const wheelR = wheel(-0.55), wheelF = wheel(0.62);
+bike.add(wheelR, wheelF);
+const frame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 1.35), frameMat);
+frame.position.set(0, 0.58, 0.05);
+bike.add(frame);
+const seat = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.10, 0.34), darkMat);
+seat.position.set(0, 0.95, -0.35);
+bike.add(seat);
+const handle = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.55), darkMat);
+handle.position.set(0, 1.10, 0.60);
+bike.add(handle);
+riderG.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.65, 0.24), new THREE.MeshStandardMaterial({ color:0xf2e9d8, roughness:0.9 })));
+riderG.children[0].position.set(0, 1.72, 0);
+riderG.add(new THREE.Mesh(new THREE.SphereGeometry(0.20, 18, 14), new THREE.MeshStandardMaterial({ color:0x2b3038, roughness:0.7 })));
+riderG.children[1].position.set(0, 2.15, 0);
+rig.traverse(o => { if (o.isMesh) o.castShadow = true; });
+
+/* ---------------- state ---------------- */
+const S = {
+  phase: 'menu', // menu | ride | air | land | summary
+  t: 0, time: 0, best: parseInt(localStorage.getItem(BEST_KEY)||'0',10),
+  s: 0, v: 0, lateral: 0, heading: 0,
+  charge: 0, charging: false, jumpT: 0, jumpArmed: false, jumpDone: false,
+  air: false, airT: 0, vy: 0, vx: 0, y: 0, landingT: 0, landed: false,
+  score: 0, time: 0, lastJump: -10, run: 1, bestRun: 0
+};
+
+function resetRun(){
+  S.phase = 'ready'; S.t = 0; S.time = 0; S.score = 0; S.bestRun = 0;
+  S.s = 0; S.v = 18; S.lateral = 0; S.heading = 0;
+  S.charge = 0; S.charging = false; S.jumpT = 0; S.jumpArmed = false; S.jumpDone = false;
+  S.air = false; S.airT = 0; S.vy = 0; S.vx = 0; S.y = 0; S.landingT = 0; S.landed = false;
+  S.lastJump = -10;
+  rig.visible = true;
+  updateHUD();
+}
+
+function trackPoint(s){
+  const p = trackCurve.getPoint(clamp(s/TRACK_LEN, 0, 1));
+  const p0 = trackCurve.getPoint(clamp((s-2)/TRACK_LEN, 0, 1));
+  const p1 = trackCurve.getPoint(clamp((s+2)/TRACK_LEN, 0, 1));
+  const tan = new THREE.Vector3().subVectors(p1,p0).normalize();
+  return { p, tan };
+}
+function rampHeightAt(s){
+  let h = 0;
+  for (const j of JUMPS){
+    const ds = Math.abs(s - j.at*TRACK_LEN);
+    if (ds < 4) h = Math.max(h, j.ramp * (1 - ds/4));
+  }
+  return h;
+}
+function updateRider(){
+  const { p, tan } = trackPoint(S.s);
+  const roll = Math.atan2(S.lateral, 1);
+  const side = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+  rig.position.set(p.x + side.x*S.lateral, p.y + 0.55, p.z + side.z*S.lateral);
+  rig.rotation.y = Math.atan2(-tan.z, tan.x) + S.heading;
+  rig.rotation.z = -roll;
+  rig.rotation.x = -Math.atan2(S.vy, Math.max(1,S.vx));
+  S.y = p.y;
+}
+
+function updateHUD(){
+  const t = S.time;
+  $('timeVal').textContent = t.toFixed(1);
+  $('speedVal').textContent = Math.round(S.v);
+  $('bestVal').textContent = S.best > 0 ? ('BEST ' + S.best.toFixed(1)) : 'BEST —';
+  if (S.phase === 'ride' || S.phase === 'air' || S.phase === 'land'){
+    $('chargeWrap').style.display = 'block';
+    $('chargeFill').style.width = (S.charge*100).toFixed(1) + '%';
+    $('chargeKnob').style.left = (S.charge*100).toFixed(1) + '%';
+    $('chargePct').textContent = Math.round(S.charge*100) + '%';
+    $('chargeWrap').classList.toggle('charging', S.charging);
+    $('chargeWrap').classList.toggle('ready', S.charging && S.charge >= 0.875 && Math.abs(S.charge - 0.875) < 0.035);
+    $('chargeWrap').classList.toggle('warn', S.charging && S.charge > 0.91);
+  } else {
+    $('chargeWrap').style.display = 'none';
+  }
+}
+
+/* ---------------- input ---------------- */
+const keys = { left:false, right:false, charge:false };
+function steerInput(){
+  let x = 0;
+  if (keys.left) x -= 1;
+  if (keys.right) x += 1;
+  return x;
+}
+function chargeInput(){
+  return keys.charge;
+}
+function onKey(code, down){
+  if (code === 'KeyA' || code === 'ArrowLeft') keys.left = down;
+  if (code === 'KeyD' || code === 'ArrowRight') keys.right = down;
+  if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') keys.charge = down;
+  if (down && code === 'KeyR'){ if (S.phase !== 'menu') resetRun(); }
+  if (down && code === 'Escape'){ toMenu(); }
+}
+window.addEventListener('keydown', e => {
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  onKey(e.code, true);
+});
+window.addEventListener('keyup', e => onKey(e.code, false));
+window.addEventListener('blur', () => { keys.left = keys.right = keys.charge = false; });
+
+/* touch steering zones + charge zone */
+$('zoneL').addEventListener('pointerdown', e => { e.preventDefault(); keys.left = true; });
+$('zoneL').addEventListener('pointerup', e => { e.preventDefault(); keys.left = false; });
+$('zoneL').addEventListener('pointercancel', () => { keys.left = false; });
+$('zoneR').addEventListener('pointerdown', e => { e.preventDefault(); keys.right = true; });
+$('zoneR').addEventListener('pointerup', e => { e.preventDefault(); keys.right = false; });
+$('zoneR').addEventListener('pointercancel', () => { keys.right = false; });
+$('zoneR').addEventListener('pointerdown', e => { e.preventDefault(); keys.charge = true; }, { passive:false });
+$('zoneR').addEventListener('pointerup', e => { e.preventDefault(); keys.charge = false; }, { passive:false });
+$('zoneR').addEventListener('pointercancel', () => { keys.charge = false; });
+
+/* gamepad: steer left stick / buttons, hold RT to charge */
+function padAxes(){
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let best = null;
+  for (const p of pads) if (p && p.connected) best = p;
+  if (!best) return { lx:0, rx:0, rt:0 };
+  return { lx: best.axes[0] || 0, rx: best.buttons[7]?.pressed ? 1 : 0, rt: best.buttons[6]?.pressed ? 1 : 0 };
+}
+function updateGamepad(){
+  const p = padAxes();
+  if (p.lx > 0.35) keys.left = false, keys.right = true;
+  else if (p.lx < -0.35) keys.right = false, keys.left = true;
+  else { keys.left = false; keys.right = false; }
+  if (p.rt > 0.35) keys.charge = true; else keys.charge = false;
+}
+
+/* ---------------- track simulation ---------------- */
+function jumpRelease(){
+  if (!S.charging) return;
+  S.charging = false;
+  const t = clamp(S.charge, 0, 1);
+  const quality = t < 0.875 ? t/0.875 : Math.max(0, 1 - (t-0.875)/0.125);
+  const power = quality * (0.7 + 0.3*(S.jumpT > 0 ? 1 : 0));
+  S.v *= (0.92 + 0.18*power);
+  S.vx = S.v;
+  S.air = true; S.airT = 0; S.vy = 9 + 5*power;
+  S.jumpT = 0; S.jumpDone = true;
+  S.charge = 0;
+  S.jumpArmed = false;
+  S.phase = 'air';
+  toast('JUMP +' + Math.round(power*100));
+}
+function doLand(){
+  if (!S.air) return;
+  S.air = false; S.landingT = 0; S.landed = true;
+  S.vy = 0; S.vx = 0;
+  S.phase = 'land';
+  if (S.v > 12){
+    S.score += Math.round(30 + Math.min(80, S.v*1.2));
+  }
+  S.lastJump = S.time;
+  S.jumpDone = false;
+}
+function advanceTrack(dt){
+  if (S.phase === 'summary'){
+    return;
+  }
+  if (S.phase === 'ready'){
+    S.t += dt; S.time += dt;
+    if (S.t > 0.6){ S.phase = 'ride'; S.t = 0; }
+    return;
+  }
+  if (S.phase === 'menu' || S.phase === 'fade') return;
+  S.time += dt;
+  S.t += dt;
+
+  if (S.phase === 'ride' || S.phase === 'air' || S.phase === 'land'){
+    // steering
+    const steer = steerInput();
+    S.lateral += steer * dt * 7.0;
+    S.lateral = clamp(S.lateral, -TRACK_WIDTH*0.42, TRACK_WIDTH*0.42);
+    S.heading = clamp(S.heading + steer*dt*2.0, -0.5, 0.5);
+
+    // speed / charge
+    if (S.phase === 'ride'){
+      S.v = Math.min(42, S.v + dt*1.6);
+      S.s += S.v*dt;
+      S.charging = !!keys.charge;
+      if (S.charging){
+        S.charge = clamp(S.charge + dt/1.4, 0, 1);
+        if (S.charge >= 1){ S.charge = 0; S.charging = false; }
+      } else {
+        S.charge = Math.max(0, S.charge - dt*0.4);
+      }
+    } else if (S.phase === 'air'){
+      S.airT += dt;
+      S.vy -= 22*dt;
+      S.vx = S.v;
+      S.s += S.v*dt*0.98;
+      S.y = trackPoint(S.s).p.y;
+      if (S.y + S.vy*dt <= trackPoint(S.s).p.y + rampHeightAt(S.s)){
+        doLand();
+      }
+    } else if (S.phase === 'land'){
+      S.landingT += dt;
+      S.v = Math.max(0, S.v - dt*8);
+      if (S.landingT > 0.8){
+        if (S.s >= TRACK_LEN){ finishRun(); }
+        else S.phase = 'ride';
+      }
+    }
+
+    if (S.s >= TRACK_LEN && S.phase !== 'summary'){ finishRun(); }
+
+    // jump detection: arm when a ramp is near and the rider is on the ground
+    if (S.phase === 'ride'){
+      for (const j of JUMPS){
+        const ds = S.s - j.at*TRACK_LEN;
+        if (ds > -10 && ds < 2 && !S.jumpArmed){
+          S.jumpArmed = true;
+          S.jumpT = 0;
+        }
+        if (S.jumpArmed){
+          S.jumpT += dt;
+          if (S.jumpT > 3.0){ S.jumpArmed = false; }
+        }
+      }
+      if (S.jumpArmed && !S.charging && keys.charge){
+        // charging starts when near a ramp
+      }
+    }
+    for (const j of JUMPS){
+            const ds = S.s - j.at*TRACK_LEN;
+            if (S.jumpArmed && ds > 12) S.jumpArmed = false;
+          }
+          if (S.jumpArmed && S.charging && S.charge >= 0.875 && S.jumpT > 0.2){
+            // release on the line -> jump
+            jumpRelease();
+          }
+  }
+
+  updateRider();
+  updateHUD();
+}
+
+function finishRun(){
+  S.phase = 'summary';
+  const isBest = S.score > S.best;
+  if (isBest){ S.best = S.score; try { localStorage.setItem(BEST_KEY, String(S.best)); } catch(e){} }
+  $('sumKicker').textContent = isBest ? 'NEW TRACK BEST' : 'RUN COMPLETE';
+  $('sumTime').textContent = S.time.toFixed(1);
+  $('sumPar').textContent = 'PAR ' + PAR.toFixed(1) + ' · BEST ' + (S.best > 0 ? S.best.toFixed(1) : '—');
+  $('sumBest').textContent = isBest ? ('NEW BEST ' + S.best.toFixed(1)) : ('BEST ' + S.best.toFixed(1));
+  $('summary').classList.remove('hidden');
+  updateHUD();
+}
+
+function toMenu(){
+  S.phase = 'menu';
+  $('summary').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+  $('menuBest').textContent = S.best > 0 ? ('BEST ' + S.best.toFixed(1)) : 'BEST —';
+  updateHUD();
+}
+
+/* ---------------- loop ---------------- */
+let lastT = performance.now();
+function tick(){
+  const now = performance.now();
+  let dt = Math.min((now - lastT)/1000, 0.05);
+  lastT = now;
+  if (S.phase !== 'menu' && S.phase !== 'summary'){
+    updateGamepad();
+    advanceTrack(dt);
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+function startRun(){
+  $('menu').classList.add('hidden');
+  $('summary').classList.add('hidden');
+  resetRun();
+  S.phase = 'ready';
+  // drop the camera back behind the rider
+  camera.position.set(-4, 10, 8);
+}
+
+/* ---------------- UI wiring ---------------- */
+$('startBtn').addEventListener('click', startRun);
+$('sumRetry').addEventListener('click', () => { $('summary').classList.add('hidden'); startRun(); });
+$('sumMenu').addEventListener('click', toMenu);
+$('sumShare').addEventListener('click', async () => {
+  const text = 'I ran the TRACK TEST in ' + S.time.toFixed(1) + 's (best ' + S.best.toFixed(1) + ') — think you can beat me? 🏍️';
+  try {
+    if (navigator.share) await navigator.share({ title:'TRACK — DSDA Arcade', text, url:location.href });
+    else await navigator.clipboard.writeText(text);
+    toast('Shared ✓');
+  } catch(e){ if (e && e.name !== 'AbortError') toast('Copy: ' + text); }
+});
+function toast(msg){
+  const el = $('toast');
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.style.opacity = '0'; }, 1800);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* camera follow + a simple menu hero shot */
+const camPos = new THREE.Vector3(0, 20, 20);
+const camLook = new THREE.Vector3(0, 8, 0);
+function updateCamera(dt){
+  let tx, ty, tz, lx, ly, lz;
+  if (S.phase === 'menu' || S.phase === 'summary'){
+    tx = Math.sin(performance.now()*0.00012)*18; ty = 22; tz = Math.cos(performance.now()*0.00012)*18;
+    lx = 60; ly = 20; lz = 115;
+  } else {
+    const { p, tan } = trackPoint(S.s);
+    tx = p.x - tan.x*7; ty = Math.max(p.y + 6, terrainYForCam(S.s) + 4); tz = p.z - tan.z*7;
+    lx = p.x; ly = p.y + 2; lz = p.z;
+  }
+  const k = 1 - Math.exp(-dt*5);
+  camPos.x += (tx-camPos.x)*k; camPos.y += (ty-camPos.y)*k; camPos.z += (tz-camPos.z)*k;
+  camLook.x += (lx-camLook.x)*k; camLook.y += (ly-camLook.y)*k; camLook.z += (lz-camLook.z)*k;
+  camera.position.copy(camPos); camera.lookAt(camLook);
+}
+function terrainYForCam(s){ return trackPoint(s).p.y; }
+// patch the loop to update the camera
+const _tick = tick;
+tick = function(){
+  const now = performance.now();
+  const dt = Math.min((now - lastT)/1000, 0.05);
+  lastT = now;
+  if (S.phase !== 'menu' && S.phase !== 'summary'){
+    updateGamepad();
+    advanceTrack(dt);
+    updateCamera(dt);
+  } else {
+    updateCamera(0.016);
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+};
+
+/* boot */
+$('menuBest').textContent = S.best > 0 ? ('BEST ' + S.best.toFixed(1)) : 'BEST —';
+$('menu').classList.remove('hidden');
+window.__track = { S, startRun, resetRun, finishRun, advanceTrack, trackCurve, JUMPS, TRACK_LEN, keys };
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
