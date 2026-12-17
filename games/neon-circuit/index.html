@@ -483,6 +483,27 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
  .pfoot{margin:10px -26px -26px!important;padding:8px 26px calc(8px + var(--safeB))}
  .pgrid{gap:7px}.pgrid .btn{padding:9px 8px}.pgrid .pbig{padding:11px}
 }
+
+/* ===== victory ceremony layout: the 3D podium owns the left, the card docks right ===== */
+@media(min-width:721px){
+ #resultScreen.show,#championScreen.show{justify-content:flex-end;padding-right:calc(22px + var(--safeR));background:linear-gradient(90deg,rgba(7,2,20,0) 30%,rgba(7,2,20,.55) 62%,rgba(7,2,20,.8))}
+ #resultScreen .resPanel{width:min(480px,44vw);grid-template-columns:1fr;margin:auto 0!important;animation:panelIn2 .55s cubic-bezier(.2,.9,.3,1) backwards}
+ #resultScreen .resPanel>*{grid-column:1/-1!important;grid-row:auto!important}
+ #resultScreen .resPanel>#podium{display:none}
+ #championScreen .panel{width:min(460px,42vw);margin:auto 0!important;animation:panelIn2 .55s cubic-bezier(.2,.9,.3,1) backwards}
+}
+@keyframes panelIn2{0%{opacity:0;transform:translateX(50px)}100%{opacity:1;transform:none}}
+#resultScreen .resPanel #resultTitle{font-size:30px!important;letter-spacing:.06em;text-shadow:0 0 24px currentColor}
+#resultScreen .rRow{transition:background .2s}
+#resultScreen .rRow.you{background:linear-gradient(90deg,rgba(255,45,149,.28),rgba(255,45,149,.05));border-color:var(--mag)}
+#championScreen #champTitleText{text-shadow:0 0 30px rgba(182,255,46,.7)}
+@media(max-width:720px),(max-height:520px) and (orientation:landscape){
+ #resultScreen.show,#championScreen.show{justify-content:flex-end}
+ #resultScreen .resPanel{width:min(440px,56vw)!important;grid-template-columns:1fr;margin:0 0 0 auto!important}
+ #resultScreen .resPanel>*{grid-column:1/-1!important;grid-row:auto!important}
+ #resultScreen .resPanel>#podium{display:none}
+ #championScreen .panel{width:min(400px,54vw);margin:0 0 0 auto!important}
+}
 </style>
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-M9D0GNYMWJ"></script>
 <script>
@@ -1900,7 +1921,20 @@ function liveryTex(color,num,style,seed){
  return canvasTex(512,512,(x,W,H)=>{
   const g=x.createLinearGradient(0,0,W,0);g.addColorStop(0,dark);g.addColorStop(.25,base);g.addColorStop(.5,base);g.addColorStop(.75,base);g.addColorStop(1,dark);x.fillStyle=g;x.fillRect(0,0,W,H);
   // twin racing stripes over the roof (u .5), or a side flash
-  x.fillStyle=alt;if(seed%2===0){x.fillRect(W*.43,0,W*.05,H);x.fillRect(W*.52,0,W*.05,H)}else{x.beginPath();x.moveTo(0,H*.55);x.lineTo(W*.3,H*.2);x.lineTo(W*.36,H*.2);x.lineTo(W*.06,H*.55);x.fill();x.beginPath();x.moveTo(W,H*.55);x.lineTo(W*.7,H*.2);x.lineTo(W*.64,H*.2);x.lineTo(W*.94,H*.55);x.fill()}
+  // four paint schemes across the field: two-tone split, fade with speed slashes, classic stripes, number board
+  const scheme=seed%4,sec=["#0d0d14","#ffffff","#1a1f2e","#ffd400"][(seed*3)%4];
+  if(scheme===0){// two-tone: dark lower flanks, a crisp accent line on the break
+   for(const [a1,b1] of [[0,.22],[.78,1]]){x.fillStyle=sec;x.fillRect(W*a1,0,W*(b1-a1),H)}x.fillStyle=alt;x.fillRect(W*.215,0,5,H);x.fillRect(W*.78,0,5,H)}
+  else if(scheme===1){// fade from nose to tail into the secondary colour, with three speed slashes on each flank
+   const fg=x.createLinearGradient(0,0,0,H);fg.addColorStop(0,"rgba(0,0,0,0)");fg.addColorStop(.55,"rgba(0,0,0,0)");fg.addColorStop(1,sec);x.fillStyle=fg;x.fillRect(0,0,W,H);
+   x.fillStyle=alt;for(let i=0;i<3;i++){const y=H*(.36+i*.06);for(const sx of [W*.04,W*.72]){x.beginPath();x.moveTo(sx,y);x.lineTo(sx+W*.24,y-H*.03);x.lineTo(sx+W*.24,y-H*.015);x.lineTo(sx,y+H*.015);x.fill()}}}
+  else if(scheme===2){x.fillStyle=alt;x.fillRect(W*.43,0,W*.05,H);x.fillRect(W*.52,0,W*.05,H);x.fillStyle="rgba(0,0,0,.35)";x.fillRect(W*.425,0,2,H);x.fillRect(W*.57,0,2,H)}
+  else{// number board: big contrasting panel on each door, wide hood stripe
+   x.fillStyle=sec;x.fillRect(W*.06,H*.38,W*.2,H*.24);x.fillRect(W*.74,H*.38,W*.2,H*.24);x.fillStyle=alt;x.fillRect(W*.38,H*.62,W*.24,H*.38)}
+  // sponsor decals from the DSDA family, small and crisp like real RC body stickers
+  const spons=["POLKAHOLE","HOPES&DREAMS","MOST PIT FM","CLAMPS","DS-DA.CA","MYCO"];x.textAlign="center";x.textBaseline="middle";
+  for(const [cx,cy,rot,k] of [[W*.16,H*.68,-Math.PI/2,0],[W*.84,H*.68,Math.PI/2,1],[W*.16,H*.33,-Math.PI/2,2],[W*.84,H*.33,Math.PI/2,3]]){const t2=spons[(seed+k)%spons.length];x.save();x.translate(cx,cy);x.rotate(rot);
+   x.font="900 15px Orbitron,Impact,sans-serif";const w2=x.measureText(t2).width+12;x.fillStyle="rgba(255,255,255,.92)";x.fillRect(-w2/2,-11,w2,22);x.fillStyle="#111";x.fillText(t2,0,1);x.restore()}
   // pinstripe along the sills
   x.fillStyle="rgba(255,255,255,.6)";x.fillRect(W*.06,0,3,H);x.fillRect(W*.94-3,0,3,H);
   // number roundels on both flanks and the hood
@@ -2615,7 +2649,7 @@ function showResults(){
  if(cars[0].finished&&cars[0].finishTime>1){const got=recSubmit(Game.track,save.diff,null,cars[0].finishTime);
   if(got.length)$("resultMsg").textContent="★ NEW "+DIFFS[save.diff]+" RACE RECORD · "+timef(cars[0].finishTime);}
  $("bonusCash").textContent=money(bonus);$("coinCash").textContent=money(Game.coins);$("resultBank").textContent=money(save.money);$("nextBtn").style.display=qualified?"":"none";$("retryBtn").style.display=qualified?"none":"";$("retryBtn").textContent=over?"↻ New Championship":"↻ Retry";
- setState("results");;
+ setState("results");startCeremony(sorted,false);
  // ---- arcade board ----
  const sc=Game.results.score,pb=sc>(save.bestScore||0);
  _ncPB=pb; // celebrate() fires a second "NEW PERSONAL BEST" celebration when the count lands
@@ -2640,7 +2674,7 @@ function nextRace(){
  if((save.track|0)>=3){                        // cup cleared
   save.cupsDone[save.cup]=true;save.lives=3;save.track=0;
   if(save.cup<CUPS.length-1)save.cup++; else {save.cup=0;save.ng++}
-  persist();renderChampion();setState("champion");AudioSys.win();return;
+  persist();renderChampion();setState("champion");startCeremony(Game.order.slice(),true);AudioSys.win();return;
  }
  save.track=(save.track|0)+1;persist();renderGarage();setState("garage");
 }
@@ -2764,6 +2798,9 @@ function updateCamera(dt,t){
   // shift the aim sideways so the car sits in the space the menu leaves free
   const narrow=innerWidth<720,side=narrow?0:(st==="garage"?1:-1)*2.3,rx=Math.cos(a),rz=-Math.sin(a);
   tmpV.set(cx+rx*side,p.y+(narrow?1.6:.75),cz+rz*side);if(Game.snapCam){camLook.copy(tmpV);Game.snapCam=false}else camLook.lerp(tmpV,1-Math.exp(-3*dt));fov=narrow?58:42}
+ else if((st==="results"||st==="champion")&&CER&&CER.on){const G=CER.g.position,base=CER.g.rotation.y,a=base+Math.PI+Math.sin(t*.16)*.5,r=innerWidth<720?26:23,side=innerWidth<720?2.5:6.5;
+  const rx=Math.cos(a),rz=-Math.sin(a);tmpV.set(G.x+Math.sin(a)*r,G.y+7+Math.sin(t*.23)*.8,G.z+Math.cos(a)*r);camPos.lerp(tmpV,1-Math.exp(-2.2*dt));
+  tmpV.set(G.x+rx*side,G.y+2.3,G.z+rz*side);camLook.lerp(tmpV,1-Math.exp(-3*dt));fov=innerWidth<720?52:46}
  else if(st==="finish"||st==="champion"){const a=t*.3;camPos.lerp(new THREE.Vector3(p.x+Math.sin(a)*11,p.y+5.5,p.z+Math.cos(a)*11),1-Math.exp(-2.5*dt));camLook.lerp(new THREE.Vector3(p.x,p.y+1,p.z),1-Math.exp(-4*dt));fov=55}
  else{const d=Track?.data||{cx:0,cz:0,cy:0,dim:160},a=t*.07,r=d.dim*.62;camPos.lerp(new THREE.Vector3(d.cx+Math.sin(a)*r,(d.cy||0)+d.dim*.34,d.cz+Math.cos(a)*r),1-Math.exp(-1.5*dt));camLook.lerp(new THREE.Vector3(d.cx,d.cy||0,d.cz),1-Math.exp(-2*dt));fov=55}
  if(Track&&Track.roofs.length){const show=!(st==='race'&&save.cam===1);if(Track.roofs[0].visible!==show)Track.roofs.forEach(r=>r.visible=show)}
@@ -2878,6 +2915,41 @@ const SHOWROOM=["title","garage","board","options"];let showroomSpin=0;
 function placeShowroom(){if(!Track)return;const D=Track.data,N=D.N;
  cars.forEach((c,i)=>{let si,lane;if(i===0){si=N-Math.round(9/D.spacing);lane=0}else{const sl=i-1;si=N-Math.round((20+Math.floor(sl/2)*8)/D.spacing);lane=(sl%2?1:-1)*D.hw*.32}
   const s=D.samples[si];resetCar(c,s.p.x-s.t.z*lane,s.p.z+s.t.x*lane,s.a,true);applyUpgradeLook(c);c.showA=s.a});Game.snapCam=true}
+/* ============ victory ceremony: a 3D podium at the finish line ============
+   Results and Cup Won stop the field, put the top three on gold/silver/bronze blocks with name
+   tags, stage beams and confetti, and orbit the camera round them while the card sits docked. */
+let CER=null;
+function ceremonyTag(txt,col){return canvasTex(256,72,(x,W,H)=>{x.clearRect(0,0,W,H);x.fillStyle="rgba(8,3,22,.82)";x.beginPath();x.moveTo(14,0);x.lineTo(W,0);x.lineTo(W-14,H);x.lineTo(0,H);x.closePath();x.fill();
+ x.fillStyle=col;x.fillRect(0,H-5,W,5);x.font="900 34px Orbitron,Impact,sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillStyle="#fff";x.fillText(txt,W/2,H/2-2)})}
+function makeCeremony(){const g=new THREE.Group();g.visible=false;scene.add(g);
+ const cols=[0xffc83a,0xc9d2e0,0xd88a4a],H=[2.4,1.6,1.05],X=[0,-5.2,5.2];const blocks=[];
+ for(let i=0;i<3;i++){const b=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(4.8,H[i],5.2),new THREE.MeshPhysicalMaterial({color:0x1b1238,metalness:.35,roughness:.38,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:.6}));body.position.y=H[i]/2;body.castShadow=body.receiveShadow=true;b.add(body);
+  const trim=new THREE.Mesh(new THREE.BoxGeometry(4.86,.14,5.26),new THREE.MeshBasicMaterial({color:new THREE.Color(cols[i]).multiplyScalar(1.6)}));trim.position.y=H[i]-.07;b.add(trim);
+  const num=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.1),new THREE.MeshBasicMaterial({map:canvasTex(128,88,(x,W,Hh)=>{x.clearRect(0,0,W,Hh);x.font="900 80px Orbitron,Impact,sans-serif";x.textAlign="center";x.textBaseline="middle";x.fillStyle="#"+new THREE.Color(cols[i]).getHexString();x.fillText(String(i+1),W/2,Hh/2+4)}),transparent:true}));
+  num.position.set(0,H[i]*.5,2.62);b.add(num);
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(.6,3.2,26,24,1,true),new THREE.MeshBasicMaterial({map:TEX.soft,color:cols[i],transparent:true,opacity:.16,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));beam.position.y=H[i]+12;b.add(beam);
+  const tag=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false}));tag.scale.set(4.4,1.24,1);tag.position.y=H[i]+3.3;b.add(tag);
+  b.position.x=X[i];g.add(b);blocks.push({g:b,h:H[i],tag,beam,col:cols[i]})}
+ // confetti
+ const N=coarse?220:480,cg=new THREE.PlaneGeometry(.22,.34),cm=new THREE.MeshBasicMaterial({side:THREE.DoubleSide}),conf=new THREE.InstancedMesh(cg,cm,N),pal=[0xff2d95,0x00e5ff,0xffc83a,0xb6ff2e,0xffffff,0x7a2bff],c=new THREE.Color(),P=[];
+ for(let i=0;i<N;i++){c.set(pal[i%pal.length]);conf.setColorAt(i,c);P.push({x:rand(-11,11),y:rand(0,22),z:rand(-8,8),vy:rand(1.4,3),r:rand(TAU),vr:rand(2,6),ph:rand(TAU)})}
+ conf.frustumCulled=false;g.add(conf);CER={g,blocks,conf,P,on:false,o:new THREE.Object3D()}}
+function startCeremony(order,champ){if(!CER||!Track)return;const d=Track.data,k=Math.round(8/d.spacing)%d.N,s0=d.samples[k];
+ CER.g.position.set(s0.p.x,s0.p.y,s0.p.z);CER.g.rotation.y=s0.a+Math.PI/2;CER.g.updateMatrixWorld();CER.on=true;CER.g.visible=true;CER.champ=!!champ;CER.t0=performance.now()/1000;
+ const top=champ?[0]:order.slice(0,3);CER.top=top;
+ cars.forEach((c,i)=>{const r=top.indexOf(i);c.mesh.root.visible=r>=0;c.vx=c.vz=c.speed=0;c.spin=0;c.drift=0;c.turbo=0;c.boost=0;c.inv=0;c.air=false;c.vy=0;
+  if(r>=0){const b=CER.blocks[champ?0:r],wp=new THREE.Vector3(0,b.h,0).applyMatrix4(b.g.matrixWorld);c.x=wp.x;c.y=wp.y;c.z=wp.z;c.cerY=wp.y;c.h=CER.g.rotation.y+Math.PI*(r===0?.0:r===1?.15:-.15)+Math.PI;c.cerH=c.h}});
+ CER.blocks.forEach((b,i)=>{const ci=champ?(i===0?0:-1):order[i];b.g.visible=ci!=null&&ci>=0;b.beam.material.opacity=champ&&i===0?.26:.16;if(b.tag.material.map)b.tag.material.map.dispose();if(ci!=null&&ci>=0){const cc=cars[ci];b.tag.material.map=ceremonyTag((i+1)+" · "+(cc.player?"YOU":cc.name),cc.css);b.tag.material.needsUpdate=true}});
+ CER.P.forEach(q=>{q.y=rand(6,24)})}
+function stopCeremony(){if(!CER||!CER.on)return;CER.on=false;CER.g.visible=false;cars.forEach(c=>c.mesh.root.visible=true)}
+function poseCeremony(dt,t){if(!CER||!CER.on)return;const top=CER.top;
+ top.forEach((ci,r)=>{const c=cars[ci];c.vx=c.vz=c.speed=0;if(r===0)c.h=c.cerH+Math.sin(t*.6)*.6;   // the winner shows off
+  c.y=c.cerY;c.mesh.root.visible=true;c.mesh.root.position.set(c.x,c.cerY,c.z);c.mesh.root.rotation.set(0,c.h,0);if(c.mesh.body)c.mesh.body.visible=true;if(c.mesh.chassis)c.mesh.chassis.visible=true});
+ if(!dt)return;
+ const o=CER.o,N=CER.P.length;for(let i=0;i<N;i++){const q=CER.P[i];q.y-=q.vy*dt;q.r+=q.vr*dt;if(q.y<0){q.y=rand(16,24);q.x=rand(-11,11);q.z=rand(-8,8)}
+  o.position.set(q.x+Math.sin(t*1.3+q.ph)*.5,q.y,q.z+Math.cos(t*1.1+q.ph)*.4);o.rotation.set(q.r,q.r*.7,q.ph);o.updateMatrix();CER.conf.setMatrixAt(i,o.matrix)}
+ CER.conf.instanceMatrix.needsUpdate=true;CER.blocks.forEach((b,i)=>{b.beam.rotation.y=t*.2*(i%2?1:-1)})}
 /* showroom turntable: glossy plinth, neon rim, a counter-rotating dash ring and a light pool */
 let TT=null;
 function makeTurntable(){TT=new THREE.Group();
@@ -2947,16 +3019,17 @@ function simulate(dt,t){
  }
  if(st==="race")Game.raceTime+=dt;
  if(st==="finish"){Game.finishDelay-=dt;if(Game.finishDelay<=0)showResults()}
+ if(Game.state==="results"||Game.state==="champion")poseCeremony(dt,t);else stopCeremony();
  if(SHOWROOM.includes(st))poseShowroom(dt,t);
- else if(st!=="countdown"){if(TT)TT.visible=false;cars.forEach(c=>{if(c.parked)return;if(st==="race"&&c.player&&!window.__auto)playerStep(dt,t);else aiStep(c,dt,t)});carBumps();updateMissiles(dt)}
- updateWorld(dt,t);
+ else if(st!=="countdown"&&st!=="results"&&st!=="champion"){if(TT)TT.visible=false;cars.forEach(c=>{if(c.parked)return;if(st==="race"&&c.player&&!window.__auto)playerStep(dt,t);else aiStep(c,dt,t)});carBumps();updateMissiles(dt)}
+ updateWorld(dt,t);if(CER&&CER.on)poseCeremony(0,t);
 }
 function loop(){requestAnimationFrame(loop);if(window.__noLoop)return;const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;if(skyUni)skyUni.time.value=t;KIT.wind.value=t;if(Track&&Track.water){Track.water.offset.set(t*.012,t*.008)}if(tiltH){tiltH.uniforms.delta.value.set(1/innerWidth,0);tiltV.uniforms.delta.value.set(0,1/innerHeight)}if(!Game.paused)simulate(dt,t);if(Game.state==="garage")drawPreview(t);updateCamera(dt,t);updateHUD(dt,t);AudioSys.frame();composer.render()}
 
 /* ---------- boot ---------- */
 async function boot(){
  try{
-  initThree();makeTextures();makeEnvTextures();initPost();buildTreeGeos();treeMats();makeWorld();makeParticles();buildCarGeo();buildCarMats();initCars();makeTurntable();initPools();
+  initThree();makeTextures();makeEnvTextures();initPost();buildTreeGeos();treeMats();makeWorld();makeParticles();buildCarGeo();buildCarMats();initCars();makeTurntable();makeCeremony();initPools();
   // real-world kit (textures, props, HDRI): own timer, progress on the boot screen; neon fallback if it stalls
   clearTimeout(window.__bootTimer);const bm=$("bootMsg");
   try{await Promise.race([loadKit(p=>{bm.innerHTML="LOADING THE BACKYARD · "+Math.round(p*100)+"%<br><span style='color:var(--mag)'>DS-DA.CA</span>"}),new Promise((_,rej)=>setTimeout(()=>rej(new Error("kit timeout")),30000))])}catch(e){console.warn("real-world kit unavailable, using neon fallback:",e&&e.message)}
