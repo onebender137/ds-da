@@ -57,6 +57,8 @@
   #scoreBox{ top:calc(10px + env(safe-area-inset-top)); left:14px; color:#fff; text-shadow:0 2px 8px rgba(0,0,0,.6); }
   #scoreBox .lbl{ font-size:10px; letter-spacing:2.5px; color:#e8eef5; font-weight:800; text-shadow:0 1px 4px rgba(0,0,0,.9); }
   #scoreVal{ font-size:34px; font-weight:900; letter-spacing:1px; line-height:1; font-variant-numeric:tabular-nums; }
+  #scoreVal.bump{ animation:scorePop .5s cubic-bezier(.2,.9,.2,1); }
+  @keyframes scorePop{ 0%{ transform:scale(1); } 30%{ transform:scale(1.14); filter:drop-shadow(0 0 18px rgba(255,210,63,.9)); } 100%{ transform:scale(1); } }
   #bestVal{ font-size:12px; color:var(--gold); font-weight:700; letter-spacing:1px; margin-top:2px; }
   .run-scores{ font-size:11px; color:var(--muted); font-weight:700; margin-top:4px; letter-spacing:0.5px; line-height:1.5; }
   /* run counter (3-run games) */
@@ -70,6 +72,8 @@
   #comboBox.show{ opacity:1; transform:none; }
   #comboBox .clbl{ font-size:10px; letter-spacing:2.5px; color:var(--gold); font-weight:800; }
   #comboBox .cval{ font-size:30px; font-weight:900; }
+  #comboBox.bump .cval{ animation:comboPop .45s cubic-bezier(.2,.9,.2,1); }
+  @keyframes comboPop{ 0%{ transform:scale(1); } 35%{ transform:scale(1.25); color:#fff; } 100%{ transform:scale(1); } }
   /* trick popups */
   #popups{ left:50%; top:40%; transform:translateX(-50%); text-align:center; width:340px; }
   .popup{ color:#fff; font-weight:900; font-size:24px; letter-spacing:1.5px; text-shadow:0 0 14px rgba(255,200,60,.85), 0 2px 6px rgba(0,0,0,.7);
@@ -1195,7 +1199,7 @@ const RADIO = {
 RADIO.init();
 
 /* ============================== THREE SETUP ============================== */
-let renderer, scene, camera, sun, sunSprite, blobShadow;
+let renderer, scene, camera, sun, sunSprite, blobShadow, landRing, landRingT = 0, landRingMax = 1;
 const booted = { ok:false };
 
 function canvasTex(w, h, draw){
@@ -1796,6 +1800,20 @@ function buildRider(){
   blobShadow.renderOrder = 1;
   scene.add(blobShadow);
 
+  // landing shockwave ring: bright expanding ring on the deck at touchdown
+  landRing = new THREE.Group();
+  const ringMat = new THREE.MeshBasicMaterial({ color:0xffd24a, transparent:true, opacity:0, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
+  const ringCoreMat = new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
+  const ringOuter = new THREE.Mesh(new THREE.RingGeometry(0.78, 1.0, 48), ringMat);
+  ringOuter.rotation.x = -Math.PI/2;
+  const ringCore = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 48), ringCoreMat);
+  ringCore.rotation.x = -Math.PI/2;
+  landRing.add(ringOuter, ringCore);
+  landRing.position.set(S.x, terrainY(S.x) + 0.1, 0);
+  landRing.visible = false;
+  landRing.renderOrder = 2;
+  scene.add(landRing);
+
   const frameMat = new THREE.MeshStandardMaterial({ color:0xd7263d, roughness:0.28, metalness:0.55 });
   const darkMat  = new THREE.MeshStandardMaterial({ color:0x2b3038, roughness:0.45, metalness:0.5 });
   const rubberMat= new THREE.MeshStandardMaterial({ color:0x15171b, roughness:0.92 });
@@ -2306,7 +2324,7 @@ function resetRun(){
   S.earlyLaunch = false; S.overcranked = false;
   S.perfectLaunch = false; S.juiceSlow = 0;
   S.pitchOff = 0; S.yawOff = 0; S.frameSpin = 0;
-  S.activeTrick = null; S.activeT = 0; S.queue = []; S.tricksDone = [];
+  S.activeTrick = null; S.activeT = 0; S.queue = []; S.tricksDone = []; lastComboN = 0;
   S.crashT = 0; S.landT = 0; S.pedPhase = 0; S.crouch = 0;
   S.score = 0;   // each run's score is fresh — the game total is the tally of all 3
   S.line = 0; S.launchedLine = 0; S.lineScores = [];
@@ -2399,6 +2417,10 @@ function updateCombo(){
   const box = $('comboBox');
   if (n >= 2){ box.classList.add('show'); $('comboVal').textContent = '×' + Math.min(4, n); }
   else box.classList.remove('show');
+  if (n !== lastComboN){
+    lastComboN = n;
+    if (n >= 2) bumpCombo();
+  }
 }
 function isCleanLanding(){
   if (S.queue.length > 0) return false;
@@ -2425,6 +2447,9 @@ function doLanding(){
           tricks:S.tricksDone.map(t=>({name:t.name, pts:t.pts})) };
         S.lineScores[S.launchedLine] = total;
         S.score += total;   // this run's score — the game total is set by endRun()
+    bumpScore();
+    landRingT = perfect ? 0.55 : 0.32;
+    landRingMax = landRingT;
     AU.thud(0.35 + Math.min(0.4, S.maxAlt*0.02));
     dirtBurst(S.x, S.y, 0, 20, 6.5, 5.5, DIRT);
     if (perfect){
@@ -2515,6 +2540,7 @@ function popup(name, pts){
   setTimeout(()=>d.remove(), 1500);
 }
 let calloutTimer = 0;
+let lastComboN = 0;
 function callout(big, sub, scale=1, tone=''){
   const el = $('callout');
   $('calloutBig').textContent = big;
@@ -2526,6 +2552,16 @@ function callout(big, sub, scale=1, tone=''){
   el.classList.add('show');
   clearTimeout(calloutTimer);
   calloutTimer = setTimeout(()=>el.classList.remove('show'), 1600);
+}
+function bumpScore(){
+  const el = $('scoreVal');
+  if (!el) return;
+  el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+}
+function bumpCombo(){
+  const el = $('comboBox');
+  if (!el) return;
+  el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
 }
 function updateHUD(){
   $('scoreVal').textContent = S.score;
@@ -2658,6 +2694,21 @@ function updateCamera(dt){
       blobShadow.position.set(S.x, gy + 0.14, 0);
       blobShadow.scale.set(s, 1, s*0.72);
       blobShadow.material.opacity = 0.42 * t * t;
+    }
+  }
+  if (landRing){
+    if (landRingT > 0 && S.phase !== 'menu' && S.phase !== 'over'){
+      landRingT = Math.max(0, landRingT - dt);
+      const p = 1 - landRingT / landRingMax;
+      const big = landRingT > 0.45;
+      const s = 0.55 + p * (big ? 3.9 : 3.0);
+      landRing.position.set(S.x, terrainY(S.x) + 0.1, 0);
+      landRing.scale.set(s, s, s);
+      landRing.children[0].material.opacity = 0.95 * (1 - p);
+      landRing.children[1].material.opacity = 0.8 * (1 - p) * (1 - p);
+      landRing.visible = true;
+    } else if (landRing){
+      landRing.visible = false;
     }
   }
 }
