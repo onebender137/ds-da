@@ -31,8 +31,14 @@
   #chargeLine{ position:absolute; top:-4px; bottom:-4px; left:87.5%; width:2px; margin-left:-1px; background:linear-gradient(180deg,#fff7cf,#ffd23f 45%,#c9a227); box-shadow:0 0 10px rgba(255,210,63,.90); }
   #chargeKnob{ position:absolute; top:50%; left:0%; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:2px solid #fff7d6; background:radial-gradient(circle at 35% 30%, #fff, #ffd23f 45%, #c9a227 100%); box-shadow:0 0 14px rgba(255,210,63,.90); transition:left .04s linear; }
   #chargeHint{ font-size:9px; font-weight:700; letter-spacing:1.4px; color:rgba(255,255,255,.62); margin-top:5px; }
+  #rampTip{ position:fixed; left:50%; top:17%; transform:translateX(-50%); z-index:25; display:none; flex-direction:column; align-items:center; gap:4px; padding:10px 18px; border-radius:16px; background:linear-gradient(180deg, rgba(12,24,44,.96), rgba(6,14,28,.92)); border:1px solid rgba(255,210,63,.65); box-shadow:0 18px 50px rgba(0,0,0,.55), 0 0 30px rgba(255,210,63,.20); backdrop-filter:blur(10px); text-align:center; pointer-events:none; }
+  #rampTip.show{ display:flex; }
+  #rampTipText{ font-size:13px; font-weight:900; letter-spacing:1.8px; color:#ffd23f; }
+  #rampTip small{ font-size:9px; font-weight:700; letter-spacing:1.2px; color:rgba(255,255,255,.72); }
   #chargePad{ position:fixed; right:18px; bottom:calc(24px + env(safe-area-inset-bottom)); width:min(112px,24vw); aspect-ratio:1; border-radius:50%; z-index:30; display:none; align-items:center; justify-content:center; text-align:center; font:900 11px/1.15 'Chakra Petch',system-ui,sans-serif; letter-spacing:1.6px; color:#14203a; background:radial-gradient(circle at 35% 28%, #fff7cf, #ffd23f 42%, #c9a227 100%); border:3px solid #fff7d6; box-shadow:0 12px 30px rgba(0,0,0,.45), 0 0 24px rgba(255,210,63,.35); touch-action:none; user-select:none; -webkit-user-select:none; }
   #chargePad.charging{ transform:scale(1.08); box-shadow:0 12px 30px rgba(0,0,0,.45), 0 0 38px rgba(255,210,63,.75); }
+  #chargePad.near{ animation:padPulse 1.1s ease-in-out infinite; }
+  @keyframes padPulse{ 0%,100%{ box-shadow:0 12px 30px rgba(0,0,0,.45), 0 0 24px rgba(255,210,63,.35); } 50%{ box-shadow:0 12px 30px rgba(0,0,0,.45), 0 0 44px rgba(255,210,63,.95); } }
   #chargePad span{ display:block; }
   #chargePad small{ display:block; margin-top:4px; font-size:9px; letter-spacing:1.4px; opacity:.72; }
   #steerZones{ position:fixed; inset:0; z-index:6; pointer-events:none; }
@@ -107,6 +113,8 @@
   </div>
   <div id="chargeHint">HOLD TO CHARGE · RELEASE ON THE GOLD LINE (7/8)</div>
 </div>
+
+<div id="rampTip"><span id="rampTipText">RAMP AHEAD</span><small>HOLD THE CHARGE PAD · RELEASE ON THE GOLD LINE</small></div>
 
 <div id="steerZones">
   <div class="zone" id="zoneL"><span id="zoneLabel">← STEER</span></div>
@@ -183,6 +191,7 @@ const JUMPS = [
   { at: 0.72, ramp: 2.2, name:'RAMP 2' }
 ];
 const TRACK_WIDTH = 7.5;
+const CHARGE_TIME = 0.65;
 const BEST_KEY = 'stunts-track-best';
 
 /* ---------------- renderer/scene ---------------- */
@@ -373,6 +382,27 @@ JUMPS.forEach((j, idx) => {
   scene.add(strip);
 });
 
+/* floating ramp labels */
+function makeRampLabel(text){
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(6,14,28,.88)'; g.fillRect(0,0,256,128);
+  g.strokeStyle = '#ffd23f'; g.lineWidth = 8; g.strokeRect(6,6,244,116);
+  g.fillStyle = '#ffd23f'; g.font = '900 58px "Chakra Petch", system-ui, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 128, 70);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, transparent:true, depthTest:false }));
+  sprite.scale.set(10, 5, 1);
+  return sprite;
+}
+JUMPS.forEach((j, idx) => {
+  const r = rampAt(j.at);
+  const label = makeRampLabel('RAMP ' + (idx + 1));
+  label.position.set(r.p.x, r.p.y + j.ramp + 3.5, r.p.z);
+  scene.add(label);
+});
+
 /* simple bike + rider */
 const rig = new THREE.Group();
 const bike = new THREE.Group();
@@ -480,10 +510,23 @@ function updateHUD(){
     $('chargeWrap').classList.toggle('warn', S.charging && S.charge > 0.91);
     $('chargePad').style.display = 'flex';
     $('chargePad').classList.toggle('charging', S.charging);
+    let nearIdx = -1, nearDist = Infinity;
+    JUMPS.forEach((j, idx) => {
+      const d = Math.abs(S.s - j.at * TRACK_LEN);
+      if (d < nearDist){ nearDist = d; nearIdx = idx; }
+    });
+    const showTip = nearDist < 34 && (S.phase === 'ride' || S.phase === 'land') && !S.jumpDone;
+    $('rampTip').classList.toggle('show', showTip);
+    if (showTip){
+      $('rampTipText').textContent = S.charging ? 'RELEASE ON THE GOLD LINE' : ('RAMP ' + (nearIdx + 1) + ' AHEAD');
+      $('rampTip').querySelector('small').textContent = S.charging ? 'CHARGING · LET GO AT 7/8' : 'HOLD THE CHARGE PAD BEFORE THE LIP';
+    }
+    $('chargePad').classList.toggle('near', showTip);
   } else {
     $('chargeWrap').style.display = 'none';
     $('chargePad').style.display = 'none';
     $('chargePad').classList.remove('charging');
+    $('rampTip').classList.remove('show');
   }
 }
 
@@ -581,7 +624,7 @@ function advanceTrack(dt){
       S.s += S.v*dt;
       S.charging = !!keys.charge;
       if (S.charging){
-        S.charge = clamp(S.charge + dt/1.4, 0, 1);
+        S.charge = clamp(S.charge + dt/CHARGE_TIME, 0, 1);
       } else {
         S.charge = Math.max(0, S.charge - dt*0.4);
       }
@@ -605,31 +648,26 @@ function advanceTrack(dt){
 
     if (S.s >= TRACK_LEN && S.phase !== 'summary'){ finishRun(); }
 
-    // jump detection: arm when a ramp is near and the rider is on the ground
+    // jump detection: arm when a ramp is within the jump window
     if (S.phase === 'ride'){
-      for (const j of JUMPS){
-        const ds = S.s - j.at*TRACK_LEN;
-        if (ds > -10 && ds < 2 && !S.jumpArmed){
-          S.jumpArmed = true;
-          S.jumpT = 0;
+      let nearIdx = -1, nearD = Infinity;
+      JUMPS.forEach((j, idx) => {
+        const ds = S.s - j.at * TRACK_LEN;
+        if (ds > -10 && ds < 12){
+          const d = Math.abs(ds);
+          if (d < nearD){ nearD = d; nearIdx = idx; }
         }
-        if (S.jumpArmed){
-          S.jumpT += dt;
-          if (S.jumpT > 3.0){ S.jumpArmed = false; }
+      });
+      S.jumpArmed = nearIdx !== -1;
+      if (S.jumpArmed){
+        S.jumpT += dt;
+        if (S.charging && S.charge >= 0.875 && S.jumpT > 0.2){
+          jumpRelease();
         }
-      }
-      if (S.jumpArmed && !S.charging && keys.charge){
-        // charging starts when near a ramp
+      } else {
+        S.jumpT = 0;
       }
     }
-    for (const j of JUMPS){
-            const ds = S.s - j.at*TRACK_LEN;
-            if (S.jumpArmed && ds > 12) S.jumpArmed = false;
-          }
-          if (S.jumpArmed && S.charging && S.charge >= 0.875 && S.jumpT > 0.2){
-            // release on the line -> jump
-            jumpRelease();
-          }
   }
 
   updateRider();
