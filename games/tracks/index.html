@@ -31,6 +31,10 @@
   #chargeLine{ position:absolute; top:-4px; bottom:-4px; left:87.5%; width:2px; margin-left:-1px; background:linear-gradient(180deg,#fff7cf,#ffd23f 45%,#c9a227); box-shadow:0 0 10px rgba(255,210,63,.90); }
   #chargeKnob{ position:absolute; top:50%; left:0%; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:2px solid #fff7d6; background:radial-gradient(circle at 35% 30%, #fff, #ffd23f 45%, #c9a227 100%); box-shadow:0 0 14px rgba(255,210,63,.90); transition:left .04s linear; }
   #chargeHint{ font-size:9px; font-weight:700; letter-spacing:1.4px; color:rgba(255,255,255,.62); margin-top:5px; }
+  #chargePad{ position:fixed; right:18px; bottom:calc(24px + env(safe-area-inset-bottom)); width:min(112px,24vw); aspect-ratio:1; border-radius:50%; z-index:30; display:none; align-items:center; justify-content:center; text-align:center; font:900 11px/1.15 'Chakra Petch',system-ui,sans-serif; letter-spacing:1.6px; color:#14203a; background:radial-gradient(circle at 35% 28%, #fff7cf, #ffd23f 42%, #c9a227 100%); border:3px solid #fff7d6; box-shadow:0 12px 30px rgba(0,0,0,.45), 0 0 24px rgba(255,210,63,.35); touch-action:none; user-select:none; -webkit-user-select:none; }
+  #chargePad.charging{ transform:scale(1.08); box-shadow:0 12px 30px rgba(0,0,0,.45), 0 0 38px rgba(255,210,63,.75); }
+  #chargePad span{ display:block; }
+  #chargePad small{ display:block; margin-top:4px; font-size:9px; letter-spacing:1.4px; opacity:.72; }
   #steerZones{ position:fixed; inset:0; z-index:6; pointer-events:none; }
   .zone{ position:absolute; bottom:0; width:50vw; height:55vh; pointer-events:auto; }
   #zoneL{ left:0; }
@@ -108,6 +112,7 @@
   <div class="zone" id="zoneL"><span id="zoneLabel">← STEER</span></div>
   <div class="zone" id="zoneR"><span id="zoneLabel">STEER →</span></div>
 </div>
+<button id="chargePad" aria-label="Hold to charge jump"><span>CHARGE</span><small>HOLD</small></button>
 
 <div id="menu">
   <div class="menu-card">
@@ -119,8 +124,8 @@
       <a class="btn ghost" href="../stunts/">← STUNTS</a>
     </div>
     <div class="menu-info">
-      One test loop with 2 turns and 2 ramps. Steer with <b>A/D</b> or <b>←/→</b> (touch the left/right zones).<br>
-      Hold <b>SPACE</b> (or the charge zone) to build jump power, then <b>release on the gold line</b> before each ramp. Clean landings bank points; a perfect release is a bigger jump.<br>
+      One test loop with 2 turns and 2 ramps. Steer with <b>A/D</b> or <b>←/→</b> (touch the left/right edges).<br>
+      Hold <b>SPACE</b> (or the <b>CHARGE</b> pad) to build jump power, then <b>release on the gold line</b> before each ramp. Clean landings bank points; a perfect release is a bigger jump.<br>
       <b>Controller:</b> left stick / D-pad steer, <b>A</b> or <b>RT</b> to charge &amp; jump, <b>A</b> on menus to start/retry.
     </div>
     <div class="menu-best" id="menuBest">BEST —</div>
@@ -184,7 +189,7 @@ const BEST_KEY = 'stunts-track-best';
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8cc6f0);
 scene.fog = new THREE.Fog(0xbcdcf5, 140, 620);
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.1, 1200);
+const camera = new THREE.PerspectiveCamera(64, window.innerWidth/window.innerHeight, 0.1, 1200);
 camera.position.set(0, 20, 20);
 
 const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
@@ -267,7 +272,7 @@ function buildTrackMesh(){
 }
 const trackMesh = buildTrackMesh();
 
-/* track edge lines + a few visual blocks/sections */
+/* track edge lines + center dashes */
 (function(){
   const pts = [];
   const N = 240;
@@ -284,6 +289,60 @@ const trackMesh = buildTrackMesh();
     }
     const g = new THREE.BufferGeometry().setFromPoints(arr);
     scene.add(new THREE.Line(g, lineMat));
+  }
+  // dashed centre line so the ribbon reads as a track
+  const centre = [];
+  for (let i=0;i<=200;i++){
+    const p = trackCurve.getPointAt(i/200);
+    centre.push(new THREE.Vector3(p.x, p.y + 0.26, p.z));
+  }
+  const cg = new THREE.BufferGeometry().setFromPoints(centre);
+  const cm = new THREE.LineDashedMaterial({ color:0xffffff, dashSize:1.4, gapSize:1.1, transparent:true, opacity:0.62 });
+  const cl = new THREE.Line(cg, cm);
+  cl.computeLineDistances();
+  scene.add(cl);
+})();
+
+/* simple roadside scenery: trees + rocks */
+(function(){
+  const trunkMat = new THREE.MeshStandardMaterial({ color:0x6b4a2f, roughness:1 });
+  const leafMat = new THREE.MeshStandardMaterial({ color:0x3f7a3a, roughness:1 });
+  const rockMat = new THREE.MeshStandardMaterial({ color:0x8d949b, roughness:1 });
+  for (let i=0;i<30;i++){
+    const u = (i + 0.5) / 30;
+    const p = trackCurve.getPointAt(u);
+    const tan = trackCurve.getTangentAt(u);
+    const side = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+    const dir = (i % 2 ? 1 : -1);
+    const dist = 10 + (i % 4) * 2.4;
+    const x = p.x + side.x * dir * dist;
+    const z = p.z + side.z * dir * dist;
+    const y = p.y;
+    if (i % 3 === 0){
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0 + (i % 3) * 0.45, 0), rockMat);
+      rock.position.set(x, y + 0.5, z);
+      rock.rotation.set(i * 0.7, i * 1.3, i * 0.4);
+      rock.castShadow = true; rock.receiveShadow = true;
+      scene.add(rock);
+      continue;
+    }
+    const h = 2.4 + (i % 3) * 1.15;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, h, 7), trunkMat);
+    trunk.position.set(x, y + h / 2, z);
+    trunk.castShadow = true;
+    scene.add(trunk);
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(1.0 + (i % 2) * 0.45, 2.9, 7), leafMat);
+    leaf.position.set(x, y + h + 1.25, z);
+    leaf.castShadow = true;
+    scene.add(leaf);
+  }
+  // a few clouds
+  const cloudMat = new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.82, fog:false });
+  for (let i=0;i<7;i++){
+    const cloud = new THREE.Mesh(new THREE.SphereGeometry(4 + (i % 3), 8, 6), cloudMat);
+    cloud.position.set(-120 + i * 42, 55 + (i % 3) * 12, -80 + (i % 4) * 70);
+    cloud.scale.set(2.4, 0.8, 1.2);
+    scene.add(cloud);
   }
 })();
 
@@ -419,8 +478,12 @@ function updateHUD(){
     $('chargeWrap').classList.toggle('charging', S.charging);
     $('chargeWrap').classList.toggle('ready', S.charging && S.charge >= 0.875 && Math.abs(S.charge - 0.875) < 0.035);
     $('chargeWrap').classList.toggle('warn', S.charging && S.charge > 0.91);
+    $('chargePad').style.display = 'flex';
+    $('chargePad').classList.toggle('charging', S.charging);
   } else {
     $('chargeWrap').style.display = 'none';
+    $('chargePad').style.display = 'none';
+    $('chargePad').classList.remove('charging');
   }
 }
 
@@ -456,9 +519,12 @@ $('zoneL').addEventListener('pointercancel', () => { keys.left = false; });
 $('zoneR').addEventListener('pointerdown', e => { e.preventDefault(); keys.right = true; });
 $('zoneR').addEventListener('pointerup', e => { e.preventDefault(); keys.right = false; });
 $('zoneR').addEventListener('pointercancel', () => { keys.right = false; });
-$('zoneR').addEventListener('pointerdown', e => { e.preventDefault(); keys.charge = true; }, { passive:false });
-$('zoneR').addEventListener('pointerup', e => { e.preventDefault(); keys.charge = false; }, { passive:false });
-$('zoneR').addEventListener('pointercancel', () => { keys.charge = false; });
+
+/* dedicated touch charge pad (right edge is steering only) */
+$('chargePad').addEventListener('pointerdown', e => { e.preventDefault(); keys.charge = true; $('chargePad').classList.add('charging'); }, { passive:false });
+$('chargePad').addEventListener('pointerup', e => { e.preventDefault(); keys.charge = false; $('chargePad').classList.remove('charging'); }, { passive:false });
+$('chargePad').addEventListener('pointercancel', () => { keys.charge = false; $('chargePad').classList.remove('charging'); });
+$('chargePad').addEventListener('contextmenu', e => e.preventDefault());
 
 /* gamepad is handled by the shared ../gamepad.js (A/RT = charge, stick/D-pad = steer) */
 
@@ -648,8 +714,8 @@ function updateCamera(dt){
     lx = 60; ly = 20; lz = 115;
   } else {
     const { p, tan } = trackPoint(S.s);
-    tx = p.x - tan.x*7; ty = Math.max(p.y + 6, terrainYForCam(S.s) + 4); tz = p.z - tan.z*7;
-    lx = p.x; ly = p.y + 2; lz = p.z;
+    tx = p.x - tan.x*5.5; ty = Math.max(p.y + 4.6, terrainYForCam(S.s) + 3.2); tz = p.z - tan.z*5.5;
+    lx = p.x; ly = p.y + 2.1; lz = p.z;
   }
   const k = 1 - Math.exp(-dt*5);
   camPos.x += (tx-camPos.x)*k; camPos.y += (ty-camPos.y)*k; camPos.z += (tz-camPos.z)*k;
