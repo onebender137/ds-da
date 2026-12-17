@@ -57,7 +57,7 @@
       try {
         var _apiHost = new URL(V.apiBase).hostname;
         _apiOk = _apiTrusted(_apiHost) ||
-          _apiHost === 'dsda-board-staging.cory-ruller.workers.dev';
+          /^dsda-board-staging\.[a-z0-9-]+\.workers\.dev$/.test(_apiHost) /* staging Worker; account subdomain kept out of public code */;
       } catch (e) { _apiOk = false; }
     }
     if (!_apiOk) V.apiBase = '';

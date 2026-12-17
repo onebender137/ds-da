@@ -12,7 +12,7 @@ Usage: python3 gen_announce.py
 import json, os, urllib.request
 
 KOKORO = "http://127.0.0.1:8795/tts"
-BASE = "/home/coryr/ds-da/radio/stations"
+BASE = os.path.dirname(os.path.abspath(__file__))
 
 STATIONS = {
     "easy-mellow": {

@@ -161,7 +161,7 @@
   function presenceBeat(game) {
     var t = tok(); if (!t) return;
     fetch(API + '/api/presence', { method: 'POST', cache: 'no-store',
-      headers: { 'Authorization': '***' + t, 'Content-Type': 'application/json' },
+      headers: { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' },
       body: JSON.stringify({ game: game || null }) }).catch(function () {});
   }
   var playedThisSession = {}; // "playing X" toasts: once per friend per session (resets on reload)
@@ -239,7 +239,7 @@
         // public list of live open-link challenges; absent (404) until the Worker serves it
         fetch(API + '/api/challenge/open', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
         // friends (phase 2): presence + request/playing toasts; absent (404) until the Worker serves it
-        fetch(API + '/api/friends', { headers: { 'Authorization': '***' + t }, cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+        fetch(API + '/api/friends', { headers: { 'Authorization': 'Bearer ' + t }, cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
       ]);
     })
       .then(function (rs) {

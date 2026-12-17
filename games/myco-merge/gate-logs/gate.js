@@ -11,7 +11,7 @@
  */
 'use strict';
 const { chromium, firefox, webkit } = require('playwright');
-const SIM = require('/home/coryr/ds-da/games/myco-merge/sim.js');
+const SIM = require(require('path').join(__dirname, '..', 'sim.js'));
 const BASE = 'http://127.0.0.1:8899/games/myco-merge/index.html?dev=1';
 
 function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a);
