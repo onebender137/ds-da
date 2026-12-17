@@ -235,6 +235,9 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
 .boardTitle{font-family:Orbitron,Impact,Haettenschweiler,Anton,sans-serif;margin-top:6px;font-size:26px}
 .boardGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px}
 .boardCol{min-width:0}
+.boardTabs{display:grid;grid-template-columns:1fr 1fr;margin-bottom:6px}.boardTabs button{font-size:11px}
+.lapPick{display:grid;grid-template-columns:36px 1fr 36px;align-items:center;gap:6px;margin:2px 0 4px;font-family:Orbitron,Impact,sans-serif;font-size:12px;font-weight:800;letter-spacing:.1em;text-align:center;color:#fff}
+.lapPick .pk{height:30px;font-size:14px}.lapPick small{display:block;font-family:Rajdhani,sans-serif;font-size:10px;color:var(--faint);letter-spacing:.06em;font-weight:700}
 .boardLabel{letter-spacing:.2em;color:var(--cyan);font-size:11px;margin-bottom:5px}
 .boardCol .topList{margin:4px 0}
 .boardCol .topList li{padding:4px 9px;margin-bottom:2px;font-size:11px}
@@ -679,7 +682,7 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
   <div class="garagePanel panel">
     <div class="row" style="justify-content:space-between"><div><div class="brand" id="roundLabel">ROUND 1/4</div><h2 class="h2">TEAM GARAGE</h2></div><div style="text-align:right"><div class="small">BANK</div><div id="garageMoney" style="font-family:Orbitron,Impact,Haettenschweiler,Anton,sans-serif;font-size:26px;color:var(--amber)">$0</div></div></div>
     <div class="garageGrid">
-      <div class="trackCard"><div class="small">NEXT CIRCUIT</div><h3 id="nextName"></h3><div class="small" id="nextDesc"></div><canvas id="preview" width="260" height="260"></canvas><div class="small" id="nextMeta"></div></div>
+      <div class="trackCard"><div class="small">NEXT CIRCUIT</div><h3 id="nextName"></h3><div class="small" id="nextDesc"></div><canvas id="preview" width="260" height="260"></canvas><div class="small" id="nextMeta"></div><div class="small" id="lapRec" style="color:var(--amber);margin-top:4px"></div></div>
       <div><div class="carPick" id="carPick"></div><div class="small" style="margin:10px 0 8px">UPGRADES · finish top 3 to advance</div><div id="upgrades"></div><div class="statBars" id="statBars"></div><div class="small" id="loadout" style="margin-top:10px"></div></div>
     </div>
     <div class="row pfoot"><button class="btn ghost" id="garageBack">◂ Main Menu</button><button class="btn pulse" id="raceBtn">Start Race ▸</button></div>
@@ -710,7 +713,9 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
   <div class="panel boardPanel">
     <div class="boardHead"><div><div class="brand">PERSONAL BESTS</div><h2 class="boardTitle">LEADERBOARD</h2></div><div class="seg" id="boardDiff" data-d="1"><button data-d="0">ROOKIE</button><button data-d="1">PRO</button><button data-d="2">LEGEND</button></div></div>
     <div class="boardGrid">
-      <div class="boardCol"><div class="boardLabel">🏁 ARCADE TOP 10 · RACE SCORE</div><ol class="topList" id="globalTop"></ol><div class="small" id="globalNote">SEASON 2 · Race score = finishing position + your race time and best lap against each circuit's par, +500 for breaking your own lap record, scaled by difficulty and New Game+. Every racer at ds-da.ca shares this board.</div></div>
+      <div class="boardCol"><div class="seg boardTabs" id="boardTabs"><button data-t="score" class="on">🏁 RACE SCORE</button><button data-t="lap">🔥 HOT LAPS</button></div>
+      <div class="lapPick" id="lapPick" style="display:none"><button class="pk" data-d="-1" aria-label="previous circuit">◂</button><span id="lapName"></span><button class="pk" data-d="1" aria-label="next circuit">▸</button></div>
+      <ol class="topList" id="globalTop"></ol><div class="small" id="globalNote">SEASON 2 · Race score = finishing position + your race time and best lap against each circuit's par, +500 for breaking your own lap record, scaled by difficulty and New Game+. Every racer at ds-da.ca shares this board.</div></div>
       <div class="boardCol"><div class="boardLabel">YOUR TRACK RECORDS</div><div id="boardRows"></div><div class="small" id="boardNote"></div></div>
     </div>
     <div class="row pfoot" style="justify-content:center"><button class="btn cy" id="boardBack">◂ Back</button></div>
@@ -776,7 +781,7 @@ function track(event,params){try{if(typeof gtag==='function')gtag('event',event,
 
 /* ---------- save ---------- */
 const SAVE_KEY="dsda_neon_circuit_v5",OLD_KEY="dsda_neon_circuit_v4";
-const freshSave=()=>({money:0,up:{motor:0,tires:0,turbo:0,armor:0,ammo:0},cupPts:[0,0,0,0,0,0],track:0,lives:3,diff:1,autoGas:true,muted:false,cam:0,ng:0,best:Array(16).fill(null),wins:0,coins:0,station:0,steer:null,cup:0,cupsDone:[false,false,false,false],records:{}});
+const freshSave=()=>({money:0,up:{motor:0,tires:0,turbo:0,armor:0,ammo:0},cupPts:[0,0,0,0,0,0],lapPosted:Array(16).fill(null),track:0,lives:3,diff:1,autoGas:true,muted:false,cam:0,ng:0,best:Array(16).fill(null),wins:0,coins:0,station:0,steer:null,cup:0,cupsDone:[false,false,false,false],records:{}});
 let save=freshSave();
 try{let s=localStorage.getItem(SAVE_KEY);
  // v4 -> v5: every circuit was rebuilt, so lap/race records reset; the garage carries over
@@ -786,6 +791,7 @@ try{let s=localStorage.getItem(SAVE_KEY);
   cupsDone:f.cupsDone.map((_,i)=>!!(p.cupsDone||[])[i]),records:(p.records&&typeof p.records==="object")?p.records:{}});
  // guard against a corrupt or hand-edited blob producing NaN in stats()
  {const MX={motor:6,tires:6,turbo:6,armor:3,ammo:3};Object.keys(MX).forEach(k=>{save.up[k]=clamp(Math.floor(+save.up[k]||0),0,MX[k])})}
+ save.lapPosted=Array.from({length:16},(_,i)=>{const v=+(save.lapPosted||[])[i];return v>1?v:null});
  save.cupPts=Array.from({length:6},(_,i)=>Math.max(0,Math.floor(+(save.cupPts||[])[i]||0)));
  save.money=Math.max(0,+save.money||0);save.track=clamp(Math.floor(+save.track||0),0,3);save.lives=clamp(Math.floor(Number.isFinite(+save.lives)?+save.lives:3),0,9);save.diff=clamp(Math.floor(+save.diff||0),0,2);save.cam=clamp(Math.floor(+save.cam||0),0,2);save.station=clamp(Math.floor(+save.station||0),0,4);save.cup=clamp(Math.floor(+save.cup||0),0,3);
  if(save.steer!=="slide"&&save.steer!=="buttons")save.steer=null;
@@ -2945,6 +2951,7 @@ function showResults(){
  else{$("resultTop").classList.remove("show");$("resultTop").innerHTML="";$("saveMsg").textContent=pb?"★ NEW PERSONAL BEST":(sc?(getInits()?"":"ENTER INITIALS TO POST"):"");if(pb)$("saveMsg").classList.add("ok")}
  // Logged-in members: no initials prompt — every scored race auto-posts; arcade-account.js
  // attaches the session so the Worker files it under the account handle.
+ if(cars[0].best)postLap(Game.track,cars[0].best);
  const member=memberHandle();$("initsInput").parentElement.style.display=member?"none":"";
  if(member){if(sc)postScore(sc)}else if(sc&&pb&&getInits())postScore(sc);
  const CH=Game.challenge;if(CH){const won=sc>CH.s;$("resultMsg").textContent="🎯 "+(won?"YOU BEAT "+CH.n+"! ":CH.n+" STILL LEADS · ")+sc.toLocaleString()+" vs "+CH.s.toLocaleString()+(won?" — send it back":" — run it back");
@@ -3043,10 +3050,44 @@ async function postScore(score){
  const member=memberHandle();
  const i=member?DSDA.memberInits():setInits($("initsInput").value);if(!i){msg.textContent="ENTER YOUR INITIALS";$("initsInput").focus();return}
  msg.textContent="POSTING…";const r=await Board.submit(score);
+ if(cars[0]&&cars[0].best&&Game.track!=null)postLap(Game.track,cars[0].best);
  if(r==="ok"||r==="dupe"){msg.textContent="ON THE ARCADE BOARD"+(member?" AS "+member.toUpperCase()+" \u25c6":"")+" ✓";msg.classList.add("ok");$("postBtn").disabled=true;refreshTop($("resultTop"),5)}
  else if(r==="pb"){msg.textContent="PERSONAL BEST STANDS — NOT REPOSTED";msg.classList.add("ok");}
  else msg.textContent="BOARD OFFLINE — TRY AGAIN IN A BIT";
 }
+/* ---- HOT LAPS: one arcade board per circuit (neon-circuit-lap0 … lap15) ----
+   The board Worker accepts "<cabinet>-<anything>" variants and ranks highest-first, so a
+   lap is posted as round(1e6 / seconds): 44.58 s -> 22,432. Shown back as a time. The
+   arcade leaderboards page and champ toasts skip these keys (arcade-social.js CHAMP_SKIP). */
+const LAP_ID=i=>GAME_ID+"-lap"+i,lapPts=sec=>Math.round(1e6/sec),lapSec=pts=>1e6/Math.max(1,pts);
+const LAPC={};
+async function fetchLapBoard(i,fresh){const c=LAPC[i];if(c&&!fresh&&Date.now()-c.t<60000)return c.b;
+ let b=null;try{const r=await fetchT(BOARD_API+"/leaderboard?game="+encodeURIComponent(LAP_ID(i)),{cache:"no-store"});if(r.ok)b=await r.json()}catch(e){}
+ LAPC[i]={t:Date.now(),b};return b}
+const lapWho=e=>e.h?String(e.h).replace(/[^a-z0-9_-]/gi,'')+'<span class="member-badge">◆</span>':cleanInits(e.n).padEnd(3,"?");
+function renderLapTop(el,b,n){if(!el)return;const top=b&&b.top;if(!b){el.innerHTML='<li class="empty">BOARD OFFLINE</li>';return}
+ if(!top||!top.length){el.innerHTML='<li class="empty">NO HOT LAPS YET — SET THE FIRST ONE</li>';return}
+ const me=getInits();el.innerHTML=top.slice(0,n||10).map((e,i)=>`<li class="${me&&e.n===me?"you":""}"><span class="r">${i+1}.</span><span>${lapWho(e)}</span><span class="p">${timef(lapSec(e.s))}</span></li>`).join("")}
+async function showLapRec(i){const el=$("lapRec");if(!el)return;el.textContent="";const b=await fetchLapBoard(i);if(globalTrack()!==i||!b||!b.top||!b.top.length)return;
+ const e=b.top[0];el.innerHTML="🔥 Arcade lap record "+timef(lapSec(e.s))+" · "+lapWho(e)}
+/* post the player's best lap of this race when it beats what they've already posted for
+   that circuit (any difficulty: a lap is a lap). Members post under their handle. */
+async function postLap(i,sec){
+ if(!(sec>1)||!(i>=0&&i<TRACKS.length))return;const prev=save.lapPosted[i];if(prev&&sec>=prev-.0005)return;
+ const inits=memberHandle()?DSDA.memberInits():getInits();if(!inits)return;
+ try{const r=await fetchT(BOARD_API+"/score",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initials:inits,score:lapPts(sec),secret:SCORE_SECRET,game:LAP_ID(i)})},6000);
+  if(!r.ok)return;save.lapPosted[i]=sec;persist();track('score_submit',{type:"HOTLAP",track:TRACKS[i].name});
+  const b=await fetchLapBoard(i,true),top=(b&&b.top)||[],rk=top.findIndex(e=>Math.abs(lapSec(e.s)-sec)<.006&&(e.n===inits||memberHandle()));
+  if(rk>=0)toast("🔥 HOT LAP #"+(rk+1)+" · "+TRACKS[i].name,"gold")}catch(e){}}
+let boardTab="score",lapSel=0;
+function renderBoardLeft(){
+ document.querySelectorAll("#boardTabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===boardTab));
+ $("lapPick").style.display=boardTab==="lap"?"":"none";
+ if(boardTab==="score"){$("globalNote").textContent=$("globalNote").dataset.score||$("globalNote").textContent;$("globalTop").innerHTML='<li class="empty">LOADING…</li>';refreshTop($("globalTop"),10);return}
+ const cupI=CUPS.findIndex(c=>c.tracks.includes(lapSel));
+ $("lapName").innerHTML=TRACKS[lapSel].name+"<small>"+CUPS[cupI].name+" · par "+timef(PAR[lapSel][1])+(save.best[lapSel]?" · yours "+timef(save.best[lapSel]):"")+"</small>";
+ $("globalNote").textContent="Best single lap on each circuit, from every racer at ds-da.ca. Your best lap posts itself after a race whenever you beat it.";
+ $("globalTop").innerHTML='<li class="empty">LOADING…</li>';const want=lapSel;fetchLapBoard(lapSel).then(b=>{if(boardTab==="lap"&&lapSel===want)renderLapTop($("globalTop"),b,10)})}
 function renderBoard(){
  const only=+($("boardDiff").dataset.d||save.diff);
  document.querySelectorAll("#boardDiff button").forEach(b=>b.classList.toggle("on",+b.dataset.d===only));
@@ -3192,7 +3233,7 @@ function renderGarage(){
  const idx=globalTrack(),d=trackData(idx),def=TRACKS[idx],cup=CUPS[clamp(save.cup|0,0,CUPS.length-1)];
  if(Game.built!==idx)buildTrack(idx);placeShowroom();$("statBars").innerHTML="";renderCarPick();
  $("roundLabel").textContent=cup.name+" · ROUND "+((save.track|0)+1)+"/4"+(save.ng?" · NG+"+save.ng:"")+" · CHASSIS "+("◆".repeat(Math.max(0,save.lives))||"—");$("garageMoney").textContent=money(save.money);$("nextName").textContent=def.name;$("nextDesc").textContent=def.desc;$("nextMeta").textContent=def.laps+" laps · "+(d.len/1000).toFixed(2)+" km · lap par "+timef(PAR[idx][1])+" · your best "+timef(save.best[idx]);
- buildPreview(d,def);
+ buildPreview(d,def);showLapRec(idx);
  {const f=[];if(d.ramps.length)f.push(d.ramps.length+" ramp"+(d.ramps.length>1?"s":""));if(d.pits.length)f.push(d.pits.length+" gap"+(d.pits.length>1?"s":""));if(d.tunnels.length)f.push(d.tunnels.length+" tunnel"+(d.tunnels.length>1?"s":""));if(f.length)$("nextMeta").textContent+=" · "+f.join(" · ")}
  $("upgrades").innerHTML=UPGRADES.map(u=>{const lvl=save.up[u.key]|0,top=u.cost.length,max=lvl>=top,cost=max?0:u.cost[lvl];let pips="";for(let i=0;i<top;i++)pips+=`<i class="${i<lvl?"on":""}"></i>`;
   const nx=max?"":upNext(u.key,lvl);
@@ -3291,7 +3332,7 @@ function resume(){if(!Game.paused)return;
   $("pauseScreen").classList.remove("show");
   if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>$("pauseScreen").classList.add("show")});else doResume();   // 3-2-1: Game.paused stays true until the last light turns
 }
-function newGame(){save=Object.assign(freshSave(),{car:save.car,diff:save.diff,autoGas:save.autoGas,muted:save.muted,cam:save.cam,gfx:save.gfx,steer:save.steer,bestScore:save.bestScore,scoreV:save.scoreV});persist();renderGarage();setState("garage")}
+function newGame(){save=Object.assign(freshSave(),{car:save.car,diff:save.diff,autoGas:save.autoGas,muted:save.muted,cam:save.cam,gfx:save.gfx,steer:save.steer,bestScore:save.bestScore,scoreV:save.scoreV,lapPosted:save.lapPosted});persist();renderGarage();setState("garage")}
 
 /* ---------- UI bindings ---------- */
 $("muteBtn").onclick=toggleMute;$("camBtn").onclick=cycleCamera;$("pauseBtn").onclick=pause;
@@ -3311,7 +3352,10 @@ $("chalBtn").onclick=()=>{AudioSys.unlock();AudioSys.confirm();startChallenge()}
 $("autoBtn").onclick=()=>{save.autoGas=!save.autoGas;persist();renderOptions();AudioSys.click()};
 $("steerBtn").onclick=()=>{save.steer=steerMode()==="slide"?"buttons":"slide";persist();applySteerMode();renderOptions();AudioSys.click()};$("ctrlBtn").onclick=()=>{$("controlHelp").style.display=$("controlHelp").style.display==="none"?"block":"none";AudioSys.click()};
 document.querySelectorAll("#diffSeg button").forEach(b=>b.onclick=()=>{save.diff=+b.dataset.d;persist();renderOptions();AudioSys.click()});
-$("boardBtn").onclick=()=>{AudioSys.click();$("boardDiff").dataset.d=save.diff;renderBoard();$("globalTop").innerHTML='<li class="empty">LOADING…</li>';refreshTop($("globalTop"),10);setState("board")};
+$("globalNote").dataset.score=$("globalNote").textContent;
+document.querySelectorAll("#boardTabs button").forEach(b=>b.onclick=()=>{boardTab=b.dataset.t;AudioSys.click();renderBoardLeft()});
+document.querySelectorAll("#lapPick .pk").forEach(b=>b.onclick=()=>{lapSel=(lapSel+ +b.dataset.d+TRACKS.length)%TRACKS.length;AudioSys.click();renderBoardLeft()});
+$("boardBtn").onclick=()=>{AudioSys.click();$("boardDiff").dataset.d=save.diff;boardTab="score";lapSel=globalTrack();renderBoard();renderBoardLeft();setState("board")};
 $("boardBack").onclick=()=>{AudioSys.back();renderTitle();setState("title")};
 document.querySelectorAll("#boardDiff button").forEach(b=>b.onclick=()=>{$("boardDiff").dataset.d=b.dataset.d;renderBoard();AudioSys.click()});
 $("garageBack").onclick=()=>{AudioSys.back();if(Game.built!==globalTrack())placeShowroom();enterTitle()};
@@ -3387,7 +3431,7 @@ if(/[?&]test=1/.test(location.search))window.__G={
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=32"></script>
+  <script src="../arcade-social.js?v=33"></script>
   <script src="../../radio/radio.js?v=21"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;
