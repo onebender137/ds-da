@@ -1656,8 +1656,17 @@ function mergePlain(list){let n=0;const parts=list.map(g=>{const ng=g.index?g.to
  const P=new Float32Array(n*3),Nn=new Float32Array(n*3),Uv=new Float32Array(n*2);let o=0;
  for(const g of parts){if(!g.attributes.normal)g.computeVertexNormals();P.set(g.attributes.position.array,o*3);Nn.set(g.attributes.normal.array,o*3);if(g.attributes.uv)Uv.set(g.attributes.uv.array,o*2);o+=g.attributes.position.count}
  const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(P,3));g.setAttribute("normal",new THREE.BufferAttribute(Nn,3));g.setAttribute("uv",new THREE.BufferAttribute(Uv,2));return g}
-/* knobby tyre: a rounded carcass plus two staggered rows of tread blocks */
-function tyreGeo(r,w){
+/* tyres per class: buggy = staggered pin spikes, truck = chunky paddle blocks,
+   touring = a belted street tyre (no knobs, the tread lives in the rubber texture) */
+function tyreGeo(r,w,kind){
+ if(kind==="street"){const pts=[];const rr=w*.16;pts.push(new THREE.Vector2(r*.66,-w*.5));
+  for(let i=0;i<=6;i++){const a=-Math.PI/2+Math.PI/2*i/6;pts.push(new THREE.Vector2(r-rr+Math.cos(a)*rr,-w*.5+rr+Math.sin(a)*rr))}
+  for(let i=0;i<=6;i++){const a=Math.PI/2*i/6;pts.push(new THREE.Vector2(r-rr+Math.cos(a)*rr,w*.5-rr+Math.sin(a)*rr))}
+  pts.push(new THREE.Vector2(r*.66,w*.5));const car=new THREE.LatheGeometry(pts,36);car.rotateZ(Math.PI/2);return mergePlain([car])}
+ if(kind==="pin"){const pts=[];const rr=w*.42;for(let i=0;i<=10;i++){const a=-Math.PI/2+Math.PI*i/10;pts.push(new THREE.Vector2(r*.9-rr+Math.cos(a)*rr,Math.sin(a)*w*.5))}
+  pts.unshift(new THREE.Vector2(r*.6,-w*.5));pts.push(new THREE.Vector2(r*.6,w*.5));const car=new THREE.LatheGeometry(pts,28);car.rotateZ(Math.PI/2);const parts=[car],K=34;
+  for(let k=0;k<K;k++)for(const row of [-1,0,1]){if(row===0&&k%2)continue;const a=(k+(row?.5*row:0))/K*TAU,b=new THREE.CylinderGeometry(r*.04,r*.055,r*.075,6);b.translate(row*w*.3,r*.9+r*.03,0);b.rotateX(a);parts.push(b)}
+  return mergePlain(parts)}
  const pts=[];const rr=w*.42;for(let i=0;i<=10;i++){const a=-Math.PI/2+Math.PI*i/10;pts.push(new THREE.Vector2(r-rr+Math.cos(a)*rr,Math.sin(a)*w*.5))}
  pts.unshift(new THREE.Vector2(r*.62,-w*.5));pts.push(new THREE.Vector2(r*.62,w*.5));
  const car=new THREE.LatheGeometry(pts,28);car.rotateZ(Math.PI/2);       // lathe axis Y -> axle X
@@ -1670,7 +1679,24 @@ function rimGeo(r,w){const parts=[];const hub=new THREE.CylinderGeometry(r*.2,r*
  const lip=new THREE.TorusGeometry(r*.56,r*.06,6,20);lip.rotateY(Math.PI/2);lip.translate(w*.32,0,0);parts.push(lip);
  for(let k=0;k<6;k++){const s=new THREE.BoxGeometry(w*.12,r*.5,r*.12);s.translate(w*.34,r*.3,0);s.rotateX(k/6*TAU);parts.push(s)}
  const face=new THREE.CylinderGeometry(r*.58,r*.58,w*.08,20);face.rotateZ(Math.PI/2);face.translate(w*.25,0,0);parts.push(face);
+ const nut=new THREE.CylinderGeometry(r*.11,r*.11,w*.16,6);nut.rotateZ(Math.PI/2);nut.translate(w*.46,0,0);parts.push(nut);
  return mergePlain(parts)}
+/* wheel arches: alpha-cut the lofted shell wherever it would sit over a tyre, like a trimmed lexan body */
+function archAlpha(S){const W=256,H=256,c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d"),im=x.createImageData(W,H),P=S.prof,z0=P[0][0],z1=P[P.length-1][0],y0=S.ride+.12;
+ const hAt=z=>{for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1];if(z<=a[0]&&z>=b[0]){const e=(a[0]-z)/(a[0]-b[0]);return lerp(a[2],b[2],e)}}return P[P.length-1][2]};
+ for(let j=0;j<H;j++){const v=1-(j+.5)/H,z=z1+v*(z0-z1),h=hAt(z);for(let i=0;i<W;i++){const u=(i+.5)/W,th=Math.PI*(1-u),y=y0+h*Math.pow(Math.abs(Math.sin(th)),2/S.n);
+   let cut=false;for(const [az,r] of [[S.zf,S.rf],[S.zr,S.rr]]){const R=r+.09,dy=y-r;if(dy<R){const half=Math.sqrt(Math.max(0,R*R-dy*dy));if(Math.abs(z-az)<half&&(u<.32||u>.68))cut=true}}
+   const o=(j*W+i)*4,vv=cut?0:255;im.data[o]=im.data[o+1]=im.data[o+2]=vv;im.data[o+3]=255}}
+ x.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.flipY=true;return t}
+/* carbon weave, tyre rubber, LiPo label: the small textures that make a model read as hardware */
+function carTextures(){
+ TEX.carbon=canvasTex(128,128,(x,W,H)=>{x.fillStyle="#0e0f13";x.fillRect(0,0,W,H);const s=8;for(let j=0;j<H/s;j++)for(let i=0;i<W/s;i++){const g=x.createLinearGradient(i*s,j*s,i*s+((i+j)%2?s:0),j*s+((i+j)%2?0:s));g.addColorStop(0,"#1c1e25");g.addColorStop(.5,"#2c2f38");g.addColorStop(1,"#15161b");x.fillStyle=g;x.fillRect(i*s+.5,j*s+.5,s-1,s-1)}});
+ TEX.carbon.repeat.set(3,3);
+ TEX.rubber=canvasTex(256,64,(x,W,H)=>{x.fillStyle="#1d1d21";x.fillRect(0,0,W,H);for(let i=0;i<2600;i++){x.fillStyle=`rgba(${Math.random()<.5?0:60},${Math.random()<.5?0:60},${Math.random()<.5?0:66},${Math.random()*.25})`;x.fillRect(Math.random()*W,Math.random()*H,1.5,1.5)}
+  x.strokeStyle="rgba(0,0,0,.55)";x.lineWidth=3;for(let i=0;i<W;i+=14){x.beginPath();x.moveTo(i,H*.25);x.lineTo(i+7,H*.5);x.lineTo(i,H*.75);x.stroke()}x.fillStyle="rgba(0,0,0,.6)";x.fillRect(0,H*.46,W,2.5)});
+ TEX.lipo=canvasTex(256,64,(x,W,H)=>{x.fillStyle="#13151c";x.fillRect(0,0,W,H);x.fillStyle="#ff2d95";x.fillRect(0,0,10,H);x.fillStyle="#f4f4f6";x.font="900 22px Orbitron,Impact,sans-serif";x.textBaseline="middle";x.fillText("DSDA",20,H*.36);
+  x.font="700 15px Rajdhani,sans-serif";x.fillStyle="#9fb0d8";x.fillText("7.4V 2S · 5200mAh · 100C LiPo",20,H*.72);x.fillStyle="#00e5ff";x.fillRect(W-40,10,26,H-20)});
+}
 /* coil-over shock: body + spring coils + top eye */
 function shockGeo(L){const parts=[],body=new THREE.CylinderGeometry(.055,.055,L*.62,8);body.translate(0,L*.31,0);parts.push(body);
  for(let k=0;k<7;k++){const c=new THREE.TorusGeometry(.085,.016,4,10);c.rotateX(Math.PI/2);c.translate(0,L*.3+k*L*.085,0);parts.push(c)}
@@ -1680,7 +1706,8 @@ function buildCarGeo(){
  for(const [k,S] of Object.entries(STYLES)){
   S.shell=shellGeo(S.prof,S.n,S.ride+.12);
   S.cabGeo=shellGeo(S.cab,2.2,S.cabY,14);
-  S.tyreF=tyreGeo(S.rf,S.wf);S.tyreR=S.rf===S.rr&&S.wf===S.wr?S.tyreF:tyreGeo(S.rr,S.wr);
+  const tk=k==="buggy"?"pin":k==="touring"?"street":"block";S.tyreF=tyreGeo(S.rf,S.wf,tk);S.tyreR=S.rf===S.rr&&S.wf===S.wr?S.tyreF:tyreGeo(S.rr,S.wr,tk);S.tyreKind=tk;
+  S.archTex=archAlpha(S);
   S.rimF=rimGeo(S.rf,S.wf);S.rimR=S.rf===S.rr&&S.wf===S.wr?S.rimF:rimGeo(S.rr,S.wr);
   S.shock=shockGeo(S.ride+.16);
  }
@@ -1702,6 +1729,12 @@ function buildCarGeo(){
  CG.scoop=new THREE.BoxGeometry(.5,.16,.6);CG.bigNozzle=new THREE.CylinderGeometry(.15,.19,.16,10);CG.bigNozzle.rotateX(Math.PI/2);
  CG.wingHi=new THREE.BoxGeometry(2.0,.06,.66);CG.wingPost=new THREE.BoxGeometry(.06,.6,.09);CG.vent=new THREE.BoxGeometry(.06,.14,.6);
  CG.fender=new THREE.BoxGeometry(.18,.1,.8);
+ // hardware: anodized shock bodies, body posts + clips, LiPo pack, receiver, servo, antenna tube
+ CG.shockBody=new THREE.CylinderGeometry(.075,.075,.3,10);CG.shockBody.translate(0,.2,0);
+ CG.post=new THREE.CylinderGeometry(.035,.035,.22,8);CG.clip=new THREE.TorusGeometry(.06,.012,5,12,Math.PI*1.5);
+ CG.lipo=new THREE.BoxGeometry(.36,.2,1.25);CG.rx=new THREE.BoxGeometry(.22,.14,.28);CG.servo=new THREE.BoxGeometry(.36,.2,.2);
+ CG.tube=new THREE.CylinderGeometry(.022,.022,1.25,6);CG.cap=new THREE.CylinderGeometry(.04,.04,.06,8);
+ CG.screw=new THREE.CylinderGeometry(.03,.03,.02,6);
 }
 /* per-car livery painted onto the shell: base colour, a stripe set, race number, DSDA decal */
 function liveryTex(color,num,style,seed){
@@ -1735,24 +1768,34 @@ const CARMAT={};
 function buildCarMats(){
  BOXMAT.shell=new THREE.MeshPhysicalMaterial({map:TEX.qbox,emissiveMap:TEX.qbox,emissive:0xffffff,emissiveIntensity:.55,transparent:true,opacity:.72,roughness:.15,metalness:.1,clearcoat:1,depthWrite:false});
  BOXMAT.core=new THREE.MeshBasicMaterial({color:0xffe9a8});
- CARMAT.carbon=new THREE.MeshStandardMaterial({color:0x15161c,metalness:.5,roughness:.35});
+ carTextures();
+ CARMAT.carbon=new THREE.MeshPhysicalMaterial({map:TEX.carbon,color:0xffffff,metalness:.35,roughness:.42,clearcoat:.8,clearcoatRoughness:.15});
+ CARMAT.nylon=new THREE.MeshStandardMaterial({color:0x17171b,roughness:.62,metalness:0});
+ CARMAT.white2=new THREE.MeshStandardMaterial({color:0xe9e9e4,roughness:.5});
+ CARMAT.chrome=new THREE.MeshStandardMaterial({color:0xe8ebf0,metalness:1,roughness:.12});
+ CARMAT.lipo=new THREE.MeshStandardMaterial({map:TEX.lipo,roughness:.45,metalness:.1});
+ CARMAT.lipoSide=new THREE.MeshStandardMaterial({color:0x13151c,roughness:.45});
+ CARMAT.wire=new THREE.MeshStandardMaterial({color:0xb01e28,roughness:.5});
+ CARMAT.tube=new THREE.MeshStandardMaterial({color:0x101014,roughness:.35});
  CARMAT.black=new THREE.MeshStandardMaterial({color:0x0c0c10,metalness:.1,roughness:.7});
  CARMAT.alu=new THREE.MeshStandardMaterial({color:0x9aa2b4,metalness:.95,roughness:.25});
- CARMAT.spring=new THREE.MeshStandardMaterial({color:0xd42a3a,metalness:.6,roughness:.3});
+ CARMAT.spring=new THREE.MeshStandardMaterial({color:0xc8ccd4,metalness:.9,roughness:.28});
  CARMAT.white=new THREE.MeshBasicMaterial({color:new THREE.Color(1.1,1.1,1.05)});
  CARMAT.red=new THREE.MeshBasicMaterial({color:new THREE.Color(1.15,.06,.1)});
  CARMAT.bar=new THREE.MeshBasicMaterial({color:new THREE.Color(.62,.68,.74)});
  CARMAT.lens=new THREE.MeshBasicMaterial({color:new THREE.Color(1.2,1.2,1.12)});
  CARMAT.roofLamp=new THREE.MeshBasicMaterial({color:new THREE.Color(.95,.86,.62)});
- CARMAT.tyre=new THREE.MeshStandardMaterial({color:0x1b1b20,roughness:.92,metalness:0});
+ CARMAT.tyre=new THREE.MeshStandardMaterial({map:TEX.rubber,color:0xffffff,roughness:.88,metalness:0});
  CARMAT.glass=new THREE.MeshPhysicalMaterial({color:0x0a121e,metalness:.2,roughness:.05,clearcoat:1,opacity:.9,transparent:true,envMapIntensity:1.4,side:THREE.DoubleSide});
  CARMAT.helmet=new THREE.MeshStandardMaterial({color:0xf2f2f2,metalness:.3,roughness:.3});
 }
 function carMesh(color,style,num,seed){
  const S=STYLES[style||"buggy"],root=new THREE.Group();root.rotation.order="YXZ";const body=new THREE.Group(),chassis=new THREE.Group();root.add(chassis);root.add(body);
  const liv=liveryTex(color,num,style,seed);liv.wrapS=THREE.RepeatWrapping;liv.repeat.x=-1;liv.offset.x=1;   // shell u runs right-to-left seen from the front
- const paint=new THREE.MeshPhysicalMaterial({map:liv,metalness:.35,roughness:.22,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.2,side:THREE.DoubleSide});
- const accent=new THREE.MeshStandardMaterial({color,metalness:.8,roughness:.25});
+ // painted polycarbonate: glossy wet-look clearcoat over a non-metal base, trimmed arches
+ const paint=new THREE.MeshPhysicalMaterial({map:liv,alphaMap:S.archTex,alphaTest:.5,metalness:.08,roughness:.34,clearcoat:1,clearcoatRoughness:.04,envMapIntensity:.85,side:THREE.DoubleSide});
+ const wingPaint=new THREE.MeshPhysicalMaterial({map:liv,metalness:.08,roughness:.34,clearcoat:1,clearcoatRoughness:.04,envMapIntensity:.85,side:THREE.DoubleSide});
+ const accent=new THREE.MeshStandardMaterial({color:new THREE.Color(color).multiplyScalar(.8),metalness:.85,roughness:.3});   // anodized aluminium
  const glowPaint=new THREE.MeshBasicMaterial({color:new THREE.Color(color).multiplyScalar(2.4)});
  const add=(g,m,x,y,z,parent,rx,ry,rz)=>{const q=new THREE.Mesh(g,m);q.position.set(x,y,z);if(rx||ry||rz)q.rotation.set(rx||0,ry||0,rz||0);(parent||body).add(q);q.castShadow=true;return q};
  /* ---- running gear (stays planted) ---- */
@@ -1771,9 +1814,18 @@ function carMesh(color,style,num,seed){
   // A-arm from the chassis edge to the hub, and a shock from the tower to the arm
   const arm=add(CG.arm,CARMAT.black,x*.5,S.ride-.02,z,chassis);arm.scale.x=Math.abs(x);arms.push({m:arm,x,z,r});
   const sh=add(S.shock,CARMAT.spring,x*.74,S.ride-.04,z+(f?-.22:.22),chassis);shocks.push({m:sh,x,r});
+  const sb=add(CG.shockBody,accent,0,0,0,sh);sb.castShadow=false;
  });
+ // electronics on the chassis plate: LiPo pack, receiver box, steering servo, red power lead, plate screws
+ {add(CG.lipo,[CARMAT.lipoSide,CARMAT.lipoSide,CARMAT.lipo,CARMAT.lipoSide,CARMAT.lipoSide,CARMAT.lipoSide],.3,S.ride+.1,-.1,chassis);
+  add(CG.rx,CARMAT.nylon,-.3,S.ride+.07,.35,chassis);add(CG.servo,CARMAT.nylon,0,S.ride+.1,S.zf-.45,chassis);
+  const w1=add(new THREE.CylinderGeometry(.025,.025,.5,5),CARMAT.wire,.12,S.ride+.18,-.75,chassis,Math.PI/2);w1.castShadow=false;
+  for(const [sx,sz] of [[.42,1.4],[-.42,1.4],[.42,-1.4],[-.42,-1.4],[0,.95],[0,-.95]])add(CG.screw,CARMAT.chrome,sx,S.ride-.005,sz,chassis).castShadow=false}
  /* ---- shell (sprung) ---- */
  const shell=add(S.shell,paint,0,0,0);
+ // body posts poking through the shell with R-clips: the tell that this is a hobby-grade RC
+ {const P=S.prof,hAt=z=>{for(let i=0;i<P.length-1;i++){const a=P[i],b2=P[i+1];if(z<=a[0]&&z>=b2[0])return lerp(a[2],b2[2],(a[0]-z)/(a[0]-b2[0]))}return P[P.length-1][2]};
+  for(const [pz,px] of [[S.zf+.1,.22],[S.zr+.25,.26]]){const top=S.ride+.12+hAt(pz)*.92;for(const sg of [1,-1]){add(CG.post,CARMAT.white2,sg*px,top+.05,pz);const c2=add(CG.clip,CARMAT.chrome,sg*px,top+.08,pz,null,0,Math.PI/2,0);c2.castShadow=false}}}
  add(S.cabGeo,CARMAT.glass,0,.0,0);
  if(style==="buggy")add(CG.helmet,CARMAT.helmet,0,S.cabY+.1,-.1);
  add(CG.lightBar,CARMAT.bar,0,S.ride+.32,S.prof[0][0]-.05);
@@ -1785,9 +1837,9 @@ function carMesh(color,style,num,seed){
  {const ww=Math.max(...S.prof.map(q=>q[1])),L=(S.prof[0][0]-S.prof[S.prof.length-1][0])*.62,sill=new THREE.BoxGeometry(.05,.05,L);[-1,1].forEach(sg=>{const q=add(sill,glowPaint,sg*ww*.86,S.ride+.1,(S.prof[0][0]+S.prof[S.prof.length-1][0])/2);q.castShadow=false})}
  // stock wing per style; the TURBO upgrade swaps it for the big one
  const stockWing=[];
- if(S.wing==="tall"){stockWing.push(add(CG.strut,CARMAT.alu,.42,S.ride+.95,-1.55),add(CG.strut,CARMAT.alu,-.42,S.ride+.95,-1.55),add(CG.wingTall,paint,0,S.ride+1.22,-1.62,null,-.12),add(CG.endplate,CARMAT.black,.85,S.ride+1.14,-1.62),add(CG.endplate,CARMAT.black,-.85,S.ride+1.14,-1.62))}
- else if(S.wing==="roof")stockWing.push(add(CG.wingRoof,paint,0,S.ride+1.34,-.55,null,-.1));
- else stockWing.push(add(CG.wingLip,paint,0,S.ride+.78,-1.98,null,-.25));
+ if(S.wing==="tall"){stockWing.push(add(CG.strut,CARMAT.alu,.42,S.ride+.95,-1.55),add(CG.strut,CARMAT.alu,-.42,S.ride+.95,-1.55),add(CG.wingTall,wingPaint,0,S.ride+1.22,-1.62,null,-.12),add(CG.endplate,CARMAT.black,.85,S.ride+1.14,-1.62),add(CG.endplate,CARMAT.black,-.85,S.ride+1.14,-1.62))}
+ else if(S.wing==="roof")stockWing.push(add(CG.wingRoof,wingPaint,0,S.ride+1.34,-.55,null,-.1));
+ else stockWing.push(add(CG.wingLip,wingPaint,0,S.ride+.78,-1.98,null,-.25));
  // pickup flavour: roll bar over the bed, light bar on the cab roof, bed rails
  if(style==="truck"){const tube=new THREE.CylinderGeometry(.05,.05,1,8),bar=(x1,y1,z1,x2,y2,z2)=>{const m=new THREE.Mesh(tube,CARMAT.alu),dx=x2-x1,dy=y2-y1,dz=z2-z1,L=Math.hypot(dx,dy,dz);m.scale.y=L;m.position.set((x1+x2)/2,(y1+y2)/2,(z1+z2)/2);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(dx/L,dy/L,dz/L));m.castShadow=true;body.add(m)};
   const by=S.ride+.12+.70,top=S.ride+.12+1.32;bar(.78,by,-.78,.78,top,-.78);bar(-.78,by,-.78,-.78,top,-.78);bar(.78,top,-.78,-.78,top,-.78);bar(.78,top,-.78,.78,by,-1.35);bar(-.78,top,-.78,-.78,by,-1.35);
@@ -1798,14 +1850,14 @@ function carMesh(color,style,num,seed){
  const flame=noz.map(n=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:TEX.soft,color:0x8fe6ff,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));
   s.scale.set(.9,.9,1);s.position.set(n.position.x,n.position.y,n.position.z-.3);s.material.opacity=0;body.add(s);return s});
  const ant=new THREE.Group();ant.position.set(-.42,S.ride+.5,S.zr+.2);body.add(ant);
- add(CG.rod,CARMAT.black,0,.8,0,ant);add(CG.tip,glowPaint,0,1.6,0,ant);const flag=add(CG.flag,glowPaint,.12,1.52,0,ant);flag.material=glowPaint;
+ add(CG.tube,CARMAT.tube,0,.62,0,ant);add(CG.cap,glowPaint,0,1.26,0,ant);const flag=add(CG.flag,new THREE.MeshStandardMaterial({color,roughness:.6,side:THREE.DoubleSide}),.12,1.16,0,ant);
  /* ---- upgrades ---- */
  const up={motor:[],tires:[],turbo:[]},topY=S.ride+.12+S.prof[3][2];
  up.motor.push(add(CG.scoop,CARMAT.black,0,topY+.04,S.prof[3][0]+.3));
  up.motor.push(add(CG.bigNozzle,glowPaint,.6,S.ride+.34,S.prof[S.prof.length-1][0]),add(CG.bigNozzle,glowPaint,-.6,S.ride+.34,S.prof[S.prof.length-1][0]));
- up.tires.push(add(CG.fender,paint,S.xf+.05,S.ride+.25+S.rf*.8,S.zf),add(CG.fender,paint,-S.xf-.05,S.ride+.25+S.rf*.8,S.zf),add(CG.fender,paint,S.xr+.05,S.ride+.25+S.rr*.8,S.zr),add(CG.fender,paint,-S.xr-.05,S.ride+.25+S.rr*.8,S.zr));
+ up.tires.push(add(CG.fender,wingPaint,S.xf+.05,S.ride+.25+S.rf*.8,S.zf),add(CG.fender,wingPaint,-S.xf-.05,S.ride+.25+S.rf*.8,S.zf),add(CG.fender,wingPaint,S.xr+.05,S.ride+.25+S.rr*.8,S.zr),add(CG.fender,wingPaint,-S.xr-.05,S.ride+.25+S.rr*.8,S.zr));
  up.turbo.push(add(CG.wingPost,CARMAT.alu,.45,S.ride+1.1,-1.6),add(CG.wingPost,CARMAT.alu,-.45,S.ride+1.1,-1.6));
- up.turbo.push(add(CG.wingHi,paint,0,S.ride+1.42,-1.66,null,-.14));
+ up.turbo.push(add(CG.wingHi,wingPaint,0,S.ride+1.42,-1.66,null,-.14));
  up.turbo.push(add(CG.vent,glowPaint,.78,S.ride+.42,-.3),add(CG.vent,glowPaint,-.78,S.ride+.42,-.3));
  Object.values(up).forEach(a=>a.forEach(m=>m.visible=false));
  const under=new THREE.Mesh(CG.under,new THREE.MeshBasicMaterial({map:TEX.soft,color:new THREE.Color(color).multiplyScalar(1.35),transparent:true,opacity:.3,blending:THREE.AdditiveBlending,depthWrite:false}));
@@ -1813,7 +1865,7 @@ function carMesh(color,style,num,seed){
  const blob=new THREE.Mesh(CG.blob,new THREE.MeshBasicMaterial({map:TEX.soft,color:0x000000,transparent:true,opacity:.45,depthWrite:false}));
  blob.rotation.x=-Math.PI/2;blob.position.y=.02;root.add(blob);
  const sg=new THREE.PlaneGeometry(2.5,1);sg.translate(0,.5,0);const sunSh=new THREE.Mesh(sg,new THREE.MeshBasicMaterial({map:TEX.soft,color:0x000000,transparent:true,opacity:.42,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));sunSh.position.y=.025;sunSh.visible=false;root.add(sunSh);
- return{root,body,chassis,wheels,front,arms,shocks,ant,flag,under,flame,blob,sunSh,up,paint,glowPaint,stockWing,S,tailMat,brakeGlow,brk:0,susp:{y:0,vy:0,p:0,vp:0,r:0,vr:0},lastV:0,lastH:0};
+ return{root,body,chassis,wheels,front,arms,shocks,ant,flag,under,flame,blob,sunSh,up,paint,wingPaint,glowPaint,stockWing,S,tailMat,brakeGlow,brk:0,susp:{y:0,vy:0,p:0,vp:0,r:0,vr:0},lastV:0,lastH:0};
 }
 
 function playerExtras(mesh,color){const spot=new THREE.SpotLight(0xcfe8ff,200,40,.5,.6,2);spot.position.set(0,.62,mesh.S.prof[0][0]+.35);const target=new THREE.Object3D();target.position.set(0,.2,14);mesh.root.add(target);spot.target=target;mesh.root.add(spot)}
