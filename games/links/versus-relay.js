@@ -436,6 +436,15 @@
       return;
     }
     var cab = cabinet();
+    // Run41k: cabinet() can return null if window.__lk isn't set yet
+    // (the game hasn't finished loading). Retry after a short delay.
+    // Without this, finishShot never runs and the striker's ball stays
+    // in FLIGHT forever.
+    if (!cab) {
+      console.error('[onShotResult] NO CABINET: window.__lk is null — retrying in 50ms seat=' + m.seat);
+      setTimeout(function () { onShotResult(m); }, 50);
+      return;
+    }
 
     // 1. IMMEDIATE: set both balls to the DO's authoritative restPos.
     //    This unlocks the next striker — the E2E's waitSettled sees
@@ -457,6 +466,7 @@
       // Set phase here where cab is known valid. finishShot handles
       // position, rest, landed, v, AND phase in one place.
       var phase = m.holeResult ? 'DONE' : 'AIM';
+      console.error('[onShotResult] FINISH-CHECK: seat=' + m.seat + ' mySeat=' + V.mySeat + ' cab=' + (cab ? 'yes' : 'null') + ' cab.G=' + (cab.G ? 'yes' : 'null') + ' cab.G.ball=' + (cab.G.ball ? 'yes' : 'null') + ' cab.G.opp=' + (cab.G.opp ? 'yes' : 'null') + ' restPos=' + JSON.stringify(m.restPos));
       if (m.seat === V.mySeat && cab.G.ball) {
         finishShot(cab.G.ball, m.restPos, phase);
         // Update the dry spot so waterDrop() searches from the right location.
