@@ -543,11 +543,12 @@ const SUMMARY_TIME = 2.4;            // between-run summary card (seconds)
 const COUNTDOWN = 2.1;              // 3..2..1 (0.7s each) auto-drop-in at the start of every run
 const PIV = 0.85;                   // rider centre of mass above the wheels: flips pivot here
 
-// Two lines in freestyle: the main kicker, then a step-down lip on the landing runout.
-// Arcade uses line 0 only; freestyle chains line 0 -> line 1 -> summary/retry.
+// Three lines in freestyle: the main kicker, a step-down lip on the landing runout,
+// then a short kicker at the end of the run. Arcade uses line 0 only.
 const LINES = [
   { lipX:54,  landFrom:83.5, landTo:111.9, name:'LINE 1', short:'KICKER' },
-  { lipX:118, landFrom:122,  landTo:Infinity, name:'LINE 2', short:'STEP-DOWN' }
+  { lipX:118, landFrom:122,  landTo:Infinity, name:'LINE 2', short:'STEP-DOWN' },
+  { lipX:156, landFrom:160,  landTo:Infinity, name:'LINE 3', short:'KICKER' }
 ];
 
 // terrain
@@ -560,6 +561,9 @@ function terrainY(x){
   if (x < 112){ const u=(x-84)/28; return 4.6*(1-u*u*(3-2*u)); }   // landing ramp: crest at 84, eases down to ground
   if (x < 118) return 0.8 * ((x - 112) / 6);               // second lip (kicker)
   if (x < 122) return 0.8 * (1 - (x - 118) / 4);           // step-down off the second lip
+  if (x < 150) return 0;                                   // runout
+  if (x < 156) return 0.8 * ((x - 150) / 6);               // third lip (kicker)
+  if (x < 160) return 0.8 * (1 - (x - 156) / 4);           // step-down off the third lip
   return 0;
 }
 function terrainSlope(x){ const e=0.25; let a=x-e, b=x+e; if (x<LIP_X) b=Math.min(b,LIP_X-0.001); if (b-a<0.05) return 0; return (terrainY(b)-terrainY(a))/(b-a); }
@@ -1214,7 +1218,7 @@ function buildGround(){
   }
   trackPrism(-16, 44, 4.2, dirtMat, wallMat);      // drop-in ramp: dirt-topped timber deck
   trackPrism(44, LIP_X, 4.2, dirtMat, dirtMat);    // the dirt kicker
-  trackPrism(84, 160, 4.2, dirtMat, dirtMat);      // landing
+  trackPrism(84, 190, 4.2, dirtMat, dirtMat);      // landing + third runout
 
   /* ---- scaffold under the drop-in deck: posts + cross beams ---- */
   const steel = new THREE.MeshStandardMaterial({ color:0x59616e, roughness:0.6, metalness:0.15 });
