@@ -280,9 +280,6 @@
   #pmovie.out .pm-card{ animation:pmOut .38s ease-in forwards; }
   @keyframes pmIn{ 0%{ opacity:0; transform:scale(.82) translateY(16px); } 100%{ opacity:1; transform:scale(1) translateY(0); } }
   @keyframes pmOut{ 0%{ opacity:1; transform:scale(1); } 100%{ opacity:0; transform:scale(1.08) translateY(-12px); } }
-  #ghostVal{ font-size:10px; font-weight:800; letter-spacing:1.6px; color:#8fe6ff;
-    margin-top:2px; text-shadow:0 1px 4px rgba(0,0,0,.9); }
-  #ghostVal.empty{ color:var(--dim); }
   #hint{ left:14px; bottom:calc(10px + env(safe-area-inset-bottom)); color:rgba(255,255,255,.75); font-size:11px; line-height:1.5;
     text-shadow:0 1px 3px rgba(0,0,0,.8); max-width:46vw; }
   #hint b{ color:var(--gold); }
@@ -657,7 +654,6 @@
   <div class="lbl">SCORE</div>
   <div id="scoreVal">0</div>
   <div id="bestVal" style="display:none">BEST 0</div>
-  <div id="ghostVal" class="ghost-val">GHOST —</div>
   <div id="runScores" class="run-scores"></div>
 </div>
 <div class="hud" id="hudRun" style="display:none">
@@ -1015,7 +1011,6 @@ const S = {
   summaryDuration:SUMMARY_TIME,
   runNumber:1, runScores:[], runEnded:false,
   summaryT:0, lastRun:null,
-  trail:[], lastTrail:0,
   pmT:0, pm:false,
   countdown:0, spaceHeld:false, cueReady:false, cueWarn:false,
   crashT:0, landT:0, crashVel:{x:0,y:0,z:0}, crashAng:{x:0,y:0,z:0}, timeScale:1,
@@ -2607,12 +2602,9 @@ function resetRun(){
   S.crashT = 0; S.landT = 0; S.pedPhase = 0; S.crouch = 0;
   S.score = 0;   // each run's score is fresh — the game total is the tally of all 3
   S.line = 0; S.launchedLine = 0; S.lineScores = [];
-  S.trail = []; S.lastTrail = 0;
   S.pmT = 0; S.pm = false;
   const pmEl = $('pmovie');
   if (pmEl) pmEl.classList.add('hidden');
-  loadGhost(S.mode);
-  updateGhostHud();
   S.cueReady = false; S.cueWarn = false;
   S.summaryDuration = SUMMARY_TIME;
   S.runEnded = false;
@@ -2641,19 +2633,6 @@ function dropIn(){
   track('game_start');
 }
 
-/* ============================== GHOST RUNS ============================== */
-let ghostData = null, ghostScore = 0, ghostMode = '', ghostLine = null, ghostPts = null;
-const GHOST_KEY = m => 'stunts-ghost-' + m;
-function saveGhostRun(){
-  if (!S.lastRun || S.lastRun.kind !== 'clean') return;
-  let best = 0;
-  try { const d = JSON.parse(localStorage.getItem(GHOST_KEY(S.mode)) || 'null'); best = (d && d.score) ? d.score : 0; } catch(e){}
-  if (S.score > best) saveGhost(S.mode, S.score, S.trail);
-}
-function ghostScoreFor(mode){
-  if (ghostMode === mode) return ghostScore;
-  try { const d = JSON.parse(localStorage.getItem(GHOST_KEY(mode)) || 'null'); return (d && d.score) ? d.score : 0; } catch(e){ return 0; }
-}
 /* ============================== DAILY CHALLENGE ============================== */
 function dateKey(d = new Date()){
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -2677,58 +2656,6 @@ function updateDailyInfo(){
   const d = dailyInfo();
   el.innerHTML = 'DAILY · LINE <b>' + (d.line + 1) + '</b> · TARGET <b>' + fmt(d.target) + '</b>' +
     (d.best > 0 ? ' · BEST <span class="daily-best">' + fmt(d.best) + '</span>' : ' · BEST —');
-}
-function ghostColor(m){ if (m === 'freestyle') return 0x7CFF6B; if (m === 'daily') return 0xffd24a; return 0x5ad2ff; }
-function paintGhost(){
-  if (!ghostLine || !ghostPts) return;
-  const raw = (ghostData && ghostData.trail) ? ghostData.trail : [];
-  const pts = raw.map(p => new THREE.Vector3(p[0], p[1], 0));
-  if (!ghostLine.geometry) ghostLine.geometry = new THREE.BufferGeometry();
-  if (!ghostPts.geometry) ghostPts.geometry = new THREE.BufferGeometry();
-  ghostLine.geometry.dispose(); ghostLine.geometry.setFromPoints(pts);
-  ghostPts.geometry.dispose(); ghostPts.geometry.setFromPoints(pts);
-  const c = new THREE.Color(ghostColor(ghostMode));
-  ghostLine.material.color.copy(c); ghostPts.material.color.copy(c);
-  const on = !!ghostData && pts.length > 1;
-  ghostLine.visible = on; ghostPts.visible = on;
-}
-function loadGhost(mode){
-  ghostMode = mode;
-  try {
-    const raw = localStorage.getItem(GHOST_KEY(mode));
-    ghostData = raw ? JSON.parse(raw) : null;
-    ghostScore = (ghostData && Number.isFinite(ghostData.score)) ? ghostData.score : 0;
-  } catch(e){ ghostData = null; ghostScore = 0; }
-  paintGhost(); updateGhostHud();
-}
-function saveGhost(mode, score, trail){
-  const data = { score, trail, date: new Date().toISOString().slice(0,10) };
-  try { localStorage.setItem(GHOST_KEY(mode), JSON.stringify(data)); } catch(e){}
-  if (mode === ghostMode){ ghostData = data; ghostScore = score; paintGhost(); updateGhostHud(); }
-}
-function updateGhostHud(){
-  const el = $('ghostVal');
-  if (!el) return;
-  if (ghostData && ghostScore > 0){
-    el.textContent = 'GHOST ' + fmt(ghostScore);
-    el.classList.remove('empty');
-  } else {
-    el.textContent = 'GHOST —';
-    el.classList.add('empty');
-  }
-}
-function initGhost(){
-  ghostLine = new THREE.Line(new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color:0x5ad2ff, transparent:true, opacity:0.55,
-      blending:THREE.AdditiveBlending, depthWrite:false }));
-  ghostLine.frustumCulled = false; ghostLine.renderOrder = 1; ghostLine.visible = false;
-  scene.add(ghostLine);
-  ghostPts = new THREE.Points(new THREE.BufferGeometry(),
-    new THREE.PointsMaterial({ color:0x5ad2ff, size:0.16, transparent:true, opacity:0.9,
-      blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:true }));
-  ghostPts.frustumCulled = false; ghostPts.renderOrder = 1; ghostPts.visible = false;
-  scene.add(ghostPts);
-  loadGhost(S.mode);
 }
 function chargeStart(){
   if (S.phase !== 'roll') return;
@@ -3121,10 +3048,6 @@ function updateHUD(){
     rel.textContent = mode === 'warn' ? 'PAST LINE' : 'RELEASE!';
     if (hintEl) hintEl.textContent = S.charging ? 'RELEASE ON THE GOLD LINE · 7/8' : 'HOLD TO CHARGE · RELEASE ON THE LINE';
   } else gw.style.display = 'none';
-  const showGhost = !!ghostData && S.phase !== 'menu' && S.phase !== 'over' && S.phase !== 'summary' && S.phase !== 'fade';
-  if (ghostLine) ghostLine.visible = showGhost;
-  if (ghostPts) ghostPts.visible = showGhost;
-  updateGhostHud();
   updateTrickBoard();
 }
 
@@ -3328,8 +3251,6 @@ function advance(dt){
         spawnP(S.x - 0.8, S.y + 0.1, (Math.random()-0.5)*1.6, -S.v*0.25, 1.5+Math.random()*2, (Math.random()-0.5)*2,
           0.4+Math.random()*0.3, 0.45, 0.33, 0.21);
       }
-      // ghost trail sampling — a compact breadcrumb path of this run
-      if (S.time - S.lastTrail > 0.12){ S.trail.push([S.x, S.y]); S.lastTrail = S.time; }
       AU.setRumble(S.v/40);
       const lipX = (LINES[S.line] || LINES[0]).lipX;
       if (S.x >= lipX - 0.4){
@@ -3345,11 +3266,7 @@ function advance(dt){
       S.x += S.vx*dt; S.y += S.vy*dt;
       S.vy -= G*dt;
       S.vx *= (1 - 0.015*dt);
-      // ghost trail sampling — a compact breadcrumb path of this run
-    if (S.phase === 'roll' || S.phase === 'air'){
-      if (S.time - S.lastTrail > 0.12){ S.trail.push([S.x, S.y]); S.lastTrail = S.time; }
-    }
-    // speed lines: subtle bright trail behind the rider while flying fast
+      // speed lines: subtle bright trail behind the rider while flying fast
       const spd = Math.hypot(S.vx, S.vy);
       if (spd > 11 && S.time - lastSpeed > 0.022){
         lastSpeed = S.time;
@@ -3563,8 +3480,6 @@ function showRunSummary(run, score, stats, tally, mode='arcade', isBest=false){
     g.style.animation = '';
   }
   rsConfetti(clean ? (grade === 'S' ? 40 : grade === 'A' ? 30 : grade === 'B' ? 16 : 4) : 0);
-  const gs = ghostScoreFor(S.mode);
-  if (gs > 0) $('rsFoot').textContent += '  ·  GHOST ' + fmt(gs);
   countScore($('rsScore'), score, 900);
   const bar = $('rsBarFill');
   if (bar) bar.style.transform = 'scaleX(0)';
@@ -3609,7 +3524,6 @@ function finishSummary(){
 function endRun(){
   if (S.runEnded) return;
   S.runEnded = true;
-  saveGhostRun();
   if (S.mode === 'daily'){
     const total = S.score;
     const info = dailyInfo();
@@ -4385,7 +4299,6 @@ function boot(){
   buildWorld();
   buildRider();
   buildParticles();
-  initGhost();
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth/window.innerHeight;
