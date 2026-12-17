@@ -710,7 +710,7 @@ body[data-steer="slide"] #pBrake{left:calc(14px + var(--safeL));bottom:calc(16px
   <div class="panel boardPanel">
     <div class="boardHead"><div><div class="brand">PERSONAL BESTS</div><h2 class="boardTitle">LEADERBOARD</h2></div><div class="seg" id="boardDiff" data-d="1"><button data-d="0">ROOKIE</button><button data-d="1">PRO</button><button data-d="2">LEGEND</button></div></div>
     <div class="boardGrid">
-      <div class="boardCol"><div class="boardLabel">🏁 ARCADE TOP 10 · RACE SCORE</div><ol class="topList" id="globalTop"></ol><div class="small" id="globalNote">Race score = finishing position + average speed, scaled by difficulty and New Game+. Every racer at ds-da.ca shares this board.</div></div>
+      <div class="boardCol"><div class="boardLabel">🏁 ARCADE TOP 10 · RACE SCORE</div><ol class="topList" id="globalTop"></ol><div class="small" id="globalNote">SEASON 2 · Race score = finishing position + your race time and best lap against each circuit's par, +500 for breaking your own lap record, scaled by difficulty and New Game+. Every racer at ds-da.ca shares this board.</div></div>
       <div class="boardCol"><div class="boardLabel">YOUR TRACK RECORDS</div><div id="boardRows"></div><div class="small" id="boardNote"></div></div>
     </div>
     <div class="row pfoot" style="justify-content:center"><button class="btn cy" id="boardBack">◂ Back</button></div>
@@ -790,6 +790,7 @@ try{let s=localStorage.getItem(SAVE_KEY);
  save.money=Math.max(0,+save.money||0);save.track=clamp(Math.floor(+save.track||0),0,3);save.lives=clamp(Math.floor(Number.isFinite(+save.lives)?+save.lives:3),0,9);save.diff=clamp(Math.floor(+save.diff||0),0,2);save.cam=clamp(Math.floor(+save.cam||0),0,2);save.station=clamp(Math.floor(+save.station||0),0,4);save.cup=clamp(Math.floor(+save.cup||0),0,3);
  if(save.steer!=="slide"&&save.steer!=="buttons")save.steer=null;
 }}catch(e){save=freshSave()}
+if((save.scoreV|0)<2){save.bestScore=0;save.scoreV=2;try{localStorage.setItem(SAVE_KEY,JSON.stringify(save))}catch(e){}}
 const hasRun=()=>save.money>0||save.track>0||save.cup>0||save.ng>0||Object.values(save.up).some(v=>v>0);
 const cupUnlocked=i=>i===0||!!save.cupsDone[i-1]||save.ng>0;
 const persist=()=>{try{localStorage.setItem(SAVE_KEY,JSON.stringify(save))}catch(e){}};
@@ -2874,7 +2875,7 @@ function resetCar(c,x,z,h,ai){Object.assign(c,{x,z,h,vx:0,vz:0,speed:0,steerIn:0
  c.y=surfaceY(Track.data,p);
  c.mesh.root.position.set(x,c.y,z);c.mesh.root.rotation.y=h;
  if(c.mesh.blob){c.mesh.blob.visible=true;c.mesh.blob.position.y=.02;c.mesh.blob.material.opacity=.45}}
-function resetRace(idx){
+function resetRace(idx){{const pr=recGet(Game.track,save.diff);Game.prevLap=pr&&pr.lap!=null?pr.lap:null}
  if(Game.built!==idx)buildTrack(idx);clearPools();Track.pickups.forEach(p=>{p.active=true;p.respawn=0;p.g.visible=true});Track.cones.forEach(c=>{c.alive=true;c.t=0;c.g.visible=true});
  const D=Track.data,n=cars.length,order=[...Array(n-1).keys()].map(k=>k+1).sort(()=>Math.random()-.5);order.push(0); // the player always starts at the back of the pack
  order.forEach((ci,slot)=>{const lane=(slot%2?1:-1)*D.hw*.3,si=D.N-Math.round((6+Math.floor(slot/2)*8+(slot%2)*3)/D.spacing),s=D.samples[si],c=cars[ci];resetCar(c,s.p.x-s.t.z*lane,s.p.z+s.t.x*lane,s.a,ci!==0);if(ci===0){const st=stats();c.turboN=st.startTurbo;c.missN=st.startMiss;c.oilN=st.startOil}else{c.turboN=1;c.missN=1;c.oilN=1}});
@@ -2891,7 +2892,7 @@ function onLap(c){
  // lap 0 == the car just crossed the line for the first time. The grid sits BEHIND the
  // line, so without this every lap-1 time was inflated by the run-up to the start.
  if(c.lap===0){c.lapStart=Game.raceTime;return}
- if(c.lap>=1&&c.lap<=Track.data.def.laps){const lt=Game.raceTime-c.lapStart;c.lapStart=Game.raceTime;if(c.player&&Game.state==="race"){if(save.best[Game.track]==null||lt<save.best[Game.track]){save.best[Game.track]=lt;persist()}
+ if(c.lap>=1&&c.lap<=Track.data.def.laps){const lt=Game.raceTime-c.lapStart;c.lapStart=Game.raceTime;if(c.best==null||lt<c.best)c.best=lt;if(c.player&&Game.state==="race"){if(save.best[Game.track]==null||lt<save.best[Game.track]){save.best[Game.track]=lt;persist()}
    if(recSubmit(Game.track,save.diff,lt,null).length){toast("★ "+DIFFS[save.diff]+" LAP RECORD "+timef(lt),"gold");AudioSys.record()}if(c.lap<Track.data.def.laps){toast("LAP "+Math.min(c.lap+1,Track.data.def.laps)+"/"+Track.data.def.laps+" · "+timef(lt));AudioSys.lap()}if(c.lap===Track.data.def.laps-1){showBanner("FINAL LAP!","gold",1500);AudioSys.finalLap()}}}
  if(c.lap>=Track.data.def.laps&&!c.finished){c.finished=true;c.finishTime=Game.raceTime;if(c.player)playerFinish()}
 }
@@ -2914,7 +2915,7 @@ function showResults(){
  save.money+=bonus+Game.coins;save.coins+=Game.coins;if(!Game.quick&&pos===1)save.wins++;if(!Game.quick&&!qualified)save.lives--;
  if(!Game.quick&&qualified)sorted.forEach((ci,r)=>{save.cupPts[ci]=(save.cupPts[ci]|0)+([10,7,5,3,2,1][r]||0)});
  persist();Game.results={pos,qualified,bonus};
- const fin=cars[0].finished&&cars[0].finishTime>1,rs=fin?raceScore(pos,cars[0].finishTime):{score:0,avg:0};Game.results.score=rs.score;
+ const fin=cars[0].finished&&cars[0].finishTime>1,rs=fin?raceScore(pos,cars[0].finishTime,cars[0].best,Game.prevLap!=null&&cars[0].best!=null&&cars[0].best<Game.prevLap):{score:0,avg:0};Game.results.score=rs.score;Game.results.rs=rs;
  track('game_over',{position:pos,qualified,final_score:rs.score,level_reached:(save.cup|0)+1,share_extra:ord(pos)+' · '+TRACKS[Game.track].name,
   challenge_q:{t:Game.track,df:save.diff},challenge_label:TRACKS[Game.track].name+' · '+DIFFS[save.diff]});
  const over=!qualified&&save.lives<=0;
@@ -2935,7 +2936,7 @@ function showResults(){
  const sc=Game.results.score,pb=sc>(save.bestScore||0);
  _ncPB=pb; // celebrate() fires a second "NEW PERSONAL BEST" celebration when the count lands
  {const _rs=$("raceScore"),_rw=document.getElementById("raceScoreWrap");_rs._celebrate=celebrate;_rs.classList.remove("counting");_rw&&_rw.classList.remove("burst");if(sc)countUp(_rs,sc,1900);else _rs.textContent="—"}
- $("scoreWhy").textContent=sc?ord(pos)+" · avg "+Math.round(raceScore(pos,cars[0].finishTime).avg)+" km/h · "+DIFFS[save.diff]+(save.ng?" · NG+"+save.ng:"")+(pb?" · PERSONAL BEST":""):"";
+ $("scoreWhy").textContent=sc?ord(pos)+" · race "+parTxt(rs.r)+(cars[0].best?" · best lap "+timef(cars[0].best)+" ("+parTxt(rs.l)+")":"")+(rs.bonus?" · LAP RECORD +500":"")+" · "+DIFFS[save.diff]+(save.ng?" · NG+"+save.ng:"")+(pb?" · PERSONAL BEST":""):"";
  if(pb){save.bestScore=sc;persist()}
  $("initsInput").value=getInits();$("postBtn").disabled=!sc;$("saveMsg").classList.remove("ok");
  // the arcade-board / bests list is HIDDEN unless this race set a new personal best (and there's room — on short viewports the PB message + celebration carry it)
@@ -2996,10 +2997,23 @@ const getInits=()=>{try{return cleanInits(localStorage.getItem(INITS_KEY))}catch
 const setInits=v=>{const i=cleanInits(v);try{localStorage.setItem(INITS_KEY,i)}catch(e){}return i};
 function fetchT(url,opts,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||4500);return fetch(url,Object.assign({signal:c.signal},opts||{})).finally(()=>clearTimeout(t))}
 const POS_PTS=[5000,3500,2500,1500,1000,500];
-function raceScore(pos,time){
- const D=Track.data,avg=D.def.laps*D.len/Math.max(1,time)*4.2,mult=[.8,1,1.25][save.diff]*(1+.1*save.ng);
- return{score:Math.round((POS_PTS[pos-1]||0)+avg*20)*mult|0,avg};
+/* SEASON 2 SCORING (Dec 17 2026). Every circuit has a par: the best race time and best
+   lap the AI field sets on PRO (measured with __G.sim, two runs per track). Pace is
+   scored against par, so a fast run on Kitchen Jump is worth the same as one on Halo
+   Loop, and every tenth you find on a lap shows up on the board.
+     score = (position + 6000·(par/race)^3 + 3000·(lapPar/bestLap)^3 + 500 if you broke
+              your own lap record) × difficulty (0.8 / 1 / 1.25) × (1 + 0.1·NG+)
+   At par in 1st that's 14,000 on PRO; 5% under par adds ~1,400. */
+const PAR=[[140.9,44.58],[104.1,32.92],[156.1,49.3],[162.9,52.28],[108.3,34.82],[126.3,40.32],[100.5,31.6],[137.2,44.18],
+ [110.3,35.32],[121.5,39.38],[148.5,48.25],[112.3,36.05],[77.4,17.72],[108.7,34.18],[111.5,35.95],[88.2,27.78]];
+const SCORE_V=2;
+function raceScore(pos,time,lap,rec){
+ const par=PAR[Game.track]||[time,lap||time],mult=[.8,1,1.25][save.diff]*(1+.1*save.ng),
+  r=clamp(par[0]/Math.max(1,time),0,1.6),l=lap?clamp(par[1]/Math.max(1,lap),0,1.6):0,
+  racePts=6000*r*r*r,lapPts=3000*l*l*l,bonus=rec?500:0;
+ return{score:Math.round(((POS_PTS[pos-1]||0)+racePts+lapPts+bonus)*mult),r,l,par,bonus,avg:Track.data.def.laps*Track.data.len/Math.max(1,time)*4.2};
 }
+const parTxt=r=>{const d=(1-1/r)*100;return Math.abs(d)<.5?"on par":Math.abs(d).toFixed(1)+"% "+(d>0?"under":"over")+" par"};
 const Board={
  lastPosted:0,
  async submit(score){
@@ -3177,7 +3191,7 @@ function upNext(k,l){const a=stats(),U=Object.assign({},save.up,{[k]:l+1}),b=sta
 function renderGarage(){
  const idx=globalTrack(),d=trackData(idx),def=TRACKS[idx],cup=CUPS[clamp(save.cup|0,0,CUPS.length-1)];
  if(Game.built!==idx)buildTrack(idx);placeShowroom();$("statBars").innerHTML="";renderCarPick();
- $("roundLabel").textContent=cup.name+" · ROUND "+((save.track|0)+1)+"/4"+(save.ng?" · NG+"+save.ng:"")+" · CHASSIS "+("◆".repeat(Math.max(0,save.lives))||"—");$("garageMoney").textContent=money(save.money);$("nextName").textContent=def.name;$("nextDesc").textContent=def.desc;$("nextMeta").textContent=def.laps+" laps · "+(d.len/1000).toFixed(2)+" km · record "+timef(save.best[idx]);
+ $("roundLabel").textContent=cup.name+" · ROUND "+((save.track|0)+1)+"/4"+(save.ng?" · NG+"+save.ng:"")+" · CHASSIS "+("◆".repeat(Math.max(0,save.lives))||"—");$("garageMoney").textContent=money(save.money);$("nextName").textContent=def.name;$("nextDesc").textContent=def.desc;$("nextMeta").textContent=def.laps+" laps · "+(d.len/1000).toFixed(2)+" km · lap par "+timef(PAR[idx][1])+" · your best "+timef(save.best[idx]);
  buildPreview(d,def);
  {const f=[];if(d.ramps.length)f.push(d.ramps.length+" ramp"+(d.ramps.length>1?"s":""));if(d.pits.length)f.push(d.pits.length+" gap"+(d.pits.length>1?"s":""));if(d.tunnels.length)f.push(d.tunnels.length+" tunnel"+(d.tunnels.length>1?"s":""));if(f.length)$("nextMeta").textContent+=" · "+f.join(" · ")}
  $("upgrades").innerHTML=UPGRADES.map(u=>{const lvl=save.up[u.key]|0,top=u.cost.length,max=lvl>=top,cost=max?0:u.cost[lvl];let pips="";for(let i=0;i<top;i++)pips+=`<i class="${i<lvl?"on":""}"></i>`;
@@ -3273,7 +3287,7 @@ function resume(){if(!Game.paused)return;
   $("pauseScreen").classList.remove("show");
   if(window.DSDACountdown&&DSDACountdown.start)DSDACountdown.start({onDone:doResume,onCancel:()=>$("pauseScreen").classList.add("show")});else doResume();   // 3-2-1: Game.paused stays true until the last light turns
 }
-function newGame(){save=Object.assign(freshSave(),{car:save.car,diff:save.diff,autoGas:save.autoGas,muted:save.muted,cam:save.cam,gfx:save.gfx,steer:save.steer,bestScore:save.bestScore});persist();renderGarage();setState("garage")}
+function newGame(){save=Object.assign(freshSave(),{car:save.car,diff:save.diff,autoGas:save.autoGas,muted:save.muted,cam:save.cam,gfx:save.gfx,steer:save.steer,bestScore:save.bestScore,scoreV:save.scoreV});persist();renderGarage();setState("garage")}
 
 /* ---------- UI bindings ---------- */
 $("muteBtn").onclick=toggleMute;$("camBtn").onclick=cycleCamera;$("pauseBtn").onclick=pause;
