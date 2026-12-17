@@ -3184,6 +3184,8 @@ function netConnect(){if(NET.ws)try{NET.ws.close()}catch(e){}
 function netSend(o){if(NET.ws&&NET.ws.readyState===1)NET.ws.send(JSON.stringify(o))}
 function netQ(o){if(NET.q.length<40)NET.q.push(o)}
 function netMsg(m){
+ // the DO now sends the full seat map on presence + lobby frames (occupancy, not liveness)
+ if(m.seats&&m.t!=="room"&&typeof m.seats==="object")NET_SEATS.forEach(sd=>{if(sd in m.seats)NET.seats[sd]=m.seats[sd]||null});
  switch(m.t){
   case "room":NET.inRoom=true;NET.seat=m.seat;NET.code=m.code||NET.code;NET.host=m.host||"A";
    if(m.seats)NET_SEATS.forEach(sd=>{NET.seats[sd]=m.seats[sd]||null});
@@ -3193,7 +3195,7 @@ function netMsg(m){
   case "opp_left":if(m.seat)NET.seats[m.seat]=null;toast("🌐 A racer left the room");if(m.seat&&NET.racing){const ci=NET.seatCar[m.seat];if(ci!=null)cars[ci].netGone=true}netRenderRoom();break;
   case "lobby":NET.ready=m.ready||{};if(m.host)NET.host=m.host;
    // without seat ids on join/leave, the ready map + head count keep the roster honest
-   if(m.humans!=null){const filled=NET_SEATS.filter(sd=>NET.seats[sd]);if(filled.length>m.humans)filled.filter(sd=>sd!==NET.seat&&!NET.ready[sd]).slice(0,filled.length-m.humans).forEach(sd=>NET.seats[sd]=null)}
+   if(m.humans!=null&&!m.seats){const filled=NET_SEATS.filter(sd=>NET.seats[sd]);if(filled.length>m.humans)filled.filter(sd=>sd!==NET.seat&&!NET.ready[sd]).slice(0,filled.length-m.humans).forEach(sd=>NET.seats[sd]=null)}
    netRenderRoom();break;
   case "host":NET.host=m.host;if(m.host===NET.seat)toast("👑 You're the host now");netRenderRoom();break;
   case "start":netBegin(m);break;
