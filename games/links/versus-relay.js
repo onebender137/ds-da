@@ -423,7 +423,7 @@
     // and stored. Carries the input (for animation), restPos (authoritative),
     // and full game state (turn, hole, strokes).
     var oldSeq = V.syncedSeq;
-    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' shotSeq=' + m.shotSeq + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole + ' syncedSeq=' + oldSeq);
+    console.error('[onShotResult] seat=' + m.seat + ' shotN=' + (m.shot && m.shot.shotN) + ' shotSeq=' + m.shotSeq + ' restPos=' + JSON.stringify(m.restPos) + ' turn=' + m.turn + ' hole=' + m.hole + ' syncedSeq=' + oldSeq + ' lastPos=' + JSON.stringify(m.lastPos));
     //
     // RULE: game state moves the instant shot_result arrives. Playback is
     // for show only — it animates the ball toward restPos and can be cut
@@ -499,11 +499,20 @@
     // fields into V.state without replacing the full state (which can drop
     // hole/pin fields) and without touching stateStamp (which hides the
     // staleness force_recon checks). Run41d/e: V.state stayed 0.
-    if (V.state) {
-      if (m.shotSeq !== undefined) V.state.shotSeq = m.shotSeq;
-      if (m.lastPos) V.state.lastPos = m.lastPos;
-      if (m.turn !== undefined) V.state.turn = m.turn;
-      if (m.hole !== undefined) V.state.hole = m.hole;
+    // Run41h: V.state was null (applyState never ran), so the merge
+    // skipped and V.state.turn stayed null. Initialize V.state if needed.
+    if (!V.state) V.state = {};
+    if (m.shotSeq !== undefined) V.state.shotSeq = m.shotSeq;
+    if (m.lastPos) V.state.lastPos = m.lastPos;
+    if (m.turn !== undefined) V.state.turn = m.turn;
+    if (m.hole !== undefined) V.state.hole = m.hole;
+    // Run41h: G.vs.myTurn must be updated even if applyState bailed
+    // (m.hole undefined). Without this, the watcher's swing gate
+    // (index.html:2828) uses a stale myTurn and allows a swing
+    // on the wrong turn.
+    var cabMT = cabinet();
+    if (cabMT && cabMT.G && cabMT.G.vs && m.turn !== undefined) {
+      cabMT.G.vs.myTurn = (m.turn === V.mySeat);
     }
     // 4. ADVANCE PHASE: resyncHole skips when syncedSeq matches (set above),
     //    so the phase never leaves 'FLIGHT'. Move it now:
@@ -607,6 +616,7 @@
         // lastPos when available, fall back to G.lastShot.
         if (b) {
           var pos = (m.lastPos && m.lastPos[V.mySeat]) || (G.lastShot ? { x: G.lastShot.x, y: G.lastShot.y, z: G.lastShot.z } : null);
+          console.error('[onReject] restoring ball to ' + JSON.stringify(pos) + ' (lastPos=' + JSON.stringify(m.lastPos) + ' mySeat=' + V.mySeat + ' G.lastShot=' + (G.lastShot ? G.lastShot.toArray() : 'null') + ')');
           finishShot(b, pos, G.phase === 'DONE' ? null : 'AIM');
         }
       }
