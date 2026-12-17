@@ -421,6 +421,13 @@
     // 1. IMMEDIATE: set both balls to the DO's authoritative restPos.
     //    This unlocks the next striker — the E2E's waitSettled sees
     //    rest=true and moves on. Playback (below) is cosmetic.
+    // NaN guard: log loudly if restPos is missing a coordinate.
+    if (m.restPos) {
+      if (!Number.isFinite(m.restPos.x) || !Number.isFinite(m.restPos.y) || !Number.isFinite(m.restPos.z)) {
+        console.error('[onShotResult] BAD restPos: ' + JSON.stringify(m.restPos) + ' seat=' + m.seat + ' — dropping');
+        return;
+      }
+    }
     if (cab && cab.G && m.restPos) {
       if (m.seat === V.mySeat && cab.G.ball) {
         cab.G.ball.p.set(m.restPos.x, m.restPos.y, m.restPos.z);
@@ -491,12 +498,14 @@
             if (c2.G) c2.G.phase = 'AIM';
           }
         }, 500);
-      } else if (m.turn === V.mySeat) {
+      } else {
+        // Always move out of FLIGHT. If it's my turn, 'AIM' unlocks the
+        // swing. If it's not my turn, 'AIM' is the watching state — controls
+        // are gated by G.vs.myTurn (set by applyState above), so the watcher
+        // can't swing even though the phase says AIM. Leaving the phase at
+        // FLIGHT made the screen think a ball was still in the air.
         cab2.G.phase = 'AIM';
       }
-      // Watcher: phase stays as-is (FLIGHT → will be overridden by the
-      // next shot_result). Controls are gated by G.vs.myTurn (set by
-      // applyState above), so the watcher's swing UI is already off.
     }
     if (m.holeResult) {
       var w = m.holeResult.winner;
