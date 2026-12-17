@@ -112,11 +112,11 @@
        hold A = mouse button (press / drag / release, menus too). dpad: 'cursor'
        nudges the cursor; 'keys' sends arrows like phase 1. */
     stunts: {
-      menus: ['#menu', '#boardOverlay', '#gameover', '#pause'],
+      menus: ['#menu', '#boardOverlay', '#gameover', '#pause', '#runSummary'],
       // keys only (Escape = quit to menu here, so B is a trick, never Escape)
       stick: 'all', A: 'space', X: 'a', Y: 'w', B: 's', RB: 'd', LB: 'r', BACK: 't', START: 'p',
       pause: '#pauseBtn',
-      confirm: ['#goAgain', '#startBtn', '#pause-resume']
+      confirm: ['#goAgain', '#startBtn', '#pause-resume', '#rsRetry', '#rsMenu', '#rsShare']
     },
     'angry-nerds': {
       menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
