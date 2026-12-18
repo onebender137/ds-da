@@ -135,12 +135,13 @@ export function createAudio(){
   }
 
   // ---------- engines ----------
-  function makeEngine(vol){
+  function makeEngine(vol, tune = 1){
     if (!AC) return null;
-    const e = { vol, rpm:IDLE, rpmV:0, load:0, cut:0, gear:1, gainNode:gain(0), pan:AC.createStereoPanner ? AC.createStereoPanner() : null, layers:[], lastDist:null, shiftT:0 };
+    const e = { vol, tune, rpm:IDLE, rpmV:0, load:0, cut:0, gear:1, gainNode:gain(0), pan:AC.createStereoPanner ? AC.createStereoPanner() : null, layers:[], lastDist:null, shiftT:0 };
     const tone = filt('lowpass', 6000, 0.6); e.tone = tone;
     if (e.pan){ e.gainNode.connect(e.pan).connect(tone); } else e.gainNode.connect(tone);
     tone.connect(bus);
+    e.wet = gain(0); tone.connect(e.wet).connect(verbIn);   // far bikes are heard more through the venue than direct
     engBufs.forEach((pair, i) => {
       const lay = { base:LAYERS[i], on:null, off:null };
       ['on', 'off'].forEach((k, j) => {
@@ -176,6 +177,7 @@ export function createAudio(){
       if (st.throttle < 0.2) target = Math.max(IDLE, target * 0.96);
     }
     if (st.boost) target = Math.min(REDLINE, target * 1.06 + 300);
+    if (st.slide && !st.air) target = Math.min(REDLINE, target * 1.1 + 500);   // rear tyre spinning up in a slide
     // rpm follows like a flywheel: fast up when free, slower when loaded
     const k = st.air ? 9 : 7;
     e.rpm += (target - e.rpm) * Math.min(1, k * dt);
@@ -184,7 +186,7 @@ export function createAudio(){
     e.load += (load - e.load) * Math.min(1, 14 * dt);
     // doppler (rivals only)
     const dop = pos && pos.vRel != null ? clamp(1 + pos.vRel / 340, 0.85, 1.15) : 1;
-    const rpm = e.rpm * dop;
+    const rpm = e.rpm * dop * e.tune;
     // equal-power crossfade between adjacent layers in log-rpm
     const lr = Math.log(rpm);
     e.layers.forEach((lay, i) => {
@@ -199,10 +201,13 @@ export function createAudio(){
         node.g.gain.setTargetAtTime(w * Math.sqrt(lv), t, 0.018);
       }
     });
-    const level = e.vol * (pos ? clamp(9 / Math.max(3, pos.dist), 0, 1) : 1) * (st.crashed ? 0.35 : 1) * (0.75 + 0.25 * e.load + (st.boost ? 0.2 : 0));
+    // distance: ~inverse-square-ish falloff past 4 m (a bike 10 m away is ~13 dB under yours, 40 m ~29 dB), silent past 160 m
+    const att = pos ? Math.pow(4 / Math.max(4, pos.dist), 1.35) * clamp((160 - pos.dist) / 40, 0, 1) : 1;
+    const level = e.vol * att * (st.crashed ? 0.35 : 1) * (0.75 + 0.25 * e.load + (st.boost ? 0.2 : 0));
     e.gainNode.gain.setTargetAtTime(level, t, 0.03);
-    // distant bikes lose their top end
-    e.tone.frequency.setTargetAtTime(pos ? clamp(9000 - pos.dist * 90, 1400, 9000) : 7500 + (st.boost ? 1500 : 0), t, 0.05);
+    e.wet.gain.setTargetAtTime(pos ? e.vol * clamp(pos.dist / 60, 0.05, 0.6) * clamp((160 - pos.dist) / 40, 0, 1) * 0.5 : 0.02, t, 0.08);
+    // air soaks up the top end with distance
+    e.tone.frequency.setTargetAtTime(pos ? clamp(9000 * Math.pow(6 / Math.max(6, pos.dist), 0.75), 900, 9000) : 7500 + (st.boost ? 1500 : 0), t, 0.05);
     if (e.pan && pos) e.pan.pan.setTargetAtTime(clamp(pos.pan, -0.9, 0.9), t, 0.04);
   }
   function silence(e){ if (e && AC) e.gainNode.gain.setTargetAtTime(0, AC.currentTime, 0.08); }
@@ -214,7 +219,8 @@ export function createAudio(){
     const on = p.riding && !p.air;
     roll.g.gain.setTargetAtTime(on ? (0.05 + p.v * 0.006) * (p.grass ? 1.3 : 1) + p.slide * 0.08 : 0, t, 0.05);
     roll.f.frequency.setTargetAtTime(p.grass ? 300 : 380 + p.v * 14, t, 0.08);
-    roost.g.gain.setTargetAtTime(on ? clamp(p.accel * 0.006, 0, 0.035) + p.slide * 0.05 + (p.boost ? 0.02 : 0) : 0, t, 0.06);
+    roost.g.gain.setTargetAtTime(on ? clamp(p.accel * 0.006, 0, 0.035) + p.slide * 0.05 + (p.drift ? 0.07 : 0) + (p.boost ? 0.02 : 0) : 0, t, 0.06);
+    roost.f.frequency.setTargetAtTime(p.drift ? 1500 : 2400, t, 0.08);
     wind.g.gain.setTargetAtTime(p.riding ? (p.air ? 0.05 + p.v * 0.004 : p.v * 0.002) + (p.boost ? 0.05 : 0) : 0, t, 0.12);
     wind.f.frequency.setTargetAtTime(500 + p.v * 30, t, 0.2);
     // crowd swells
@@ -273,6 +279,8 @@ export function createAudio(){
     boom: () => { if (!AC) return; osc('sine', 55, 0.005, 0.5, 1.1, { slide:0.5 }); noise('lowpass', 400, 0.7, 0.005, 0.35, 1.0, { buf:pink, dest:verbIn }); noise('highpass', 3500, 0.5, 0.15, 0.06, 0.8, { at:now() + 0.15 }); },
     whoosh: v => { if (!AC) return; noise('bandpass', 600, 1.2, 0.05, 0.08 * v, 0.35, { sweep:2.5 }); },
     shift: () => { if (!AC) return; noise('bandpass', 1500, 4, 0.001, 0.03, 0.03); },
+    slide: lvl => { if (!AC) return; noise('bandpass', 500, 1.1, 0.03, 0.12 + lvl * 0.05, 0.5 + lvl * 0.1, { sweep:4 }); osc('sine', 80, 0.005, 0.18 + lvl * 0.05, 0.3, { slide:0.5 }); if (lvl >= 2) bell(1760 + lvl * 220, 0.05); },
+    splat: v => { if (!AC) return; noise('lowpass', 700, 1.2, 0.002, 0.16 * v, 0.12, { buf:pink, sweep:0.4 }); noise('bandpass', 2200, 3, 0.001, 0.05 * v, 0.06); },
     voice: (n, force) => { if (!AC) return; const t = performance.now(); if (!force && t - lastVo < 4000) return; if (sample('vo_' + n, 0.7, 1, 0.3)) lastVo = t; }
   };
 

@@ -1,6 +1,6 @@
 /* TRACK MX — dirt bike + rider models, IK posing, tricks, crash tumble */
 import * as THREE from 'three';
-import { lerp, clamp, mergeGeos, M4 } from './core.js?v=1';
+import { lerp, clamp, mergeGeos, M4 } from './core.js?v=2';
 
 const V2 = (x, y) => new THREE.Vector2(x, y);
 function smoothShape(pts, n = 44){

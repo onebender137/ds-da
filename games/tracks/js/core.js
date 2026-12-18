@@ -70,7 +70,7 @@ export const TRACKS = [
     elev:[[2.2,1,0.6],[1.1,2,2.1]], elevBase:3.5,
     features:[['rollers',26,6,5,0.55,'WHOOPS'],['rollers',186,3,8,0.8,'ROLLERS'],['table',334,8,13,12,2.4,'TABLETOP'],['double',455,8,11,2.4,11,2.2,'DOUBLE'],['table',578,9,15,14,3.0,'BIG TABLE']],
     terrain:{ hills:26, rim:40 },
-    medals:{ gold:109, silver:115, bronze:122 }
+    medals:{ gold:105, silver:111, bronze:119 }
   },
   {
     id:'canyon', name:'RED CANYON', tag:'SUNSET · DESERT · BIG AIR', theme:'canyon', laps:2, hw:4.0, designV:19,
@@ -78,7 +78,7 @@ export const TRACKS = [
     elev:[[3.2,1,0.3],[1.6,3,1.2]], elevBase:5,
     features:[['rollers',36,3,9,0.8,'ROLLERS'],['table',440,9,16,14,3.2,'MESA TABLE'],['double',492,8,12,2.4,11,2.4,'DOUBLE'],['rollers',608,6,5,0.6,'WHOOPS'],['double',746,9,14,2.6,12,2.8,'TRIPLE'],['table',806,9,14,13,3.0,'TABLETOP']],
     terrain:{ hills:18, rim:30 },
-    medals:{ gold:92, silver:97, bronze:104 }
+    medals:{ gold:89, silver:94, bronze:101 }
   },
   {
     id:'stadium', name:'NIGHT STADIUM', tag:'SUPERCROSS · UNDER THE LIGHTS', theme:'stadium', laps:3, hw:3.6, designV:16,
@@ -86,7 +86,7 @@ export const TRACKS = [
     elev:[[0.3,1,0]], elevBase:0.6,
     features:[['table',44,7,9,9,1.8,'TABLETOP'],['double',142,8,14,2.4,10,2.6,'TRIPLE'],['rollers',248,8,5,0.6,'WHOOPS'],['rollers',356,3,7,1.1,'RHYTHM'],['double',392,8,11,2.4,10,2.2,'DOUBLE'],['rollers',476,2,8,0.7,'ROLLERS']],
     terrain:{ hills:0, rim:0 },
-    medals:{ gold:85, silver:89, bronze:95 }
+    medals:{ gold:80, silver:85, bronze:91 }
   }
 ];
 export const trackById = id => TRACKS.find(t => t.id === id) || TRACKS[0];

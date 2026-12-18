@@ -118,11 +118,11 @@
       pause: '#pauseBtn',
       confirm: ['#goAgain', '#startBtn', '#pause-resume', '#rsRetry', '#rsMenu', '#rsShare']
     },
-    // TRACK MX: stick steers on the ground, picks the trick / leans in the air (↑ superman, ↓ heel clicker, ←/→ whip)
+    // TRACK MX: stick steers on the ground, picks the trick / leans in the air (↑ superman, ↓ heel clicker, ←/→ whip); LB = power slide
     tracks: {
       menus: ['#menu', '#summary', '#pause', '#howto', '#settings'],
       stick: 'all',
-      A: 'space', RT: 'space', X: 'e', RB: 'e', LT: 'down', Y: 'c',
+      A: 'space', RT: 'space', X: 'e', RB: 'e', LB: 'shift', LT: 'down', Y: 'c',
       B: 'esc',
       pause: '#pauseBtn',
       confirm: ['#sumNext', '#sumRetry', '#resumeBtn', '#howClose', '#setClose', '#startBtn']

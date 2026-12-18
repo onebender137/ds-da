@@ -1,13 +1,14 @@
 /* TRACK MX — game: physics, AI, race flow, HUD, coach, audio, camera */
 import * as THREE from 'three';
-import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from './core.js?v=1';
-import { buildWorld } from './world.js?v=1';
-import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=1';
-import { createAudio } from './audio.js?v=1';
+import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from './core.js?v=2';
+import { buildWorld, THEMES } from './world.js?v=2';
+import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=2';
+import { createAudio } from './audio.js?v=2';
 
 const $ = id => document.getElementById(id);
 const CRUISE = 20.5, VMAX = 27, VBOOST = 32, CHARGE_T = 0.45, MU = 15, MU_GRASS = 10, BOOST_MAX = 5, ASSIST_FF = 0.55;
 const FIX = 1 / 120;
+const DRIFT_GRIP = 1.45;   // a committed power slide holds a tighter line than rolling through
 const LANDLOG = [];
 
 /* ---------------- settings ---------------- */
@@ -78,6 +79,106 @@ function makeParticles(N, additive){
     }
   };
 }
+/* mud clods: little lumps of dirt flung off the rear tyre, they arc, bounce once and sit in the dirt for a bit */
+function makeMud(N){
+  const geo = new THREE.IcosahedronGeometry(1, 0), P = geo.attributes.position;
+  for (let i = 0; i < P.count; i++){ const x = P.getX(i), y = P.getY(i), z = P.getZ(i); const h = Math.abs(Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453) % 1; const k = 0.7 + h * 0.55; P.setXYZ(i, x * k, y * k * 0.75, z * k); }
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ color:0x4a3220, roughness:0.92, metalness:0, flatShading:true });
+  const mesh = new THREE.InstancedMesh(geo, mat, N); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.castShadow = false; scene.add(mesh);
+  const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3), rot = new Float32Array(N * 3), spin = new Float32Array(N * 3), sc = new Float32Array(N), life = new Float32Array(N), gnd = new Float32Array(N), state = new Uint8Array(N);
+  const o = new THREE.Object3D(); o.scale.set(0, 0, 0); o.updateMatrix(); const zero = o.matrix.clone();
+  for (let i = 0; i < N; i++) mesh.setMatrixAt(i, zero);
+  let head = 0, dirty = true;
+  return {
+    mesh,
+    get alive(){ let n = 0; for (let i = 0; i < N; i++) if (state[i]) n++; return n; },
+    color(c){ mat.color.set(c); },
+    emit(x, y, z, vx, vy, vz, size, ground){
+      const i = head; head = (head + 1) % N;
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; vel[i * 3] = vx; vel[i * 3 + 1] = vy; vel[i * 3 + 2] = vz;
+      for (let k = 0; k < 3; k++){ rot[i * 3 + k] = Math.random() * 6; spin[i * 3 + k] = (Math.random() - 0.5) * 24; }
+      sc[i] = size; life[i] = 2.2 + Math.random() * 1.8; gnd[i] = ground; state[i] = 1;
+    },
+    update(dt){
+      if (dt <= 0 && !dirty) return;
+      dirty = false;
+      for (let i = 0; i < N; i++){
+        if (!state[i]) continue;
+        life[i] -= dt;
+        if (life[i] <= 0){ state[i] = 0; mesh.setMatrixAt(i, zero); dirty = true; continue; }
+        const j = i * 3;
+        if (state[i] === 1){
+          vel[j + 1] -= G * dt; const dr = 1 - Math.min(1, 0.6 * dt); vel[j] *= dr; vel[j + 2] *= dr;
+          pos[j] += vel[j] * dt; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += vel[j + 2] * dt;
+          rot[j] += spin[j] * dt; rot[j + 1] += spin[j + 1] * dt; rot[j + 2] += spin[j + 2] * dt;
+          if (pos[j + 1] <= gnd[i] + sc[i] * 0.3){
+            pos[j + 1] = gnd[i] + sc[i] * 0.3;
+            if (vel[j + 1] < -3 && Math.random() < 0.4){ vel[j + 1] *= -0.25; vel[j] *= 0.4; vel[j + 2] *= 0.4; spin[j] *= 0.5; spin[j + 2] *= 0.5; }
+            else { state[i] = 2; life[i] = Math.min(life[i], 1.6 + Math.random() * 1.6); }
+          }
+        }
+        const f = Math.min(1, life[i] / 0.5), sq = state[i] === 2 ? 0.45 : 1;
+        o.position.set(pos[j], pos[j + 1], pos[j + 2]); o.rotation.set(rot[j], rot[j + 1], rot[j + 2]);
+        o.scale.set(sc[i] * f, sc[i] * f * sq, sc[i] * f); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); dirty = true;
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  };
+}
+const mud = makeMud(LOWFX ? 260 : 700);
+function mudBurst(r, n, power = 1){
+  if (botFn || !r.mesh) return;
+  const p = r.mesh.position; if (p.distanceTo(camera.position) > 80) return;
+  const g = r.st ? T.groundY(r.st.sTot, r.st.d) : p.y;
+  for (let k = 0; k < (LOWFX ? n / 2 : n); k++){
+    const a = Math.random() * Math.PI * 2, sp = (1.5 + Math.random() * 4) * power;
+    mud.emit(p.x + (Math.random() - 0.5) * 0.8, g + 0.15, p.z + (Math.random() - 0.5) * 0.8, Math.cos(a) * sp, (2 + Math.random() * 4) * power, Math.sin(a) * sp, 0.05 + Math.random() * 0.11, g);
+  }
+}
+
+/* goggle mud: riding in someone's roost splatters the lens */
+const lens = { el:$('mud'), ctx:$('mud').getContext('2d'), list:[], w:0, h:0 };
+function lensResize(){ const k = Math.min(1, 900 / Math.max(innerWidth, innerHeight)); lens.w = lens.el.width = Math.round(innerWidth * k); lens.h = lens.el.height = Math.round(innerHeight * k); }
+lensResize(); addEventListener('resize', lensResize);
+function lensSplat(power = 1){
+  if (settings.lensMud === false || lens.list.length > 14) return;
+  const R0 = (14 + Math.random() * 26) * power * (lens.w / 900), S = Math.ceil(R0 * 5);
+  const c = document.createElement('canvas'); c.width = S; c.height = S; const g = c.getContext('2d'), cx = S / 2, cy = S / 2;
+  const dir = Math.random() * Math.PI * 2;   // the clod's travel direction: droplets streak along it
+  if ('filter' in g) g.filter = `blur(${Math.max(1, R0 * 0.06).toFixed(1)}px)`;   // mud on goggles is out of focus
+  const body = (a) => { const gr = g.createRadialGradient(cx, cy, R0 * 0.1, cx, cy, R0 * 1.2); gr.addColorStop(0, `rgba(52,34,20,${a})`); gr.addColorStop(0.75, `rgba(74,50,30,${a * 0.9})`); gr.addColorStop(1, `rgba(96,70,44,${a * 0.35})`); return gr; };
+  // main blob: smooth irregular outline
+  const pts = []; for (let k = 0; k < 14; k++){ const a = k / 14 * Math.PI * 2, stretch = 1 + 0.35 * Math.cos(a - dir); pts.push([cx + Math.cos(a) * R0 * stretch * (0.8 + Math.random() * 0.35), cy + Math.sin(a) * R0 * stretch * (0.8 + Math.random() * 0.35)]); }
+  g.fillStyle = body(0.9); g.beginPath();
+  for (let k = 0; k < pts.length; k++){ const p0 = pts[k], p1 = pts[(k + 1) % pts.length]; const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2; if (!k) g.moveTo(mx, my); else g.quadraticCurveTo(p0[0], p0[1], mx, my); }
+  g.quadraticCurveTo(pts[0][0], pts[0][1], (pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2); g.fill();
+  // spray droplets fanned along the travel direction, shrinking with distance
+  g.fillStyle = 'rgba(60,40,24,0.85)';
+  for (let k = 0; k < 14; k++){ const a = dir + (Math.random() - 0.5) * 1.6, d = R0 * (1.05 + Math.random() * 1.2), rr = R0 * (0.05 + Math.random() * 0.13) * (1.6 - d / (R0 * 2.4)); g.beginPath(); g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, Math.max(0.6, rr), 0, Math.PI * 2); g.fill(); }
+  // one or two short tapered runs downward
+  for (let k = 0, n = Math.random() < 0.5 ? 1 : 2; k < n; k++){
+    const x = cx + (Math.random() - 0.5) * R0 * 0.9, y0 = cy + R0 * 0.5, len = R0 * (0.35 + Math.random() * 0.55), w = R0 * (0.14 + Math.random() * 0.08);
+    g.beginPath(); g.moveTo(x - w, y0); g.quadraticCurveTo(x - w * 0.5, y0 + len * 0.7, x, y0 + len); g.quadraticCurveTo(x + w * 0.5, y0 + len * 0.7, x + w, y0); g.fill();
+  }
+  // wet highlight
+  g.filter = 'none'; g.fillStyle = 'rgba(255,240,220,0.16)'; g.beginPath(); g.ellipse(cx - R0 * 0.3, cy - R0 * 0.32, R0 * 0.25, R0 * 0.1, -0.5, 0, Math.PI * 2); g.fill();
+  const x = lens.w * (0.1 + Math.random() * 0.8), y = lens.h * (0.06 + Math.random() * 0.66);
+  lens.list.push({ c, x:x - cx, y:y - cy, life:2.6 + Math.random() * 2.2, slide:2 + Math.random() * 6 });
+  sfx.splat && sfx.splat(power);
+}
+function drawLens(dt){
+  const L = lens; if (!L.list.length && !L.drawn) return;
+  L.ctx.clearRect(0, 0, L.w, L.h); L.drawn = L.list.length > 0;
+  for (let i = L.list.length - 1; i >= 0; i--){
+    const m = L.list[i]; m.life -= dt; m.y += m.slide * dt;
+    if (m.life <= 0){ L.list.splice(i, 1); continue; }
+    L.ctx.globalAlpha = Math.min(1, m.life / 1.1) * 0.9; L.ctx.drawImage(m.c, m.x, m.y);
+  }
+  L.ctx.globalAlpha = 1;
+}
+function lensClear(){ lens.list.length = 0; drawLens(0); }
+
 const dust = makeParticles(LOWFX ? 600 : 1400, false);
 const glow = makeParticles(LOWFX ? 400 : 900, true);
 
@@ -89,9 +190,9 @@ const RIDER_CFG = [
   { name:'M. HALE',  short:'HALE',  num:8,  color:'#1f6fe0', color2:'#ffffff', helmet:'#1f6fe0', helmet2:'#ffffff', pants:'#1f3a8a', boot:0x1f6fe0 }
 ];
 const DIFFS = {
-  ROOKIE: { band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92 },
-  PRO:    { band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97 },
-  LEGEND: { band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0 }
+  ROOKIE: { drift:0.15, band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92 },
+  PRO:    { drift:0.55, band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97 },
+  LEGEND: { drift:0.9, band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0 }
 };
 const DIFF_ORDER = ['ROOKIE', 'PRO', 'LEGEND'];
 let diff = localStorage.getItem('tracks:diff') || 'ROOKIE'; if (!DIFFS[diff]) diff = 'ROOKIE';
@@ -117,6 +218,7 @@ function loadTrack(id){
   trackDef = trackById(id); T = buildTrack(trackDef);
   W = buildWorld(renderer, scene, T, trackDef.theme, { lowfx:LOWFX });
   AU.setVenue(trackDef.theme);
+  mud.color(new THREE.Color(THEMES[trackDef.theme].dirt[0]).multiplyScalar(0.62));
   W.sun.castShadow = renderer.shadowMap.enabled;
   bestTT = parseFloat(localStorage.getItem(keyFor('best')) || '0') || 0;
   try { bestSplits = JSON.parse(localStorage.getItem(keyFor('splits')) || '[]'); } catch (e){ bestSplits = []; }
@@ -138,24 +240,24 @@ function newState(lane){
     charge:0, chargeHeld:false, lastLip:null, holeWin:0, trick:null, ext:0, trickPts:0, trickFull:false, jumpTricks:[],
     boost:0, boosting:false, boostUses:0, slide:0, susp:0, suspV:0, wheel:0, standS:1, cornerS:0, rutAcc:0, dustAcc:0,
     lap:1, lapStart:0, laps:[], finished:false, finishT:0, phase:'ride', crashT:0, crashSide:1, blinkT:0, wallHit:false, offT:0,
-    perfect:0, perfectLand:0, clean:0, cased:0, tricks:0, bestTrick:0, crashes:0, holeshot:false, maxAir:0, accel:0, hops:0, fenceHits:0, bumps:0 };
+    perfect:0, perfectLand:0, clean:0, cased:0, tricks:0, bestTrick:0, crashes:0, holeshot:false, maxAir:0, accel:0, hops:0, fenceHits:0, bumps:0, drifting:false, driftSide:0, driftT:0, driftVis:0, drifts:0, driftKick:0, steerHeld:0 };
 }
 
 /* ---------------- input ---------------- */
-const keys = { left:false, right:false, up:false, down:false, charge:false, boost:false };
+const keys = { left:false, right:false, up:false, down:false, charge:false, boost:false, drift:false };
 let padDir = 'n', botFn = null, autopilot = false, simHuman = false;
 let gamepadSeen = false;
 addEventListener('gamepadconnected', () => { gamepadSeen = true; refreshKeyLabels(); });
 function lbl(which){
-  if (isTouch && !gamepadSeen) return { pop:'POP', boost:'BOOST', brake:'BRAKE', lean:'(AUTO)', up:'SWIPE ↑', down:'SWIPE ↓', left:'SWIPE ←', right:'SWIPE →' }[which];
-  if (gamepadSeen) return { pop:'Ⓐ', boost:'Ⓧ', brake:'LT', lean:'STICK ↑/↓', up:'↑', down:'↓', left:'←', right:'→' }[which];
-  return { pop:'SPACE', boost:'E', brake:'S', lean:'W / S', up:'↑', down:'↓', left:'←', right:'→' }[which];
+  if (isTouch && !gamepadSeen) return { pop:'POP', boost:'BOOST', drift:'AUTO', brake:'BRAKE', lean:'(AUTO)', up:'SWIPE ↑', down:'SWIPE ↓', left:'SWIPE ←', right:'SWIPE →' }[which];
+  if (gamepadSeen) return { pop:'Ⓐ', boost:'Ⓧ', drift:'LB', brake:'LT', lean:'STICK ↑/↓', up:'↑', down:'↓', left:'←', right:'→' }[which];
+  return { pop:'SPACE', boost:'E', drift:'SHIFT', brake:'S', lean:'W / S', up:'↑', down:'↓', left:'←', right:'→' }[which];
 }
 function refreshKeyLabels(){ $('boostKey').textContent = lbl('boost'); }
 
-function assistAllowed(s){
+function assistAllowed(s, gm = 1){
   let vlim = 99;
-  for (let x = 4; x <= 30; x += 4){ const lim = T.cornerLimit(T.wrap(s.sTot + x), MU) * 0.97; vlim = Math.min(vlim, Math.sqrt(lim * lim + 2 * 13 * Math.max(0, x - 3))); }
+  for (let x = 4; x <= 30; x += 4){ const lim = T.cornerLimit(T.wrap(s.sTot + x), MU * gm) * 0.97; vlim = Math.min(vlim, Math.sqrt(lim * lim + 2 * 13 * Math.max(0, x - 3))); }
   return vlim;
 }
 function playerInput(){
@@ -164,11 +266,14 @@ function playerInput(){
   if (autopilot) return bot(s, player);
   let st = 0; if (keys.left) st -= 1; if (keys.right) st += 1;
   const tdir = padDir !== 'n' ? padDir : keys.up ? 'u' : keys.down ? 'd' : keys.left ? 'l' : keys.right ? 'r' : 'n';
-  const inp = { steer:st, charge:keys.charge, brake:false, tdir, boost:keys.boost, lean:0 };
+  const inp = { steer:st, charge:keys.charge, brake:false, tdir, boost:keys.boost, lean:0, drift:keys.drift };
+  // touch: holding a hard turn at speed slides automatically
+  s.steerHeld = st !== 0 && Math.sign(st) === Math.sign(s.steerS || st) ? s.steerHeld + FIX : 0;
+  if (isTouch && !gamepadSeen && settings.autoDrift !== false && s.steerHeld > 0.3 && s.v > 11) inp.drift = true;
   if (s.air){ if (!keys.charge && !s.trick) inp.lean = (keys.down ? 1 : 0) - (keys.up ? 1 : 0); }
   else {
     inp.brake = keys.down;
-    if (settings.assist && s.v > assistAllowed(s) + 0.6) inp.brake = true;
+    if (settings.assist && s.v > assistAllowed(s, s.drifting ? DRIFT_GRIP : 1) + 0.6) inp.brake = true;
   }
   return inp;
 }
@@ -194,7 +299,7 @@ const landAngle = (s, tl) => Math.atan(T.surfSlope(T.wrap(s.sTot + s.v * Math.co
 
 /* ---------------- physics ---------------- */
 function pop(r){
-  const s = r.st, ch = s.charge; s.charge = 0;
+  const s = r.st, ch = s.charge; s.charge = 0; endDrift(r, true);
   const lip = T.lipAhead(s.sTot), lipDs = lip ? lip.ds : 99;
   const coyote = s.air && s.airT < 0.14 && s.lastLip && (R.time - s.lastLip.t) < 0.14;
   if (s.air && !coyote) return;
@@ -209,6 +314,7 @@ function pop(r){
 }
 function crash(r, why){
   const s = r.st;
+  endDrift(r, false); mudBurst(r, 26, 1.6);
   s.phase = 'crash'; s.crashT = 0; s.crashSide = Math.random() < 0.5 ? 1 : -1; s.crashes++; s.trick = null; s.ext = 0; s.jumpTricks = []; s.charge = 0; s.boosting = false;
   s.air = false; s.y = T.groundY(s.sTot, s.d); s.vy = 0;
   say(r, 'CRASH!', why, '#ff6b4a'); play(r, 'crash');
@@ -223,7 +329,7 @@ function land(r, gy){
   s.maxAir = Math.max(s.maxAir, s.airT);
   s.air = false; s.y = gy;
   s.susp = clamp(0.35 + Math.max(0, -pathDiff) * 0.6, 0, 1); s.suspV = 0;
-  if (big) burst(r, 10 + Math.min(20, -s.vy * 1.5));
+  if (big){ burst(r, 10 + Math.min(20, -s.vy * 1.5)); mudBurst(r, 6 + Math.min(16, -s.vy), 0.8); if (live(r) && -s.vy > 9 && Math.random() < 0.25) lensSplat(0.7); }
   if (s.trick && s.ext > 0.3){ crash(r, 'STILL IN THE TRICK — LET GO SOONER'); return; }
   if (s.airT > 0.35 && pathDiff < -2.2 && onTrack){ s.cased++; crash(r, 'CASED THE FACE'); return; }
   if (big && Math.abs(perr) > 0.9){ crash(r, perr > 0 ? 'LOOPED OUT — LEAN FORWARD' : 'NOSE DIVE — LEAN BACK'); return; }
@@ -272,6 +378,19 @@ function burst(r, n){
   }
 }
 
+const SLIDE_TIERS = [null, { t:0.4, kick:2.2, boost:0.3, name:'SLIDE', col:'#ffb347' }, { t:0.9, kick:3.4, boost:0.6, name:'POWER SLIDE', col:'#ff8a3d' }, { t:1.6, kick:4.6, boost:1.0, name:'MEGA SLIDE', col:'#ff4fd8' }];
+function slideTier(t){ return t >= SLIDE_TIERS[3].t ? 3 : t >= SLIDE_TIERS[2].t ? 2 : t >= SLIDE_TIERS[1].t ? 1 : 0; }
+function endDrift(r, pay){
+  const s = r.st; if (!s.drifting) return;
+  s.drifting = false;
+  const lvl = pay ? slideTier(s.driftT) : 0; s.driftT = 0;
+  if (!lvl) return;
+  const T1 = SLIDE_TIERS[lvl];
+  s.v = Math.min(VBOOST, s.v + T1.kick); s.boost = Math.min(BOOST_MAX, s.boost + T1.boost); s.drifts++; s.driftKick = 0.45;
+  say(r, T1.name + '!', '+' + Math.round(T1.kick * 3.6) + ' KM/H · +BOOST', T1.col);
+  if (live(r)){ sfx.slide(lvl); if (lvl >= 2) crowdExcite = Math.max(crowdExcite, 0.6); }
+  mudBurst(r, 8 + lvl * 8, 1.3);
+}
 function stepRacer(r, inp, dt){
   const s = r.st, HW = T.HW;
   if (s.finished && !r.isPlayer){ s.v = Math.max(6, s.v - 4 * dt); s.sTot += s.v * dt; s.y = T.groundY(s.sTot, s.d); s.air = false; s.trick = null; s.boosting = false; s.psi *= 0.95; return; }
@@ -332,13 +451,27 @@ function stepRacer(r, inp, dt){
     s.steerS += (inp.steer - s.steerS) * Math.min(1, 9 * dt);
     const turnMax = lerp(2.5, 1.35, clamp(s.v / 30, 0, 1));
     const ff = (r.isPlayer && (!botFn || simHuman) && settings.assist) ? ASSIST_FF * kEff * s.v : 0;
-    let omega = s.steerS * turnMax + ff;
-    if (ff){ // riding assist: gentle lane-keeping when drifting toward the edge (weaker if you steer out on purpose)
+    // power slide: commit to the turn, kick the rear out, carve tighter; release for a speed + boost payout
+    const wantDrift = !!inp.drift && onTrack && s.v > 9 && s.phase === 'ride';
+    if (!s.drifting && wantDrift && Math.abs(s.steerS) > 0.25){ s.drifting = true; s.driftSide = Math.sign(s.steerS); s.driftT = 0; s.driftIn = 0; if (live(r)) sfx.whoosh(0.6); }
+    if (s.drifting && (!wantDrift || s.steerS * s.driftSide < -0.85)) endDrift(r, true);
+    let omega;
+    if (s.drifting){
+      const sd = s.driftSide, amt = clamp(0.5 + 0.55 * s.steerS * sd, 0.05, 1);
+      s.driftIn = Math.min(1, (s.driftIn || 0) + dt / 0.25);              // ease into the slide
+      let dOm = sd * turnMax * 1.2 * amt;
+      const need = kEff * s.v;
+      if (ff && need * sd > 0.25) dOm = sd * Math.abs(need) * clamp(1.1 + 0.5 * s.steerS * sd, 0.6, 1.7);   // assist: slide hugs the corner, steer tightens/opens it
+      omega = lerp(s.steerS * turnMax + ff, dOm, s.driftIn);
+      s.v -= (0.4 + 0.5 * amt) * dt;                                   // tyre scrub
+      s.driftT += dt * clamp(Math.abs(omega) * s.v / 9, 0.25, 1.3) * clamp(Math.abs(k) / 0.03, 0.15, 1);   // only real corners charge it (no straight-line zigzag farming)
+    } else omega = s.steerS * turnMax + ff;
+    if (ff && !s.drifting){ // riding assist: gentle lane-keeping when drifting toward the edge (weaker if you steer out on purpose)
       const edge = Math.abs(s.d) - HW * 0.72, sd = Math.sign(s.d);
       if (edge > 0 && s.psi * sd > -0.05) omega -= sd * Math.min(1.3, edge * 1.1 + Math.max(0, s.psi * sd) * 2) * (s.steerS * sd > 0.5 ? 0.35 : 1);
     }
     const tb = onTrack ? T.samp(T.BANK, sp) : 0;
-    const grip = (onTrack ? MU : MU_GRASS) + (Math.sign(omega) === Math.sign(tb) ? G * Math.abs(tb) * 1.5 : -G * Math.abs(tb) * 0.3);
+    const grip = ((onTrack ? MU : MU_GRASS) + (Math.sign(omega) === Math.sign(tb) ? G * Math.abs(tb) * 1.5 : -G * Math.abs(tb) * 0.3)) * (s.drifting ? DRIFT_GRIP : 1);
     const need = Math.abs(omega) * s.v;
     s.slide = 0;
     if (need > grip && s.v > 2){ omega = Math.sign(omega) * grip / s.v; s.slide = clamp((need - grip) / grip, 0, 1); s.v -= s.slide * 3 * dt; }
@@ -383,7 +516,7 @@ function stepRacer(r, inp, dt){
     const by = s.y + s.vy * dt - 0.5 * G * dt * dt;
     const tol = nearLip || T.inFeature(ns) ? 0.015 : 0.05;
     if (by > gy + tol && s.v > 3 && s.stickT <= 0){
-      s.air = true; s.airT = 0; s.y = by; s.vy -= G * dt; s.pitchV = 0;
+      s.air = true; s.airT = 0; s.y = by; s.vy -= G * dt; s.pitchV = 0; endDrift(r, true);
       const lip = T.LIPS.find(l => { const ds = ns - l.s; return ds > -0.5 && ds < 2; });
       s.lastLip = lip ? { ...lip, t:R.time } : null;
       if (!lip && !T.inFeature(ns)) s.hops++;
@@ -399,6 +532,8 @@ function stepRacer(r, inp, dt){
     const gy = T.groundY(ns, s.d);
     if (s.y <= gy) land(r, gy);
   }
+  s.driftVis += ((s.drifting ? s.driftSide * (0.32 + 0.22 * clamp(Math.abs(s.steerS), 0, 1)) : 0) - s.driftVis) * Math.min(1, dt * (s.drifting ? 6 : 4));
+  s.driftKick = Math.max(0, s.driftKick - dt);
   if (!onTrack && !s.air) s.offT += dt;
   s.suspV += (-s.susp * 140 - s.suspV * 14) * dt; s.susp += s.suspV * dt;
   const lapNow = Math.floor(s.sTot / T.L) + 1;
@@ -444,9 +579,16 @@ function aiInput(r, D = DIFFS[diff]){
   const psiT = Math.atan2(target - s.d, look);
   const turnMax = lerp(2.5, 1.35, clamp(s.v / 30, 0, 1));
   const steer = clamp((kEff * s.v * Math.cos(s.psi) + (psiT - s.psi) * 3.2) / turnMax, -1, 1);
-  let charge = false, tdir = 'n', brake = false, boost = false, lean = 0;
+  let charge = false, tdir = 'n', brake = false, boost = false, lean = 0, drift = false;
   if (!s.air){
-    const vlim = assistAllowed(s) * D.brake;
+    // power slides through the bigger corners (not with a jump coming up)
+    let kMax = 0; for (let x = 0; x <= 10; x += 2.5) kMax = Math.max(kMax, Math.abs(T.samp(T.K, T.wrap(s.sTot + x))));
+    if (kMax > 0.045 && s.v > 11 && !(lip && lip.ds < 22)){
+      if (a.driftRoll === undefined) a.driftRoll = Math.random();
+      drift = a.driftRoll < (D.drift || 0) && (s.drifting || Math.abs(steer) > 0.3);
+    } else if (kMax < 0.02) a.driftRoll = undefined;
+    else drift = s.drifting && kMax > 0.03;
+    const vlim = assistAllowed(s, s.drifting ? DRIFT_GRIP : 1) * D.brake;
     brake = s.v > vlim + 0.4;
     if (lip){
       if (a.lipFor !== lip.s){ a.lipFor = lip.s; a.err = (Math.random() * 2 - 1) * (1 - D.pop) * 3.2; }
@@ -470,18 +612,20 @@ function aiInput(r, D = DIFFS[diff]){
     if (!s.trick && !charge) lean = clamp((landAngle(s, tl) - s.pitch) * 4 * D.pop, -1, 1);
   }
   a.chargePrev = charge;
-  return { steer, charge, brake, tdir, boost, lean };
+  let st = steer;
+  if (s.drifting && !s.air){ const sd = s.driftSide; st = clamp(((steer * sd) / 1.2 - 0.5) / 0.55, -0.8, 1) * sd; }
+  return { steer:st, charge, brake, tdir, boost, lean, drift };
 }
 // reference rider for tests + the menu demo: perfect pops, tricks every big jump, boosts on straights, lands clean
 function bot(s, r){
-  const o = aiInput(r || player, { cruise:1, pop:1, trick:bot.tricks ? 1 : 0, line:1, risk:0, boost:bot.boost ? 1 : 0, brake:1 });
+  const o = aiInput(r || player, { cruise:1, pop:1, trick:bot.tricks ? 1 : 0, line:1, risk:0, boost:bot.boost ? 1 : 0, brake:1, drift:bot.drift ? 1 : 0 });
   if (r && r.ai) r.ai.bias = 0;
   if (s.air && !s.trick && !s.jumpTricks.length && bot.tricks && s.airT > 0.1 && timeToLand(s) > 0.6 && !s.chargeHeld){ o.charge = true; o.tdir = bot.trick || 'u'; }
   if (s.trick){ o.charge = timeToLand(s) > 0.3; o.tdir = s.trick; }
   if (!s.air){ const lip = T.lipAhead(s.sTot); o.charge = !!(lip && lip.ds < 13 && lip.ds > 0.9); }
   return o;
 }
-bot.tricks = true; bot.boost = true;
+bot.tricks = true; bot.boost = true; bot.drift = true;
 
 /* ---------------- race flow ---------------- */
 function step(dt){
@@ -530,6 +674,7 @@ function resetRun(mode){
   if (mode) R.mode = mode;
   R.demo = false;
   Object.assign(R, { phase:'count', countT:3.4, time:0, paused:false, shake:0, rec:[], gateT:-1 });
+  lensClear();
   const lanes = R.mode === 'tt' ? [0] : [-0.95, -2.85, 0.95, 2.85];
   const D = DIFFS[diff];
   racers.forEach((r, i) => {
@@ -604,13 +749,13 @@ function finishRun(){
 }
 function hideRideUI(){
   ['touch', 'pad', 'boostBtn'].forEach(id => $(id).classList.remove('on'));
-  ['jump', 'trickLive', 'coach', 'gauge'].forEach(id => $(id).classList.remove('show'));
+  ['jump', 'trickLive', 'coach', 'gauge', 'slideMeter'].forEach(id => $(id).classList.remove('show'));
   document.body.classList.remove('riding');
   for (const r of racers) if (r.tag) r.tag.visible = false;
 }
 const medalFor = t => { const m = trackDef.medals; return t <= m.gold ? 'gold' : t <= m.silver ? 'silver' : t <= m.bronze ? 'bronze' : null; };
 function toMenu(){
-  R.phase = 'menu'; R.paused = false;
+  R.phase = 'menu'; R.paused = false; lensClear();
   for (const id of ['hudL', 'hudR']) $(id).classList.add('hidden');
   ['summary', 'pause', 'howto', 'settings'].forEach(id => $(id).classList.add('hidden'));
   $('menu').classList.remove('hidden');
@@ -687,7 +832,8 @@ function onKey(e, down){
   else if (c === 'KeyW' || c === 'ArrowUp') keys.up = down;
   else if (c === 'KeyS' || c === 'ArrowDown') keys.down = down;
   else if (c === 'Space' || c === 'KeyJ' || c === 'KeyK') keys.charge = down;
-  else if (c === 'KeyE' || c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyL') keys.boost = down;
+  else if (c === 'KeyE' || c === 'KeyL') keys.boost = down;
+  else if (c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyQ') keys.drift = down;
   if (!down) return;
   audioInit();
   const inRun = R.phase !== 'menu' && !R.demo;
@@ -774,11 +920,13 @@ function fillHow(){
     <li><b>Steer:</b> hold the left or right half of the screen.</li>
     <li><b>Pop:</b> hold the yellow <b>POP</b> pad on the run-up, let go at the lip.</li>
     <li><b>Tricks:</b> in the air, hold the pad again and <b>swipe</b> ↑ ↓ ← → (or don't swipe for a no-hander). Let go before you land.</li>
-    <li><b>Boost:</b> hold the blue <b>BOOST</b> button. Landing lean is automatic on touch.</li>` : `
+    <li><b>Boost:</b> hold the blue <b>BOOST</b> button. Landing lean is automatic on touch.</li>
+    <li><b>Power slide:</b> keep holding a hard turn at speed and the bike slides by itself. Straighten up to cash it in for speed + boost.</li>` : `
     <li><b>Steer:</b> ${gamepadSeen ? 'left stick' : 'A / D or ← / →'} &nbsp; <b>Brake:</b> ${K('brake')} &nbsp; <b>Boost:</b> hold ${K('boost')}</li>
     <li><b>Pop:</b> hold ${K('pop')} on the run-up, <b>let go at the lip</b> (watch the bar at the bottom).</li>
     <li><b>Tricks:</b> in the air press ${K('pop')} again and hold it with a direction. <b>Let go before you land.</b></li>
     <li><b>Lean:</b> in the air (without ${K('pop')}) ${gamepadSeen ? 'stick ↑ / ↓' : 'W/↑ leans forward, S/↓ leans back'}: match the slope you land on.</li>
+    <li><b>Power slide:</b> hold ${K('drift')} while turning: the rear steps out and you carve tighter. Let go out of the turn for a speed kick + boost (longer slide = bigger kick).</li>
     <li><b>Camera:</b> ${gamepadSeen ? 'Ⓨ' : 'C'} &nbsp; <b>Pause:</b> ${gamepadSeen ? 'START' : 'P / Esc'} &nbsp; <b>Restart:</b> R &nbsp; <b>Sound:</b> M</li>`;
   if (howFilled) return; howFilled = true;
   const list = [['n', 'NO DIRECTION'], ['u', 'UP'], ['d', 'DOWN'], ['l', 'LEFT / RIGHT']];
@@ -810,12 +958,16 @@ function syncSettings(){
   $('setCam').textContent = 'CAMERA: ' + ['CHASE', 'FAR', 'HELMET'][settings.cam];
   $('setShake').textContent = 'SCREEN SHAKE: ' + (settings.shake ? 'ON' : 'OFF');
   $('setSound').textContent = 'SOUND: ' + (muted ? 'OFF' : 'ON');
+  $('setMud').textContent = 'GOGGLE MUD: ' + (settings.lensMud !== false ? 'ON' : 'OFF');
+  $('setDrift').textContent = 'TOUCH AUTO-SLIDE: ' + (settings.autoDrift !== false ? 'ON' : 'OFF');
 }
 on('setHints', () => { settings.hints = !settings.hints; saveSettings(); syncSettings(); });
 on('setAssist', () => { settings.assist = !settings.assist; saveSettings(); syncSettings(); });
 on('setCam', () => { settings.cam = (settings.cam + 1) % 3; saveSettings(); syncSettings(); camSnap = true; });
 on('setShake', () => { settings.shake = !settings.shake; saveSettings(); syncSettings(); });
 on('setSound', () => { toggleMute(); syncSettings(); });
+on('setMud', () => { settings.lensMud = settings.lensMud === false; saveSettings(); syncSettings(); if (!settings.lensMud) lensClear(); });
+on('setDrift', () => { settings.autoDrift = settings.autoDrift === false; saveSettings(); syncSettings(); });
 
 /* ---------------- audio (see audio.js) ---------------- */
 const AU = createAudio();
@@ -824,7 +976,7 @@ let muted = localStorage.getItem('tracks:mute') === '1', eng = null, aiEngs = []
 AU.setMuted(muted);
 function audioInit(){
   AU.init(); AU.setMuted(muted); AU.setVenue(trackDef.theme);
-  if (AU.ready && !eng){ eng = AU.makeEngine(0.55); aiEngs = racers.filter(r => !r.isPlayer).map(() => AU.makeEngine(0.42)); }
+  if (AU.ready && !eng){ eng = AU.makeEngine(0.55); aiEngs = racers.filter(r => !r.isPlayer).map((r, i) => AU.makeEngine(0.4, [0.95, 1.04, 0.99][i % 3])); }
   $('muteBtn').textContent = muted ? '🔇' : '🔊';
 }
 function toggleMute(){ muted = !muted; localStorage.setItem('tracks:mute', muted ? '1' : '0'); AU.setMuted(muted); $('muteBtn').textContent = muted ? '🔇' : '🔊'; }
@@ -833,7 +985,7 @@ function throttleOf(s, inp){
   if (s.phase === 'crash') return 0;
   if (s.air) return s.trick ? 0.15 : (s.airT < 0.25 ? 1 : (Math.sin(s.airT * 13) > -0.2 ? 0.9 : 0.1));   // pinned off the lip, then braaap blips
   if (inp && inp.brake) return 0;
-  if (s.boosting) return 1;
+  if (s.boosting || s.drifting) return 1;
   return clamp(0.35 + (s.accel || 0) * 0.12 + (s.slide || 0) * 0.5, 0.15, 1);
 }
 const audPrev = new Map();
@@ -843,14 +995,14 @@ function audioFrame(dt){
   if (!AU.ready || !eng) return;
   const s = player.st;
   const live = s && (R.phase === 'race' || R.phase === 'count') && !R.paused && !R.demo;
-  AU.beds({ riding:live, air:s && s.air, v:s ? s.v : 0, grass:s && Math.abs(s.d) > T.HW, slide:s ? s.slide : 0, accel:s ? Math.max(0, s.accel || 0) : 0, boost:s && s.boosting, dt });
+  AU.beds({ riding:live, air:s && s.air, v:s ? s.v : 0, grass:s && Math.abs(s.d) > T.HW, slide:s ? s.slide : 0, accel:s ? Math.max(0, s.accel || 0) : 0, boost:s && s.boosting, drift:s && s.drifting, dt });
   if (!live){ AU.silence(eng); aiEngs.forEach(e => AU.silence(e)); return; }
   if (R.phase === 'count'){
     // neutral: free revs, holding POP holds it on the limiter
     const blip = Math.sin(performance.now() * 0.004) > 0.6 ? 0.8 : 0.05;
     AU.driveEngine(eng, { v:0, air:true, throttle:s.chargeHeld ? 1 : blip, boost:false, crashed:false }, dt, null);
   } else {
-    AU.driveEngine(eng, { v:s.v, air:s.air, throttle:throttleOf(s, lastPInp), boost:s.boosting, crashed:s.phase === 'crash' }, dt, null);
+    AU.driveEngine(eng, { v:s.v, air:s.air, throttle:throttleOf(s, lastPInp), boost:s.boosting, slide:s.drifting, crashed:s.phase === 'crash' }, dt, null);
   }
   camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
   const rivals = racers.filter(r => !r.isPlayer);
@@ -863,7 +1015,7 @@ function audioFrame(dt){
     const prev = audPrev.get(r); audPrev.set(r, dist);
     const vRel = prev != null && dt > 0 ? clamp(-(dist - prev) / dt, -40, 40) : 0;
     const st = R.phase === 'count' ? { v:0, air:true, throttle:Math.sin(performance.now() * 0.003 + i * 2) > 0.5 ? 0.8 : 0.05, boost:false, crashed:false }
-                                   : { v:rs.v, air:rs.air, throttle:throttleOf(rs, null), boost:rs.boosting, crashed:rs.phase === 'crash' };
+                                   : { v:rs.v, air:rs.air, throttle:throttleOf(rs, null), boost:rs.boosting, slide:rs.drifting, crashed:rs.phase === 'crash' };
     AU.driveEngine(e, st, dt, { pan, dist, vRel });
   });
 }
@@ -876,17 +1028,19 @@ function placeRacer(r, dt){
   M.position.set(fr.x + fr.rx * s.d, s.y, fr.z + fr.rz * s.d);
   const cp = Math.cos(s.psi), sn = Math.sin(s.psi);
   const hx = fr.tx * cp + fr.rx * sn, hz = fr.tz * cp + fr.rz * sn;
-  const yaw = Math.atan2(hx, hz) - Math.sign(s.omega || 0) * s.slide * 0.35;
+  // drift: nose tucks into the turn while the rear steps out
+  const pv = s.psi + s.driftVis, hvx = fr.tx * Math.cos(pv) + fr.rx * Math.sin(pv), hvz = fr.tz * Math.cos(pv) + fr.rz * Math.sin(pv);
+  const yaw = Math.atan2(hvx, hvz) - Math.sign(s.omega || 0) * s.slide * 0.35;
   const k = T.samp(T.K, sp), tb = Math.abs(s.d) <= T.HW ? T.samp(T.BANK, sp) : 0;
-  const roll = s.air ? s.steerS * 0.12 : (Math.atan(s.v * (s.omega || 0) / G) * 0.85 + Math.atan(tb) * 0.25);
+  const roll = s.air ? s.steerS * 0.12 : (Math.atan(s.v * (s.omega || 0) / G) * 0.85 + Math.atan(tb) * 0.25 + s.driftVis * 0.35);
   M.rotation.order = 'YXZ';
   M.rotation.y = yaw;
   M.rotation.x = lerp(M.rotation.x, -s.pitch, 1 - Math.exp(-dt * (s.air ? 30 : 18)));
   M.rotation.z = lerp(M.rotation.z, clamp(roll, -0.95, 0.95), 1 - Math.exp(-dt * 10));
   s.wheel += (s.air ? s.v * 0.7 : s.v) * dt / 0.41;
-  const cornering = !s.air && Math.abs((s.omega || 0) * s.v) > 5.5 && Math.abs(s.d) <= T.HW;
+  const cornering = !s.air && (s.drifting || (Math.abs((s.omega || 0) * s.v) > 5.5 && Math.abs(s.d) <= T.HW));
   s.standS = lerp(s.standS, cornering ? 0 : 1, 1 - Math.exp(-dt * 5));
-  s.cornerS = lerp(s.cornerS, cornering ? clamp((s.omega || 0) * s.v / 10, -1, 1) : 0, 1 - Math.exp(-dt * 6));
+  s.cornerS = lerp(s.cornerS, cornering ? (s.drifting ? s.driftSide : clamp((s.omega || 0) * s.v / 10, -1, 1)) : 0, 1 - Math.exp(-dt * 6));
   if (s.phase === 'crash'){ crashPose(M, s.crashT, s.crashSide); M.rotation.x = 0; M.rotation.z = 0; }
   else poseModel(M, { trick:s.trick, ext:s.ext, susp:Math.max(-0.5, s.susp), wheel:s.wheel, stand:s.standS, corner:s.cornerS, crouch:s.charge * 0.9 + (s.air && !s.trick ? 0.1 : 0), roll:-roll, steer:s.steerS });
   M.visible = !(s.blinkT > 0 && Math.floor(s.blinkT * 12) % 2) && (r.isPlayer || R.demo || M.position.distanceTo(camera.position) > 3.2 || camOverride);
@@ -922,6 +1076,28 @@ function placeRacer(r, dt){
       dust.emit(M.position.x - fx * 0.9, M.position.y + 0.25, M.position.z - fz * 0.9, -fx * kick + (Math.random() - 0.5) * 2, 2.5 + Math.random() * 3, -fz * kick + (Math.random() - 0.5) * 2, 0.08 + Math.random() * 0.07, 0.7, 0.3, 0.2, 0.12, 14, 0.4, 0);
     }
     if (s.boosting && Math.random() < 0.7){ const p = u.exhaustTip.getWorldPosition(tmpV); glow.emit(p.x, p.y, p.z, -fx * 3, 0.5, -fz * 3, 0.3, 0.3, 0.3, 0.7, 1.0, 0, 3, 1); }
+    // roost: clods off the rear tyre (heavier on the gas, huge in a slide, fanned to the outside)
+    const camD = M.position.distanceTo(camera.position);
+    const roost = Math.max(0, s.accel) * 2.2 + (s.drifting ? 80 : 0) + (s.boosting ? 20 : 0) + s.slide * 40 + s.v * 0.8;
+    if (camD < 75){
+      s.mudAcc = (s.mudAcc || 0) + roost * dt * (LOWFX ? 0.45 : 1) * (camD > 40 ? 0.5 : 1);
+      const rxp = M.position.x - fx * 0.78, rzp = M.position.z - fz * 0.78, gy = T.groundY(s.sTot - 0.78, s.d);
+      const out = s.drifting ? -s.driftSide : -Math.sign(s.omega || 0) * clamp(Math.abs(s.omega || 0) * s.v / 12, 0, 1);
+      while (s.mudAcc > 1){
+        s.mudAcc -= 1;
+        const back = 2 + Math.random() * 4 + (s.drifting ? 2 : 0), up = 2.2 + Math.random() * 3.5, side = out * (s.drifting ? 3 + Math.random() * 5 : Math.random() * 2) + (Math.random() - 0.5) * 2.2;
+        mud.emit(rxp + (Math.random() - 0.5) * 0.25, gy + 0.12, rzp + (Math.random() - 0.5) * 0.25,
+          -fx * back + fr.rx * side, up, -fz * back + fr.rz * side, 0.05 + Math.random() * (s.drifting ? 0.13 : 0.09), gy);
+      }
+      if (s.drifting && Math.random() < 0.9){
+        dust.emit(rxp, gy + 0.2, rzp, fr.rx * out * 4 - fx * 2 + (Math.random() - 0.5) * 2, 1 + Math.random() * 2, fr.rz * out * 4 - fz * 2 + (Math.random() - 0.5) * 2, 0.5 + Math.random() * 0.5, 0.8 + Math.random() * 0.6);
+      }
+    }
+    // riding in their roost: mud on your goggles
+    if (!r.isPlayer && live(player) && R.phase === 'race' && player.st.phase === 'ride' && !player.st.air){
+      const gap = s.sTot - player.st.sTot;
+      if (gap > 2 && gap < 11 && Math.abs(s.d - player.st.d) < 1.8 && Math.random() < dt * (roost / 22) * (1 - gap / 13)) lensSplat(0.6 + Math.random() * 0.6);
+    }
   }
 }
 
@@ -970,9 +1146,16 @@ function updateCamera(dt){
   camera.position.copy(camPos);
   if (R.shake > 0){ camera.position.x += (Math.random() - 0.5) * R.shake * 0.35; camera.position.y += (Math.random() - 0.5) * R.shake * 0.35; R.shake = Math.max(0, R.shake - dt * 2.5); }
   camera.lookAt(camLook);
+  if (!R.demo && R.phase === 'race' && s && s.phase === 'ride' && !s.air && settings.shake && !R.paused){
+    // engine + ground chatter through the bars: tiny, fast, speed-scaled
+    const t = performance.now() * 0.001, a = s.v * 0.0011 * (1 + (Math.abs(s.d) > T.HW ? 1.6 : 0) + (s.drifting ? 1.2 : 0) + Math.min(1, Math.abs(s.susp)) * 2);
+    camera.rotateX((Math.sin(t * 41) * 0.6 + Math.sin(t * 67 + 1.3) * 0.4) * a * 0.12);
+    camera.rotateZ(Math.sin(t * 33 + 2.1) * a * 0.08);
+    camera.position.y += Math.sin(t * 53) * a * 0.5;
+  }
   const ps = R.demo ? racers[demo.target].st : s;
   const v = ps ? ps.v : 0, fp = settings.cam === 2 && !R.demo && R.phase !== 'done';
-  const fov = (R.demo ? 42 : fp ? 74 : 60) + (R.demo ? 0 : clamp((v - 12) * 0.5, 0, 10) + (ps && ps.boosting ? 8 : 0));
+  const fov = (R.demo ? 42 : fp ? 74 : 60) + (R.demo ? 0 : clamp((v - 12) * 0.5, 0, 10) + (ps && ps.boosting ? 8 : 0) + (ps && ps.driftKick ? ps.driftKick * 18 : 0));
   if (Math.abs(camera.fov - fov) > 0.05){ camera.fov = lerp(camera.fov, fov, 1 - Math.exp(-dt * 4)); camera.updateProjectionMatrix(); }
   W.followSun(R.demo ? racers[demo.target].mesh.position : player.mesh.position);
 }
@@ -1033,6 +1216,15 @@ function updateHUD(dt){
   $('boostWrap').classList.toggle('ready', s.boost >= 1); $('boostWrap').classList.toggle('on', s.boosting);
   $('boostBtn').classList.toggle('ready', s.boost >= 0.3); $('boostBtn').classList.toggle('active', s.boosting);
   document.body.classList.toggle('boosting', s.boosting && R.phase === 'race');
+  // slide meter
+  const sm = $('slideMeter');
+  if (s.drifting){
+    const lvl = slideTier(s.driftT), nxt = SLIDE_TIERS[Math.min(3, lvl + 1)], prevT = lvl ? SLIDE_TIERS[lvl].t : 0;
+    sm.classList.add('show');
+    $('slideName').textContent = lvl ? SLIDE_TIERS[lvl].name : 'SLIDING…';
+    sm.style.setProperty('--c', lvl ? SLIDE_TIERS[lvl].col : '#cfe0ff');
+    sm.querySelectorAll('i').forEach((el, i) => { el.style.setProperty('--f', i < lvl ? 1 : i === lvl ? clamp((s.driftT - prevT) / (nxt.t - prevT), 0, 1) : 0); });
+  } else sm.classList.remove('show');
   hudT += dt;
   if (R.mode !== 'tt' && hudT > 0.12){
     hudT = 0;
@@ -1153,7 +1345,7 @@ function frame(){
   if (R.phase === 'race' && R.gateT >= 0 && R.gateT < 0.6) for (const g of W.startGates) g.rotation.x = Math.min(Math.PI / 2 * 0.98, R.gateT * 6);
   else if (R.phase === 'count') for (const g of W.startGates) g.rotation.x = 0;
   else if (R.demo) for (const g of W.startGates) g.rotation.x = Math.PI / 2 * 0.98;
-  dust.update(R.paused ? 0 : dt); glow.update(R.paused ? 0 : dt);
+  dust.update(R.paused ? 0 : dt); glow.update(R.paused ? 0 : dt); mud.update(R.paused ? 0 : dt); drawLens(R.paused ? 0 : dt);
   crowdExcite = Math.max(0, crowdExcite - dt * 0.4);
   W.update(dt, now * 0.001, crowdExcite + (R.phase === 'count' ? 0.3 : 0));
   drawJumbo(dt);
@@ -1175,13 +1367,15 @@ window.__track = {
   setDiff(d){ diff = d; },
   setCam(o){ camOverride = o; },
   autopilot(on){ autopilot = on; },
+  lensSplat(p){ lensSplat(p); },
+  get mudAlive(){ return mud.alive; },
   simHuman(on){ simHuman = on; },
   simulate(mode = 'tt', fn = bot, maxT = 300){
     botFn = fn; resetRun(mode); let t = 0;
     while (R.phase !== 'done' && t < maxT){ step(FIX); for (const r of active()) placeRacer(r, FIX); t += FIX; }
     botFn = null;
     const s = player.st;
-    const out = { track:trackDef.id, time:+(s.finishT || R.time).toFixed(2), laps:s.laps.map(x => +x.toFixed(2)), perfect:s.perfect, perfLand:s.perfectLand, clean:s.clean, cased:s.cased, tricks:s.tricks, crashes:s.crashes, offT:+s.offT.toFixed(1), boostUses:s.boostUses, hops:s.hops, fence:s.fenceHits, bumps:s.bumps };
+    const out = { track:trackDef.id, time:+(s.finishT || R.time).toFixed(2), laps:s.laps.map(x => +x.toFixed(2)), perfect:s.perfect, perfLand:s.perfectLand, clean:s.clean, cased:s.cased, tricks:s.tricks, crashes:s.crashes, offT:+s.offT.toFixed(1), boostUses:s.boostUses, drifts:s.drifts, hops:s.hops, fence:s.fenceHits, bumps:s.bumps };
     if (mode !== 'tt') out.standings = standings().map(x => ({ n:x.r.cfg.short, fin:x.s.finished ? +x.s.finishT.toFixed(2) : null, prog:+(x.s.sTot / T.L).toFixed(2), tr:x.s.tricks, cr:x.s.crashes, cs:x.s.cased }));
     return out;
   },

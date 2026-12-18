@@ -1,6 +1,6 @@
 /* TRACK MX — world builder: sky, terrain, track surface, themed scenery, crowds, ruts */
 import * as THREE from 'three';
-import { clamp, lerp, smooth, rng, vnoise, fbm, mergeGeos, M4, canvasTex, heightToNormal } from './core.js?v=1';
+import { clamp, lerp, smooth, rng, vnoise, fbm, mergeGeos, M4, canvasTex, heightToNormal } from './core.js?v=2';
 
 export const THEMES = {
   pine: { sky:['#16509f', '#4f90d8', '#a9cdee', '#d4e4ef'], fog:0xd4e4ef, fogNear:140, fogFar:560, sunDir:[70, 95, 40], sunCol:0xfff0d2, sunInt:2.6, hemi:[0xdfeeff, 0x6a7a44, 0.55], exposure:1.05,
