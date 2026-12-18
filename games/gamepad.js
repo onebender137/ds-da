@@ -118,14 +118,14 @@
       pause: '#pauseBtn',
       confirm: ['#goAgain', '#startBtn', '#pause-resume', '#rsRetry', '#rsMenu', '#rsShare']
     },
-    // TRACK MX: stick steers on the ground and picks the trick in the air (↑ superman, ↓ heel clicker, ←/→ whip)
+    // TRACK MX: stick steers on the ground, picks the trick / leans in the air (↑ superman, ↓ heel clicker, ←/→ whip)
     tracks: {
-      menus: ['#menu', '#summary', '#pause'],
+      menus: ['#menu', '#summary', '#pause', '#howto', '#settings'],
       stick: 'all',
-      A: 'space', RT: 'space', LT: 'down',
+      A: 'space', RT: 'space', X: 'e', RB: 'e', LT: 'down', Y: 'c',
       B: 'esc',
       pause: '#pauseBtn',
-      confirm: ['#startBtn', '#ttBtn', '#diffBtn', '#sumRetry', '#sumMenu', '#sumShare', '#resumeBtn', '#pauseRestart', '#pauseMenu']
+      confirm: ['#sumNext', '#sumRetry', '#resumeBtn', '#howClose', '#setClose', '#startBtn']
     },
     'angry-nerds': {
       menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
