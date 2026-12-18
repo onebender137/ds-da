@@ -191,10 +191,17 @@ const RIDER_CFG = [
   { name:'M. HALE',  short:'HALE',  num:8,  color:'#1f6fe0', color2:'#ffffff', helmet:'#1f6fe0', helmet2:'#ffffff', pants:'#1f3a8a', boot:0x1f6fe0 }
 ];
 const DIFFS = {
-  ROOKIE: { drift:0.15, band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92 },
-  PRO:    { drift:0.55, band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97 },
-  LEGEND: { drift:0.9, band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0 }
+  ROOKIE: { drift:0.15, band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92, mistake:0.16, agg:0.35 },
+  PRO:    { drift:0.55, band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97, mistake:0.08, agg:0.75 },
+  LEGEND: { drift:0.9, band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0, mistake:0.03, agg:1.0 }
 };
+// rival personalities (by rider index): KANE blocks and leans on you, ORTIZ throws tricks and takes risks, HALE is smooth and rarely errs
+const PERS = {
+  1: { agg:1.0,  trick:0.8, risk:1.0, mistake:1.1, line:1.0,  pass:1.0 },
+  2: { agg:0.45, trick:1.6, risk:1.35, mistake:1.2, line:0.95, pass:0.8 },
+  3: { agg:0.25, trick:0.7, risk:0.6, mistake:0.5, line:1.05, pass:0.9 },
+};
+const PERS0 = { agg:1, trick:1, risk:1, mistake:1, line:1, pass:1 };   // the player / test bot
 const DIFF_ORDER = ['ROOKIE', 'PRO', 'LEGEND'];
 let diff = localStorage.getItem('tracks:diff') || 'ROOKIE'; if (!DIFFS[diff]) diff = 'ROOKIE';
 function nameTag(cfg){
@@ -241,7 +248,7 @@ function newState(lane){
     charge:0, chargeHeld:false, lastLip:null, holeWin:0, trick:null, ext:0, trickPts:0, trickFull:false, jumpTricks:[],
     boost:0, boosting:false, boostUses:0, slide:0, susp:0, suspV:0, wheel:0, standS:1, cornerS:0, rutAcc:0, dustAcc:0,
     lap:1, lapStart:0, laps:[], finished:false, finishT:0, phase:'ride', crashT:0, crashSide:1, blinkT:0, wallHit:false, offT:0,
-    perfect:0, perfectLand:0, clean:0, cased:0, tricks:0, bestTrick:0, crashes:0, holeshot:false, maxAir:0, accel:0, hops:0, fenceHits:0, bumps:0, drifting:false, driftSide:0, driftT:0, driftVis:0, drifts:0, driftKick:0, steerHeld:0 };
+    perfect:0, perfectLand:0, clean:0, cased:0, tricks:0, bestTrick:0, crashes:0, holeshot:false, maxAir:0, accel:0, hops:0, fenceHits:0, bumps:0, drifting:false, driftSide:0, driftT:0, driftVis:0, drifts:0, driftKick:0, steerHeld:0, wobT:0, wobA:0, draftT:0, passes:0 };
 }
 
 /* ---------------- input ---------------- */
@@ -394,6 +401,17 @@ function endDrift(r, pay){
   if (live(r)){ sfx.slide(lvl); if (lvl >= 2) crowdExcite = Math.max(crowdExcite, 0.6); }
   mudBurst(r, 8 + lvl * 8, 1.3);
 }
+// slipstream: right behind someone (2.5–11 m, nearly in line) = less drag
+function draftOf(r){
+  if (R.mode === 'tt') return 0;
+  const s = r.st; let best = 0;
+  for (const o of active()){
+    if (o === r || !o.st || o.st.phase !== 'ride' || o.st.air) continue;
+    const ds = o.st.sTot - s.sTot, dd = Math.abs(o.st.d - s.d);
+    if (ds > 2.5 && ds < 11 && dd < 1.3) best = Math.max(best, (1 - (ds - 2.5) / 8.5) * (1 - dd / 1.3));
+  }
+  return best;
+}
 function stepRacer(r, inp, dt){
   const s = r.st, HW = T.HW;
   if (s.finished && !r.isPlayer){ s.v = Math.max(6, s.v - 4 * dt); s.sTot += s.v * dt; s.y = T.groundY(s.sTot, s.d); s.air = false; s.trick = null; s.boosting = false; s.psi *= 0.95; return; }
@@ -441,8 +459,11 @@ function stepRacer(r, inp, dt){
   const denom = clamp(1 - k * s.d, 0.6, 1.6), kEff = k / denom;
   const cruiseMul = r.isPlayer ? 1 : r.ai.cruise;
   if (!s.air){
-    const slope = T.surfSlope(sp), cruise = (onTrack ? CRUISE : 13) * cruiseMul;
+    const slope = T.surfSlope(sp); let cruise = (onTrack ? CRUISE : 13) * cruiseMul;
     let a = 0;
+    const dr = onTrack ? draftOf(r) : 0;
+    s.draftT = dr > 0 ? s.draftT + dt : 0;
+    if (dr > 0 && s.draftT > 0.35){ cruise += 1.6 * dr; a += 0.6 * dr; if (s.draftT - dt <= 0.8 && s.draftT > 0.8 && R.time > 10 && R.time - (s.draftSaid ?? -99) > 15){ s.draftSaid = R.time; say(r, 'DRAFTING', 'TUCK IN · PULL OUT TO PASS', '#9be7ff'); } }
     if (s.v < cruise && !inp.brake) a += Math.min(9, (cruise - s.v) * 0.8 + 1.5);
     if (s.boosting && onTrack) a += 10;
     a -= G * slope * 0.85 * Math.cos(s.psi);
@@ -451,7 +472,9 @@ function stepRacer(r, inp, dt){
     if (inp.brake) a -= 15;
     s.accel = a;
     s.v = clamp(s.v + a * dt, 0, s.boosting ? VBOOST : VMAX);
-    s.steerS += (inp.steer - s.steerS) * Math.min(1, 9 * dt);
+    let steerIn = inp.steer;
+    if (s.wobT > 0){ s.wobT -= dt; steerIn = clamp(steerIn + Math.sin(R.time * 19 + r.i * 2) * s.wobA * (s.wobT / 0.5) * 1.6, -1, 1); if (s.wobT <= 0) s.wobA = 0; }
+    s.steerS += (steerIn - s.steerS) * Math.min(1, 9 * dt);
     const turnMax = lerp(2.5, 1.35, clamp(s.v / 30, 0, 1));
     const ff = (r.isPlayer && (!botFn || simHuman) && settings.assist) ? ASSIST_FF * kEff * s.v : 0;
     // power slide: commit to the turn, kick the rear out, carve tighter; release for a speed + boost payout
@@ -559,24 +582,58 @@ function collide(){
     if (Math.abs(ds) < 1.9 && Math.abs(dd) < 0.95){
       const push = (0.95 - Math.abs(dd)) * 0.5 * (dd >= 0 ? 1 : -1);
       a.d -= push; b.d += push; a.psi -= push * 0.25; b.psi += push * 0.25;
-      (ds > 0 ? a : b).v *= 0.995; if (Math.abs(push) > 0.05){ a.bumps++; b.bumps++; }
-      if ((list[i].isPlayer || list[j].isPlayer) && Math.abs(push) > 0.05 && !botFn && !R.demo){ shake(0.25); sfx.bump(); }
+      const back = ds > 0 ? a : b, front = ds > 0 ? b : a, rb = ds > 0 ? list[i] : list[j], rf = ds > 0 ? list[j] : list[i];
+      const closing = back.v - front.v;
+      back.v *= 0.995;
+      if (Math.abs(dd) < 0.55 && closing > 0.6 && Math.abs(ds) > 1.1){
+        // rear-ended: the one behind checks up, the one in front gets knocked sideways
+        back.v = Math.max(front.v - 0.4, back.v - closing * 0.6);
+        wobble(front, 0.35 + closing * 0.08); if (rf.isPlayer && !botFn && !R.demo){ shake(0.45); sfx.bump(); }
+      }
+      const hit = Math.abs(push);
+      if (hit > 0.05){
+        a.bumps++; b.bumps++;
+        wobble(a, hit * 1.4); wobble(b, hit * 1.4);
+        if ((list[i].isPlayer || list[j].isPlayer) && !botFn && !R.demo){ shake(0.25 + hit); sfx.bump(); }
+        // a hard tangle can put a rival down (never the player): rarer on higher difficulties
+        for (const rr of [list[i], list[j]]) if (!rr.isPlayer && hit > 0.16 && rr.st.v > 12 && Math.random() < 0.05 * ((DIFFS[diff].mistake || 0) / 0.08)) crash(rr, 'TANGLED');
+      }
     }
   }
 }
+
+function wobble(s, amt){ s.wobA = Math.min(0.55, Math.max(s.wobA * (s.wobT > 0 ? 1 : 0), amt)); s.wobT = 0.5; }
 
 /* ---------------- AI ---------------- */
 function aiInput(r, D = DIFFS[diff]){
   const s = r.st, a = r.ai, HW = T.HW;
   const lip = T.lipAhead(s.sTot);
   const kA = T.samp(T.K, T.wrap(s.sTot) + 10);
-  let target = clamp(kA * 58 * D.line, -HW * 0.72, HW * 0.72) + (a.bias || 0);
+  const P = PERS[r.i] || PERS0, agg = (D.agg || 0) * P.agg;
+  let target = clamp(kA * 58 * D.line * P.line, -HW * 0.72, HW * 0.72) + (a.bias || 0);
+  // corner mistakes: now and then a rival arrives too hot, runs wide and loses time
+  let kNear = 0; for (let x = 0; x <= 16; x += 4) kNear = Math.max(kNear, Math.abs(T.samp(T.K, T.wrap(s.sTot + x))));
+  if (kNear > 0.04 && !a.cornerRolled && !R.demo){ a.cornerRolled = true; if (Math.random() < (D.mistake || 0) * P.mistake) a.wideUntil = s.sTot + 34; }
+  else if (kNear < 0.015) a.cornerRolled = false;
+  const wide = a.wideUntil && s.sTot < a.wideUntil;
+  if (wide) target = -Math.sign(kA || 1) * HW * 0.95;
+  let attacking = false;
   for (const o of active()){
     if (o === r || !o.st || o.st.phase !== 'ride') continue;
-    const ds = o.st.sTot - s.sTot;
-    if (ds > 0 && ds < 8 && Math.abs(o.st.d - s.d) < 1.7) target = o.st.d + (s.d >= o.st.d ? 1.9 : -1.9);
+    const ds = o.st.sTot - s.sTot, dd = o.st.d - s.d;
+    if (ds > 0 && ds < 9 && Math.abs(dd) < 1.8){
+      // pass: take the inside of the next corner when there's room, else go round the side we're already on
+      attacking = true;
+      const inside = Math.sign(kA) || (s.d >= o.st.d ? 1 : -1);
+      let side = Math.abs(kA) > 0.008 ? inside : (s.d >= o.st.d ? 1 : -1);
+      if (Math.abs(o.st.d + side * 1.9) > HW * 0.85) side = -side;
+      target = o.st.d + side * 1.9 * P.pass;
+    } else if (!attacking && ds < -1.6 && ds > -6 && agg > 0.2 && o.st.v > s.v - 1 && !wide){
+      // defend: drift toward the line of whoever is right behind (aggressive riders cover harder)
+      target = lerp(target, o.st.d, clamp(agg * 0.45, 0, 0.45));
+    }
   }
-  target = clamp(target, -HW * 0.85, HW * 0.85);
+  target = clamp(target, -HW * (wide ? 1.05 : 0.85), HW * (wide ? 1.05 : 0.85));
   const look = Math.max(7, s.v * 0.55);
   const k = T.samp(T.K, T.wrap(s.sTot)), kEff = k / clamp(1 - k * s.d, 0.6, 1.6);
   const psiT = Math.atan2(target - s.d, look);
@@ -591,7 +648,7 @@ function aiInput(r, D = DIFFS[diff]){
       drift = a.driftRoll < (D.drift || 0) && (s.drifting || Math.abs(steer) > 0.3);
     } else if (kMax < 0.02) a.driftRoll = undefined;
     else drift = s.drifting && kMax > 0.03;
-    const vlim = assistAllowed(s, s.drifting ? DRIFT_GRIP : 1) * D.brake;
+    const vlim = assistAllowed(s, s.drifting ? DRIFT_GRIP : 1) * D.brake * (wide ? 1.13 : 1);
     brake = s.v > vlim + 0.4;
     if (lip){
       if (a.lipFor !== lip.s){ a.lipFor = lip.s; a.err = (Math.random() * 2 - 1) * (1 - D.pop) * 3.2; }
@@ -608,7 +665,7 @@ function aiInput(r, D = DIFFS[diff]){
     if (s.trick){ charge = tl > a.releaseAt; tdir = s.trick; }
     else if (!a.tricked && s.airT > 0.1 && s.airT < 0.35){
       a.tricked = true;
-      if (tl > 0.62 && Math.random() < D.trick){ a.wantTrick = 'nuudlr'[Math.floor(Math.random() * 6)]; a.releaseAt = 0.26 + (Math.random() < D.risk ? -0.22 : Math.random() * 0.08); }
+      if (tl > 0.62 && Math.random() < Math.min(0.97, D.trick * P.trick)){ a.wantTrick = 'nuudlr'[Math.floor(Math.random() * 6)]; a.releaseAt = 0.26 + (Math.random() < Math.min(0.6, D.risk * P.risk) ? -0.22 : Math.random() * 0.08); }
       else a.wantTrick = null;
     }
     if (!s.trick && a.wantTrick && s.airT > 0.12 && !s.jumpTricks.length){ charge = !a.chargePrev; tdir = a.wantTrick; if (charge) a.wantTrick = null; }
@@ -695,7 +752,7 @@ function resetRun(mode){
   $('touch').classList.add('on'); $('pad').classList.add('on'); $('boostBtn').classList.add('on'); $('slideBtn').classList.add('on');
   document.body.classList.add('riding');
   ghostMesh.visible = R.mode === 'tt' && !!ghostRec;
-  lastCount = 4; lastPos = 0; $('deltaVal').textContent = '';
+  lastCount = 4; lastPos = 0; lastOrder = null; $('deltaVal').textContent = '';
   for (const g of W.startGates) g.rotation.x = 0;
   camSnap = true;
 }
@@ -995,12 +1052,14 @@ function fillHow(){
     <li><b>Pop:</b> hold the yellow <b>POP</b> pad on the run-up, let go at the lip.</li>
     <li><b>Tricks:</b> in the air, hold the pad again and <b>swipe</b> ↑ ↓ ← → (or don't swipe for a no-hander). Let go before you land.</li>
     <li><b>Boost:</b> hold the blue <b>BOOST</b> button. Landing lean is automatic on touch.</li>
-    <li><b>Power slide:</b> hold the orange <b>SLIDE</b> button while you steer into a corner; let go on the exit for speed + boost. (Auto-slide is in Settings.)</li>` : `
+    <li><b>Power slide:</b> hold the orange <b>SLIDE</b> button while you steer into a corner; let go on the exit for speed + boost. (Auto-slide is in Settings.)</li>
+    <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>` : `
     <li><b>Steer:</b> ${gamepadSeen ? 'left stick' : 'A / D or ← / →'} &nbsp; <b>Brake:</b> ${K('brake')} &nbsp; <b>Boost:</b> hold ${K('boost')}</li>
     <li><b>Pop:</b> hold ${K('pop')} on the run-up, <b>let go at the lip</b> (watch the bar at the bottom).</li>
     <li><b>Tricks:</b> in the air press ${K('pop')} again and hold it with a direction. <b>Let go before you land.</b></li>
     <li><b>Lean:</b> in the air (without ${K('pop')}) ${gamepadSeen ? 'stick ↑ / ↓' : 'W/↑ leans forward, S/↓ leans back'}: match the slope you land on.</li>
     <li><b>Power slide:</b> hold ${K('drift')} while turning: the rear steps out and you carve tighter. Let go out of the turn for a speed kick + boost (longer slide = bigger kick).</li>
+    <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>
     <li><b>Camera:</b> ${gamepadSeen ? 'Ⓨ' : 'C'} &nbsp; <b>Pause:</b> ${gamepadSeen ? 'START' : 'P / Esc'} &nbsp; <b>Restart:</b> R &nbsp; <b>Sound:</b> M</li>`;
   if (howFilled) return; howFilled = true;
   const list = [['n', 'NO DIRECTION'], ['u', 'UP'], ['d', 'DOWN'], ['l', 'LEFT / RIGHT']];
@@ -1178,7 +1237,7 @@ function placeRacer(r, dt){
 }
 
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
-let camSnap = true, lastCount = 4, lastPos = 0, camOverride = null;
+let camSnap = true, lastCount = 4, lastPos = 0, camOverride = null, lastOrder = null;
 function tvCam(dt){
   // menu demo: trackside TV cameras that pick up a rider and follow them past
   const tr = racers[demo.target], s = tr.st, M = tr.mesh;
@@ -1306,6 +1365,14 @@ function updateHUD(dt){
   if (R.mode !== 'tt' && hudT > 0.12){
     hudT = 0;
     const st = standings(), pos = st.findIndex(x => x.r.isPlayer) + 1;
+    const order = st.map(x => x.r.i);
+    if (lastOrder && pos !== lastPos && R.time > 4 && !R.demo && R.phase === 'race'){
+      const was = lastOrder.indexOf(0);
+      const passed = lastOrder.slice(0, was).filter(i => order.indexOf(i) > pos - 1), lost = lastOrder.slice(was + 1).filter(i => order.indexOf(i) < pos - 1);
+      if (passed.length){ player.st.passes += passed.length; toast('PASSED ' + passed.map(i => RIDER_CFG[i].short).join(' + ') + '  ▲ ' + ord(pos)); }
+      else if (lost.length) toast(lost.map(i => RIDER_CFG[i].short).join(' + ') + ' GOT BY  ▼ ' + ord(pos));
+    }
+    lastOrder = order;
     if (pos !== lastPos){ $('posVal').innerHTML = pos + '<sup>' + ord(pos).replace(/^\d+/, '') + '</sup>'; if (lastPos){ $('posBox').classList.remove('pulse'); void $('posBox').offsetWidth; $('posBox').classList.add('pulse'); } lastPos = pos; }
     const me = player.st;
     $('board').innerHTML = st.map((x, i) => { const gap = x.r.isPlayer ? '' : ((x.s.sTot - me.sTot) / Math.max(10, me.v)); return `<div class="row ${x.r.isPlayer ? 'me' : ''}"><span class="p">${i + 1}</span><span class="sw" style="background:${x.r.cfg.color}"></span><span class="n">${x.r.cfg.short}</span><span class="g">${x.r.isPlayer ? '' : (gap > 0 ? '▲' : '▼') + Math.abs(gap).toFixed(1)}</span></div>`; }).join('');
