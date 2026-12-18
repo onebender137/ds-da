@@ -245,11 +245,12 @@ function newState(lane){
 
 /* ---------------- input ---------------- */
 const keys = { left:false, right:false, up:false, down:false, charge:false, boost:false, drift:false };
+let touchSteer = 0, touchActive = false;
 let padDir = 'n', botFn = null, autopilot = false, simHuman = false;
 let gamepadSeen = false;
 addEventListener('gamepadconnected', () => { gamepadSeen = true; refreshKeyLabels(); });
 function lbl(which){
-  if (isTouch && !gamepadSeen) return { pop:'POP', boost:'BOOST', drift:'AUTO', brake:'BRAKE', lean:'(AUTO)', up:'SWIPE ↑', down:'SWIPE ↓', left:'SWIPE ←', right:'SWIPE →' }[which];
+  if (isTouch && !gamepadSeen) return { pop:'POP', boost:'BOOST', drift:'SLIDE', brake:'BRAKE', lean:'(AUTO)', up:'SWIPE ↑', down:'SWIPE ↓', left:'SWIPE ←', right:'SWIPE →' }[which];
   if (gamepadSeen) return { pop:'Ⓐ', boost:'Ⓧ', drift:'Ⓑ', brake:'LT', lean:'STICK ↑/↓', up:'↑', down:'↓', left:'←', right:'→' }[which];
   return { pop:'SPACE', boost:'E', drift:'SHIFT', brake:'S', lean:'W / S', up:'↑', down:'↓', left:'←', right:'→' }[which];
 }
@@ -265,11 +266,12 @@ function playerInput(){
   const s = player.st;
   if (autopilot) return bot(s, player);
   let st = 0; if (keys.left) st -= 1; if (keys.right) st += 1;
-  const tdir = padDir !== 'n' ? padDir : keys.up ? 'u' : keys.down ? 'd' : keys.left ? 'l' : keys.right ? 'r' : 'n';
+  if (touchActive) st = touchSteer;
+  const tdir = padDir !== 'n' ? padDir : touchActive ? 'n' : keys.up ? 'u' : keys.down ? 'd' : keys.left ? 'l' : keys.right ? 'r' : 'n';
   const inp = { steer:st, charge:keys.charge, brake:false, tdir, boost:keys.boost, lean:0, drift:keys.drift };
   // touch: holding a hard turn at speed slides automatically
-  s.steerHeld = st !== 0 && Math.sign(st) === Math.sign(s.steerS || st) ? s.steerHeld + FIX : 0;
-  if (isTouch && !gamepadSeen && settings.autoDrift !== false && s.steerHeld > 0.3 && s.v > 11) inp.drift = true;
+  s.steerHeld = Math.abs(st) > 0.75 && Math.sign(st) === Math.sign(s.steerS || st) ? s.steerHeld + FIX : 0;
+  if (isTouch && !gamepadSeen && settings.autoDrift === true && s.steerHeld > 0.45 && s.v > 11) inp.drift = true;
   if (s.air){ if (!keys.charge && !s.trick) inp.lean = (keys.down ? 1 : 0) - (keys.up ? 1 : 0); }
   else {
     inp.brake = keys.down;
@@ -689,7 +691,7 @@ function resetRun(mode){
   ['summary', 'pause', 'menu', 'howto', 'settings'].forEach(id => $(id).classList.add('hidden'));
   for (const id of ['hudL', 'hudR']) $(id).classList.remove('hidden');
   $('posBox').classList.toggle('hidden', R.mode === 'tt'); $('board').classList.toggle('hidden', R.mode === 'tt');
-  $('touch').classList.add('on'); $('pad').classList.add('on'); $('boostBtn').classList.add('on');
+  $('touch').classList.add('on'); $('pad').classList.add('on'); $('boostBtn').classList.add('on'); $('slideBtn').classList.add('on');
   document.body.classList.add('riding');
   ghostMesh.visible = R.mode === 'tt' && !!ghostRec;
   lastCount = 4; lastPos = 0; $('deltaVal').textContent = '';
@@ -748,7 +750,7 @@ function finishRun(){
   if (pos === 1 || R.mode === 'tt') fireworks(4);
 }
 function hideRideUI(){
-  ['touch', 'pad', 'boostBtn'].forEach(id => $(id).classList.remove('on'));
+  ['touch', 'pad', 'boostBtn', 'slideBtn'].forEach(id => $(id).classList.remove('on'));
   ['jump', 'trickLive', 'coach', 'gauge', 'slideMeter'].forEach(id => $(id).classList.remove('show'));
   document.body.classList.remove('riding');
   for (const r of racers) if (r.tag) r.tag.visible = false;
@@ -767,7 +769,7 @@ function setPaused(p){
   if (!(R.phase === 'race' || R.phase === 'count') || R.demo) p = false;
   R.paused = p; $('pause').classList.toggle('hidden', !p);
   if (!p){ $('howto').classList.add('hidden'); $('settings').classList.add('hidden'); }
-  if (p){ keys.left = keys.right = keys.up = keys.down = keys.charge = keys.boost = false; padDir = 'n'; }
+  if (p){ keys.left = keys.right = keys.up = keys.down = keys.charge = keys.boost = keys.drift = false; padDir = 'n'; touchActive = false; touchSteer = 0; }
 }
 function fireworks(n){
   if (!W || !W.fireworksAt.length) return;
@@ -864,8 +866,26 @@ function holdZone(el, on, off, move){
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
-holdZone($('tzL'), () => keys.left = true, () => keys.left = false);
-holdZone($('tzR'), () => keys.right = true, () => keys.right = false);
+// floating analog stick: put your left thumb down anywhere on the left side and slide it sideways
+const STEER_R = [80, 58, 42];   // drag radius for full lock, by sensitivity (low / medium / high)
+const stick = { origin:null, base:$('stickBase'), knob:$('stickKnob'), zone:$('tzL') };
+function stickR(){ return STEER_R[settings.steerSens ?? 1]; }
+function applyStickR(){ stick.zone.style.setProperty('--r', stickR() + 'px'); }
+applyStickR();
+function stickMove(x, y){
+  const R0 = stickR(), o = stick.origin, zr = stick.zone.getBoundingClientRect();
+  let dx = x - o[0];
+  if (Math.abs(dx) > R0 * 1.3){ o[0] = x - Math.sign(dx) * R0 * 1.3; dx = x - o[0]; }      // origin follows a thumb that wanders
+  const raw = clamp(dx / R0, -1, 1), dz = 0.07;
+  const m = Math.max(0, (Math.abs(raw) - dz) / (1 - dz));
+  touchSteer = Math.sign(raw) * Math.pow(m, 1.25);                                       // fine control near centre, full lock at the edge
+  stick.base.style.left = (o[0] - zr.left) + 'px'; stick.base.style.top = (o[1] - zr.top) + 'px';
+  stick.knob.style.left = (o[0] - zr.left + clamp(dx, -R0, R0)) + 'px'; stick.knob.style.top = (o[1] - zr.top) + 'px';
+}
+holdZone(stick.zone, e => { stick.origin = [e.clientX, e.clientY]; touchActive = true; stickMove(e.clientX, e.clientY); },
+  () => { touchActive = false; touchSteer = 0; stick.origin = null; for (const el of [stick.base, stick.knob]){ el.style.left = ''; el.style.top = ''; } },
+  e => { if (stick.origin) stickMove(e.clientX, e.clientY); });
+holdZone($('slideBtn'), () => keys.drift = true, () => keys.drift = false);
 holdZone($('boostBtn'), () => keys.boost = true, () => keys.boost = false);
 let padStart = null;
 holdZone($('pad'), e => { keys.charge = true; padStart = [e.clientX, e.clientY]; padDir = 'n'; }, () => { keys.charge = false; padDir = 'n'; padStart = null; }, e => {
@@ -917,11 +937,11 @@ let howFilled = false;
 function fillHow(){
   const K = (k) => `<kbd>${lbl(k)}</kbd>`;
   $('howControls').innerHTML = (isTouch && !gamepadSeen) ? `
-    <li><b>Steer:</b> hold the left or right half of the screen.</li>
+    <li><b>Steer:</b> put your left thumb down anywhere on the left side and <b>slide it left/right</b>: a little = a gentle turn, further = full lock. Sensitivity is in Settings.</li>
     <li><b>Pop:</b> hold the yellow <b>POP</b> pad on the run-up, let go at the lip.</li>
     <li><b>Tricks:</b> in the air, hold the pad again and <b>swipe</b> ↑ ↓ ← → (or don't swipe for a no-hander). Let go before you land.</li>
     <li><b>Boost:</b> hold the blue <b>BOOST</b> button. Landing lean is automatic on touch.</li>
-    <li><b>Power slide:</b> keep holding a hard turn at speed and the bike slides by itself. Straighten up to cash it in for speed + boost.</li>` : `
+    <li><b>Power slide:</b> hold the orange <b>SLIDE</b> button while you steer into a corner; let go on the exit for speed + boost. (Auto-slide is in Settings.)</li>` : `
     <li><b>Steer:</b> ${gamepadSeen ? 'left stick' : 'A / D or ← / →'} &nbsp; <b>Brake:</b> ${K('brake')} &nbsp; <b>Boost:</b> hold ${K('boost')}</li>
     <li><b>Pop:</b> hold ${K('pop')} on the run-up, <b>let go at the lip</b> (watch the bar at the bottom).</li>
     <li><b>Tricks:</b> in the air press ${K('pop')} again and hold it with a direction. <b>Let go before you land.</b></li>
@@ -959,7 +979,8 @@ function syncSettings(){
   $('setShake').textContent = 'SCREEN SHAKE: ' + (settings.shake ? 'ON' : 'OFF');
   $('setSound').textContent = 'SOUND: ' + (muted ? 'OFF' : 'ON');
   $('setMud').textContent = 'GOGGLE MUD: ' + (settings.lensMud !== false ? 'ON' : 'OFF');
-  $('setDrift').textContent = 'TOUCH AUTO-SLIDE: ' + (settings.autoDrift !== false ? 'ON' : 'OFF');
+  $('setDrift').textContent = 'TOUCH AUTO-SLIDE: ' + (settings.autoDrift === true ? 'ON' : 'OFF');
+  $('setSteer').textContent = 'TOUCH STEERING: ' + ['LOW', 'MEDIUM', 'HIGH'][settings.steerSens ?? 1];
 }
 on('setHints', () => { settings.hints = !settings.hints; saveSettings(); syncSettings(); });
 on('setAssist', () => { settings.assist = !settings.assist; saveSettings(); syncSettings(); });
@@ -967,7 +988,8 @@ on('setCam', () => { settings.cam = (settings.cam + 1) % 3; saveSettings(); sync
 on('setShake', () => { settings.shake = !settings.shake; saveSettings(); syncSettings(); });
 on('setSound', () => { toggleMute(); syncSettings(); });
 on('setMud', () => { settings.lensMud = settings.lensMud === false; saveSettings(); syncSettings(); if (!settings.lensMud) lensClear(); });
-on('setDrift', () => { settings.autoDrift = settings.autoDrift === false; saveSettings(); syncSettings(); });
+on('setDrift', () => { settings.autoDrift = settings.autoDrift !== true; saveSettings(); syncSettings(); });
+on('setSteer', () => { settings.steerSens = ((settings.steerSens ?? 1) + 1) % 3; saveSettings(); syncSettings(); applyStickR(); });
 
 /* ---------------- audio (see audio.js) ---------------- */
 const AU = createAudio();
@@ -1215,6 +1237,7 @@ function updateHUD(dt){
   $('boostFill').style.width = (s.boost / BOOST_MAX * 100).toFixed(0) + '%';
   $('boostWrap').classList.toggle('ready', s.boost >= 1); $('boostWrap').classList.toggle('on', s.boosting);
   $('boostBtn').classList.toggle('ready', s.boost >= 0.3); $('boostBtn').classList.toggle('active', s.boosting);
+  $('slideBtn').classList.toggle('sliding', s.drifting);
   document.body.classList.toggle('boosting', s.boosting && R.phase === 'race');
   // slide meter
   const sm = $('slideMeter');

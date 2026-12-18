@@ -85,10 +85,17 @@
   #jump.hot #jumpBar{ border-color:var(--gold); box-shadow:0 0 18px rgba(255,210,63,.45); }
   #touch{ position:fixed; inset:0; z-index:8; display:none; }
   body.touch #touch.on{ display:block; }
-  .tz{ position:absolute; top:22%; bottom:0; width:50%; }
-  #tzL{ left:0; } #tzR{ right:0; }
-  .tzHint{ position:absolute; bottom:calc(30px + env(safe-area-inset-bottom)); left:18px; font-size:11px; font-weight:900; letter-spacing:2px; color:rgba(255,255,255,.38); }
-  #tzR .tzHint{ left:auto; right:150px; }
+  .tz{ position:absolute; top:24%; bottom:0; left:0; width:52%; touch-action:none; }
+  #tzR{ display:none; }
+  /* floating analog stick (left thumb) */
+  #stickBase, #stickKnob{ position:absolute; border-radius:50%; pointer-events:none; transform:translate(-50%,-50%); }
+  #stickBase{ width:calc(var(--r,58px) * 2); height:calc(var(--r,58px) * 2); border:2px solid rgba(255,255,255,.28); background:radial-gradient(circle, rgba(10,22,40,.25), rgba(10,22,40,.45)); left:30px; bottom:calc(16px + env(safe-area-inset-bottom)); top:auto; transform:none; opacity:.55; transition:opacity .15s; }
+  #stickBase::before, #stickBase::after{ content:''; position:absolute; top:50%; width:0; height:0; border:7px solid transparent; transform:translateY(-50%); opacity:.6; }
+  #stickBase::before{ left:8px; border-right-color:#fff; } #stickBase::after{ right:8px; border-left-color:#fff; }
+  #stickKnob{ width:56px; height:56px; background:radial-gradient(circle at 35% 30%, #fff, #cfe0ff 55%, #8aa4c8); box-shadow:0 4px 14px rgba(0,0,0,.45); left:calc(30px + var(--r,58px) - 28px); bottom:calc(16px + var(--r,58px) - 28px + env(safe-area-inset-bottom)); transform:none; opacity:.6; }
+  .tz.held #stickBase, .tz.held #stickKnob{ opacity:1; bottom:auto; transform:translate(-50%,-50%); }
+  .tzHint{ position:absolute; bottom:calc(16px + var(--r,58px) * 2 + 10px + env(safe-area-inset-bottom)); left:26px; font-size:10px; font-weight:900; letter-spacing:2px; color:rgba(255,255,255,.45); }
+  .tz.held .tzHint{ opacity:0; }
   .tz.held{ background:linear-gradient(0deg, rgba(255,255,255,.07), transparent 60%); }
   .tbtn{ position:fixed; z-index:9; display:none; align-items:center; justify-content:center; flex-direction:column; border-radius:50%; font:900 12px/1.1 'Chakra Petch',system-ui,sans-serif; letter-spacing:1.6px; touch-action:none; user-select:none; -webkit-user-select:none; }
   body.touch .tbtn.on{ display:flex; }
@@ -99,6 +106,8 @@
   #boostBtn{ right:calc(28px + min(118px,26vw)); bottom:calc(40px + env(safe-area-inset-bottom)); width:min(78px,18vw); aspect-ratio:1; color:#cfeeff; background:radial-gradient(circle at 35% 28%, #3a5a7a, #14304e 60%, #0a1a2c); border:3px solid #46c8ff55; opacity:.6; }
   #boostBtn.ready{ opacity:1; color:#061a2a; background:radial-gradient(circle at 35% 28%, #e8fbff, #46c8ff 50%, #1f7fb8 100%); border-color:#d8f6ff; box-shadow:0 0 22px rgba(70,200,255,.6); }
   #boostBtn.active{ transform:scale(.94); box-shadow:0 0 40px rgba(70,200,255,1); }
+  #slideBtn{ right:calc(30px + min(118px,26vw)); bottom:calc(52px + min(78px,18vw) + env(safe-area-inset-bottom)); width:min(74px,17vw); aspect-ratio:1; color:#2a1406; background:radial-gradient(circle at 35% 28%, #ffe2c4, #ff9a3d 50%, #b8561a 100%); border:3px solid #ffd9b8; opacity:.85; }
+  #slideBtn.held, #slideBtn.on.sliding{ opacity:1; transform:scale(.94); box-shadow:0 0 30px rgba(255,140,60,.9); }
   .overlay{ position:fixed; inset:0; z-index:30; display:flex; align-items:center; justify-content:center; padding:14px; }
   .overlay.hidden, .hidden{ display:none !important; }
   #menu{ background:linear-gradient(90deg, rgba(2,6,14,.82) 0%, rgba(2,6,14,.55) 48%, rgba(2,6,14,0) 75%); justify-content:flex-start; padding-left:max(14px, 4vw); }
@@ -237,10 +246,11 @@
 </div>
 
 <div id="touch">
-  <div class="tz" id="tzL"><span class="tzHint">◀ STEER</span></div>
-  <div class="tz" id="tzR"><span class="tzHint">STEER ▶</span></div>
+  <div class="tz" id="tzL"><span class="tzHint">◀ DRAG TO STEER ▶</span><div id="stickBase"></div><div id="stickKnob"></div></div>
+  <div class="tz" id="tzR"></div>
 </div>
 <button id="boostBtn" class="tbtn" aria-label="Hold to boost">BOOST</button>
+<button id="slideBtn" class="tbtn" aria-label="Hold while turning to power slide">SLIDE</button>
 <button id="pad" class="tbtn" aria-label="Hold to load the pop, release to jump. In the air: hold and swipe for tricks"><span id="padLbl">POP</span><small id="padSub">HOLD · LET GO</small></button>
 
 <div id="menu" class="overlay">
@@ -337,7 +347,8 @@
       <button id="setSound" class="btn wide">SOUND: ON</button>
       <button id="setGfx" class="btn wide">GFX: AUTO</button>
       <button id="setMud" class="btn wide">GOGGLE MUD: ON</button>
-      <button id="setDrift" class="btn wide">TOUCH AUTO-SLIDE: ON</button>
+      <button id="setSteer" class="btn wide">TOUCH STEERING: MEDIUM</button>
+      <button id="setDrift" class="btn wide">TOUCH AUTO-SLIDE: OFF</button>
     </div>
     <div class="foot">RIDING ASSIST = HELPS STEER THROUGH TURNS, BRAKES FOR TIGHT CORNERS AND HELPS YOU LEAN FOR LANDINGS</div>
     <div class="row" style="margin-top:12px"><button id="setClose" class="btn primary">DONE</button></div>
@@ -353,6 +364,6 @@ window.addEventListener('error', e => { const b = document.getElementById('bootE
 <script type="importmap">
 { "imports": { "three": "../stunts/three.module.js" } }
 </script>
-<script type="module" src="./js/game.js?v=4"></script>
+<script type="module" src="./js/game.js?v=5"></script>
 </body>
 </html>
