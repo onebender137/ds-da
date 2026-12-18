@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from './core.js?v=3';
 import { buildWorld, THEMES } from './world.js?v=3';
-import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=3';
+import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=4';
 import { createAudio } from './audio.js?v=3';
+import { createGarage, loadProg, saveProg, playerCfg, payout, fmtCr, CATALOG, UNLOCKS } from './garage.js?v=2';
 import { fetchBoard, postTime, fromPoints, getInits, setInits, cleanInits } from './board.js?v=1';
 
 const $ = id => document.getElementById(id);
@@ -214,6 +215,15 @@ function nameTag(cfg){
 }
 const racers = RIDER_CFG.map((cfg, i) => { const mesh = buildRacerModel(cfg, false); scene.add(mesh); return { cfg, i, isPlayer:i === 0, mesh, ai:{}, st:null, tag:i ? nameTag(cfg) : null }; });
 const ghostMesh = buildRacerModel(RIDER_CFG[0], true); ghostMesh.visible = false; scene.add(ghostMesh);
+// your look from the garage (cosmetic only)
+function applyLook(p = loadProg()){
+  const r = racers[0], old = r.mesh;
+  r.cfg = playerCfg(RIDER_CFG[0], p);
+  r.mesh = buildRacerModel(r.cfg, false); r.mesh.position.copy(old.position); r.mesh.rotation.copy(old.rotation); r.mesh.visible = old.visible;
+  scene.remove(old); scene.add(r.mesh);
+  if (r.st && r.st.phase === 'crash') crashPose(r.mesh, r.st.crashT, r.st.crashSide);
+  howFilled = false;   // trick thumbnails re-render in the new colours
+}
 const player = racers[0];
 
 /* ---------------- track / world ---------------- */
@@ -821,10 +831,36 @@ function finishRun(){
       } else { $('sumNext').classList.remove('hidden'); $('sumRetry').classList.add('hidden'); }
     } else $('sumKicker').textContent = (pos === 1 ? 'WINNER! · ' : ord(pos) + ' PLACE · ') + trackDef.name + ' · ' + diff + (W.wet ? ' · RAIN' : '');
   }
+  awardRun(s, pos);
   setTimeout(() => { if (R.phase === 'done') $('summary').classList.remove('hidden'); }, 1300);
   hideRideUI();
   sfx.finish(); sfx.cheer(1); crowdExcite = 1;
   if (pos === 1 || R.mode === 'tt') fireworks(4);
+}
+function awardRun(s, pos){
+  $('sumCr').innerHTML = '';
+  if (R.cheated) return;
+  const p = loadProg(), unlocked = [], rank = { bronze:1, silver:2, gold:3 };
+  let firstMedal = null, champWin = false;
+  if (R.mode === 'tt'){
+    const m = medalFor(s.finishT), had = p.medals[trackDef.id];
+    if (m && (!had || rank[m] > rank[had])){ firstMedal = m; p.medals[trackDef.id] = m; }
+  } else {
+    if (pos === 1 && diff === 'LEGEND' && !p.ach.winLegend){ p.ach.winLegend = 1; unlocked.push('winLegend'); }
+    if (R.mode === 'champ' && champ && champ.round >= TRACKS.length - 1){
+      const order = racers.map(r => ({ r, pts:champ.points[r.i] || 0 })).sort((a, b) => b.pts - a.pts);
+      if (order[0].r.isPlayer){
+        champWin = true;
+        const k = diff === 'LEGEND' ? 'champLegend' : diff === 'PRO' ? 'champPro' : null;
+        for (const a of diff === 'LEGEND' ? ['champPro', 'champLegend'] : k ? [k] : []) if (!p.ach[a]){ p.ach[a] = 1; unlocked.push(a); }
+      }
+    }
+  }
+  for (const a of unlocked) for (const cat of Object.keys(CATALOG)) for (const it of CATALOG[cat]) if (it.unlock === a && !p.owned.includes(it.id)) p.owned.push(it.id);
+  const pay = payout(s, { mode:R.mode, pos, diff, firstMedal, champWin });
+  p.cr += pay.total; p.earned += pay.total; saveProg(p);
+  const unl = unlocked.map(a => { const its = Object.keys(CATALOG).flatMap(c => CATALOG[c].filter(it => it.unlock === a)); return `<div class="unl">🔓 UNLOCKED: ${its.map(i => i.name).join(', ')} <span>(${UNLOCKS[a]})</span></div>`; }).join('');
+  $('sumCr').innerHTML = `<div class="crTot">+${fmtCr(pay.total)}<span>  ·  BANK ${fmtCr(p.cr)}</span></div><div class="crLines">${pay.lines.map(([l, v]) => `<span>${l} <b>+${v}</b></span>`).join('')}</div>${unl}`;
 }
 function hideRideUI(){
   ['touch', 'pad', 'boostBtn', 'slideBtn'].forEach(id => $(id).classList.remove('on'));
@@ -891,6 +927,7 @@ function selectTrack(id){
 function showLoading(on){ $('loading').classList.toggle('hidden', !on); }
 function refreshMenu(){
   $('diffBtn').textContent = 'RIVALS: ' + diff;
+  $('garBtn').textContent = '🏍 GARAGE · ' + fmtCr(loadProg().cr);
   { const w = settings.weather || 'auto', ew = effWeather('race'); $('wxBtn').textContent = (ew === 'rain' ? '🌧 ' : '☀ ') + 'WEATHER: ' + w.toUpperCase() + (THEMES[trackDef.theme].indoor ? ' (INDOOR)' : w === 'auto' ? ' (' + ew.toUpperCase() + ')' : ''); }
   document.querySelectorAll('.tcard').forEach(b => {
     const def = trackById(b.dataset.id); b.classList.toggle('sel', b.dataset.id === selTrack);
@@ -920,7 +957,8 @@ function onKey(e, down){
   const inRun = R.phase !== 'menu' && !R.demo;
   if (c === 'KeyR' && inRun && !R.paused) resetRun();
   if (c === 'Escape'){
-    if (!$('topTimes').classList.contains('hidden')) $('topTimes').classList.add('hidden');
+    if (!$('garage').classList.contains('hidden')){ garage.close(); refreshMenu(); }
+    else if (!$('topTimes').classList.contains('hidden')) $('topTimes').classList.add('hidden');
     else if (!$('howto').classList.contains('hidden')) closeHow();
     else if (!$('settings').classList.contains('hidden')) closeSettings();
     else if (R.paused) setPaused(false);
@@ -980,6 +1018,9 @@ on('wxBtn', () => { settings.weather = WX[(WX.indexOf(settings.weather || 'auto'
 on('diffBtn', () => { diff = DIFF_ORDER[(DIFF_ORDER.indexOf(diff) + 1) % 3]; localStorage.setItem('tracks:diff', diff); refreshMenu(); });
 on('howBtn', () => openHow());
 on('boardBtn', () => openTopTimes(selTrack));
+const garage = createGarage({ $, base:RIDER_CFG[0], buildRacerModel, poseModel, env:() => scene.environment, onEquip:p => applyLook(p), sfx:n => sfx[n] && sfx[n]() });
+on('garBtn', () => { audioInit(); garage.open(); });
+on('garClose', () => { garage.close(); refreshMenu(); });
 on('boardClose', () => $('topTimes').classList.add('hidden'));
 on('sumPost', submitRun);
 $('sumInits').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); submitRun(); } });
@@ -1087,7 +1128,7 @@ function renderTrickThumbs(){
   r2.setSize(240, 180); r2.setPixelRatio(1); r2.outputColorSpace = THREE.SRGBColorSpace; r2.toneMapping = THREE.ACESFilmicToneMapping;
   const sc = new THREE.Scene(); sc.environment = scene.environment;
   sc.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(3, 5, 4); sc.add(dl);
-  const m = buildRacerModel(RIDER_CFG[0], false); sc.add(m);
+  const m = buildRacerModel(racers[0].cfg, false); sc.add(m);
   const cam = new THREE.PerspectiveCamera(34, 240 / 180, 0.1, 50);
   for (const k of ['n', 'u', 'd', 'l']){
     poseModel(m, { trick:k, ext:1, stand:1, wheel:0.4 });
@@ -1548,6 +1589,7 @@ window.__track = {
 };
 
 /* ---------------- boot ---------------- */
+applyLook();
 buildMenu();
 loadTrack(selTrack);
 startDemo();

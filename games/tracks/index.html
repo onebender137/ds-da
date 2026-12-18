@@ -173,6 +173,23 @@
   .trick .tp{ font-size:9.5px; font-weight:800; color:#9fb4d0; }
   .tips{ display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; }
   #settings .card{ width:min(420px,92vw); }
+  #garage{ background:rgba(2,6,14,.72); backdrop-filter:blur(4px); z-index:45; }
+  #garage .card{ width:min(760px,96vw); text-align:left; }
+  .garHead{ display:flex; justify-content:space-between; align-items:center; } .garHead b{ color:var(--gold); font-size:18px; letter-spacing:1px; }
+  .garBody{ display:grid; grid-template-columns:1.1fr 1fr; gap:12px; margin-top:8px; }
+  #garView{ height:min(300px,46vh); border-radius:14px; background:radial-gradient(circle at 50% 70%, #24406a, #0a1628 70%); overflow:hidden; }
+  #garTabs{ justify-content:flex-start; } #garTabs .btn.sel{ border-color:var(--gold); color:var(--gold); }
+  #garItems{ display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; max-height:min(250px,38vh); overflow:auto; }
+  .gitem{ appearance:none; display:grid; grid-template-columns:26px 1fr; grid-template-rows:auto auto; column-gap:8px; align-items:center; text-align:left; padding:6px 8px; border-radius:10px; border:2px solid rgba(255,255,255,.12); background:rgba(255,255,255,.05); color:#fff; font-family:inherit; cursor:pointer; }
+  .gitem.sel{ border-color:var(--gold); } .gitem.on .gtag{ color:#6cffb2; } .gitem.locked{ opacity:.85; }
+  .gsw{ grid-row:span 2; width:26px; height:26px; border-radius:7px; border:1px solid rgba(255,255,255,.4); }
+  .gname{ font-size:11px; font-weight:900; letter-spacing:1px; } .gtag{ font-size:9px; font-weight:800; color:#9fb4d0; letter-spacing:.5px; }
+  .numPick{ grid-column:span 2; display:flex; gap:6px; align-items:center; justify-content:center; margin-top:16px; } .numPick b{ font-size:34px; min-width:90px; text-align:center; color:var(--gold); }
+  .gnote{ grid-column:span 2; text-align:center; font-size:10px; color:#9fb4d0; font-weight:800; letter-spacing:1px; }
+  #sumCr .crTot{ margin-top:8px; font-size:18px; font-weight:900; color:#6cffb2; } #sumCr .crTot span{ font-size:11px; color:#cbd5e1; }
+  #sumCr .crLines{ display:flex; flex-wrap:wrap; justify-content:center; gap:4px 12px; font-size:10px; font-weight:800; color:#9fb4d0; letter-spacing:.5px; margin-top:2px; } #sumCr .crLines b{ color:#fff; }
+  #sumCr .unl{ margin-top:6px; font-size:12px; font-weight:900; color:var(--gold); } #sumCr .unl span{ color:#cbd5e1; font-size:10px; }
+  @media (max-height:500px){ .garBody{ grid-template-columns:1fr 1.2fr; } #garView{ height:56vh; } #garItems{ max-height:44vh; } #garage .foot{ display:none; } }
   #topTimes{ background:rgba(2,6,14,.72); backdrop-filter:blur(4px); z-index:45; }
   #topTimes .card{ width:min(480px,94vw); }
   #boardTabs .btn.sel{ border-color:var(--gold); color:var(--gold); }
@@ -213,7 +230,7 @@
   }
 </style>
 <script src="../gfx.js?v=3"></script>
-<script src="../gamepad.js?v=53" defer></script>
+<script src="../gamepad.js?v=54" defer></script>
 </head>
 <body>
 <div id="scene"></div>
@@ -278,6 +295,7 @@
       <button id="diffBtn" class="btn chip">RIVALS: PRO</button>
       <button id="wxBtn" class="btn chip">WEATHER: AUTO</button>
       <button id="boardBtn" class="btn chip">🌐 TOP TIMES</button>
+      <button id="garBtn" class="btn chip">🏍 GARAGE</button>
       <button id="howBtn" class="btn chip">❓ HOW TO PLAY</button>
       <button id="setBtn" class="btn chip">⚙ SETTINGS</button>
       <a class="btn chip" href="../stunts/">STUNTS</a>
@@ -303,6 +321,7 @@
       <div class="stat"><b id="stAir">0</b><span>BIGGEST AIR</span></div>
     </div>
     <div id="sumBest">—</div>
+    <div id="sumCr"></div>
     <div id="sumSave" class="hidden">
       <span class="slbl">POST TO THE ONLINE BOARD</span>
       <input id="sumInits" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AAA" aria-label="Your initials">
@@ -354,6 +373,21 @@
   </div>
 </div>
 
+<div id="garage" class="overlay hidden">
+  <div class="card">
+    <div class="garHead"><span class="kicker">GARAGE</span><b id="garCr">0 CR</b></div>
+    <div class="garBody">
+      <div id="garView"></div>
+      <div class="garSide">
+        <div id="garTabs" class="row"><button class="btn chip" data-cat="bike">BIKE</button><button class="btn chip" data-cat="gear">GEAR</button><button class="btn chip" data-cat="helmet">HELMET</button><button class="btn chip" data-cat="num">NUMBER</button></div>
+        <div id="garItems"></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="garAct" class="btn primary">EQUIP</button><button id="garClose" class="btn">DONE</button></div>
+    <div class="foot">EARN CREDITS IN EVERY RACE: PLACE × DIFFICULTY, TRICKS, PERFECT POPS, SLIDES, PASSES, MEDALS. LOOKS ONLY — NO STAT BOOSTS.</div>
+  </div>
+</div>
+
 <div id="topTimes" class="overlay hidden">
   <div class="card">
     <div class="kicker">TOP TIMES · TIME TRIAL</div>
@@ -392,6 +426,6 @@ window.addEventListener('error', e => { const b = document.getElementById('bootE
 <script type="importmap">
 { "imports": { "three": "../stunts/three.module.js" } }
 </script>
-<script type="module" src="./js/game.js?v=8"></script>
+<script type="module" src="./js/game.js?v=9"></script>
 </body>
 </html>

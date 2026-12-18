@@ -166,7 +166,8 @@ function frontPlateTex(cfg){
     numberFont(g, 86); g.fillStyle = cfg.plateNum || '#111'; g.fillText(String(cfg.num), W / 2, H * 0.6);
   });
 }
-function jerseyTex(cfg){
+function jerseyTex(cfg0){
+  const cfg = { ...cfg0, color:cfg0.jersey || cfg0.color, color2:cfg0.jersey2 || cfg0.color2 };   // riding gear can differ from the plastics
   return tex(512, 256, (g, W, H) => {
     g.fillStyle = cfg.color; g.fillRect(0, 0, W, H);
     g.fillStyle = cfg.color2; g.fillRect(0, H * 0.06, W, H * 0.12); g.fillRect(0, H * 0.86, W, H * 0.14);
