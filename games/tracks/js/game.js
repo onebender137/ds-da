@@ -4,6 +4,7 @@ import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from 
 import { buildWorld, THEMES } from './world.js?v=2';
 import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=2';
 import { createAudio } from './audio.js?v=2';
+import { fetchBoard, postTime, fromPoints, getInits, setInits, cleanInits } from './board.js?v=1';
 
 const $ = id => document.getElementById(id);
 const CRUISE = 20.5, VMAX = 27, VBOOST = 32, CHARGE_T = 0.45, MU = 15, MU_GRASS = 10, BOOST_MAX = 5, ASSIST_FF = 0.55;
@@ -264,7 +265,7 @@ function assistAllowed(s, gm = 1){
 function playerInput(){
   if (botFn) return botFn(player.st, player);
   const s = player.st;
-  if (autopilot) return bot(s, player);
+  if (autopilot){ R.cheated = true; return bot(s, player); }   // test autopilot: never posts online
   let st = 0; if (keys.left) st -= 1; if (keys.right) st += 1;
   if (touchActive) st = touchSteer;
   const tdir = padDir !== 'n' ? padDir : touchActive ? 'n' : keys.up ? 'u' : keys.down ? 'd' : keys.left ? 'l' : keys.right ? 'r' : 'n';
@@ -675,7 +676,7 @@ function startDemo(){
 function resetRun(mode){
   if (mode) R.mode = mode;
   R.demo = false;
-  Object.assign(R, { phase:'count', countT:3.4, time:0, paused:false, shake:0, rec:[], gateT:-1 });
+  Object.assign(R, { phase:'count', countT:3.4, time:0, paused:false, shake:0, rec:[], gateT:-1, cheated:false });
   lensClear();
   const lanes = R.mode === 'tt' ? [0] : [-0.95, -2.85, 0.95, 2.85];
   const D = DIFFS[diff];
@@ -712,6 +713,7 @@ function finishRun(){
   $('stAir').textContent = s.maxAir.toFixed(1) + 's';
   $('sumNext').classList.add('hidden'); $('sumRetry').classList.remove('hidden'); $('sumRetry').textContent = 'RETRY';
   $('champTable').innerHTML = '';
+  $('sumSave').classList.add('hidden'); postRun = null;
   const rowHTML = (x, i, fin) => `<tr class="${x.r.isPlayer ? 'me' : ''}"><td>${ord(i + 1)}</td><td><span class="sw" style="background:${x.r.cfg.color}"></span>#${x.r.cfg.num} ${x.r.cfg.name}</td><td>${fin}</td></tr>`;
   const pace = Math.max(8, T.L * laps() / Math.max(1, R.time));  // average race pace: a fair way to project riders still on track
   let lastG = 0;
@@ -724,6 +726,11 @@ function finishRun(){
     $('sumMedal').innerHTML = medal ? `<span class="medal got m-${medal}" style="display:inline-flex"><i></i>${medal.toUpperCase()}</span>` : `<span style="color:#cbd5e1">BRONZE IS ${fmt(trackDef.medals.bronze)} — GO AGAIN</span>`;
     $('standings').innerHTML = '';
     $('sumBest').textContent = isBest ? 'GHOST SAVED — RACE IT NEXT RUN' : ('BEST ' + fmt(bestTT) + '  (+' + (t - bestTT).toFixed(2) + ')');
+    if (isBest && !R.cheated){
+      postRun = { track:trackDef.id, t, assist:!!settings.assist };
+      $('sumInits').value = getInits(); $('sumSaveMsg').textContent = ''; $('sumPost').disabled = false;
+      $('sumSave').classList.remove('hidden');
+    }
   } else {
     if (pos === 1){ wins++; localStorage.setItem('tracks:wins:v4', String(wins)); }
     $('standings').innerHTML = st.map((x, i) => rowHTML(x, i, gap(x))).join('');
@@ -828,6 +835,7 @@ function refreshMenu(){
 
 /* ---------------- input wiring ---------------- */
 function onKey(e, down){
+  if (e.target && e.target.tagName === 'INPUT') return;   // typing initials
   const c = e.code;
   if (c === 'KeyA' || c === 'ArrowLeft') keys.left = down;
   else if (c === 'KeyD' || c === 'ArrowRight') keys.right = down;
@@ -841,7 +849,8 @@ function onKey(e, down){
   const inRun = R.phase !== 'menu' && !R.demo;
   if (c === 'KeyR' && inRun && !R.paused) resetRun();
   if (c === 'Escape'){
-    if (!$('howto').classList.contains('hidden')) closeHow();
+    if (!$('topTimes').classList.contains('hidden')) $('topTimes').classList.add('hidden');
+    else if (!$('howto').classList.contains('hidden')) closeHow();
     else if (!$('settings').classList.contains('hidden')) closeSettings();
     else if (R.paused) setPaused(false);
     else if (inRun) setPaused(true);
@@ -898,6 +907,11 @@ on('champBtn', () => { audioInit(); startChamp(); });
 on('ttBtn', () => { audioInit(); champ = null; resetRun('tt'); });
 on('diffBtn', () => { diff = DIFF_ORDER[(DIFF_ORDER.indexOf(diff) + 1) % 3]; localStorage.setItem('tracks:diff', diff); refreshMenu(); });
 on('howBtn', () => openHow());
+on('boardBtn', () => openTopTimes(selTrack));
+on('boardClose', () => $('topTimes').classList.add('hidden'));
+on('sumPost', submitRun);
+$('sumInits').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); submitRun(); } });
+$('sumInits').addEventListener('input', e => { e.target.value = cleanInits(e.target.value); });
 on('setBtn', () => openSettings());
 on('sumRetry', () => { audioInit(); if (R.mode === 'champ' && champ && champ.round >= TRACKS.length - 1) startChamp(); else resetRun(); });
 on('sumNext', () => { audioInit(); champ.round++; showLoading(true); setTimeout(() => { loadTrack(TRACKS[champ.round].id); showLoading(false); resetRun('champ'); }, 30); });
@@ -918,6 +932,46 @@ on('sumShare', async () => {
   try { if (navigator.share) await navigator.share({ title:'TRACK MX — DSDA Arcade', text, url:location.href }); else { await navigator.clipboard.writeText(text + ' ' + location.href); toast('Copied ✓'); } }
   catch (e){ if (e && e.name !== 'AbortError') toast(text); }
 });
+/* online top times (Time Trial) */
+let postRun = null, ttReq = 0;
+async function submitRun(){
+  if (!postRun || $('sumPost').disabled) return;
+  const inits = cleanInits($('sumInits').value);
+  if (!inits){ $('sumSaveMsg').textContent = 'ENTER YOUR INITIALS (UP TO 3)'; $('sumInits').focus(); return; }
+  setInits(inits); $('sumPost').disabled = true; $('sumSaveMsg').textContent = 'POSTING…';
+  const run = postRun, res = await postTime(run.track, inits, run.t, run.assist ? { as:1 } : {});
+  if (res === 'ok' || res === 'deduped'){
+    const top = await fetchBoard(run.track), mine = toRank(top, inits, run.t);
+    $('sumSaveMsg').textContent = res === 'deduped' ? 'YOUR BEST ONLINE TIME STILL STANDS' : 'POSTED ✓' + (mine ? '  ·  #' + mine + ' ONLINE' : '');
+    postRun = null;
+  } else {
+    $('sumSaveMsg').textContent = { closed:'ONLINE BOARDS OPEN SOON — YOUR BEST IS SAVED ON THIS DEVICE', rate:'TOO MANY POSTS — TRY AGAIN LATER', offline:'BOARD UNREACHABLE — TRY AGAIN' }[res] || ('BOARD ERROR (' + res + ')');
+    $('sumPost').disabled = res === 'closed';
+  }
+}
+function toRank(top, inits, t){
+  if (!top) return 0;
+  const i = top.findIndex(x => x.n === inits && Math.abs(fromPoints(x.s) - t) < 0.005);
+  return i >= 0 ? i + 1 : 0;
+}
+async function openTopTimes(id){
+  $('topTimes').classList.remove('hidden');
+  $('boardTabs').innerHTML = TRACKS.map(d => `<button class="btn chip ${d.id === id ? 'sel' : ''}" data-id="${d.id}">${d.name}</button>`).join('');
+  for (const b of $('boardTabs').querySelectorAll('button')) b.addEventListener('click', () => openTopTimes(b.dataset.id));
+  const def = trackById(id), mineLocal = parseFloat(localStorage.getItem(`tracks:best:v4:${id}`) || '0') || 0;
+  $('boardTable').innerHTML = '<tr><td colspan="3" style="text-align:center;color:#9fb4d0">LOADING…</td></tr>';
+  $('boardNote').textContent = '';
+  const req = ++ttReq, top = await fetchBoard(id);
+  if (req !== ttReq) return;
+  const me = getInits(), medal = t => { const m = def.medals; return t <= m.gold ? 'gold' : t <= m.silver ? 'silver' : t <= m.bronze ? 'bronze' : ''; };
+  if (!top) $('boardTable').innerHTML = '<tr><td colspan="3" style="text-align:center;color:#9fb4d0">ONLINE BOARD UNREACHABLE</td></tr>';
+  else if (!top.length) $('boardTable').innerHTML = '<tr><td colspan="3" style="text-align:center;color:#9fb4d0">NO TIMES YET — SET THE FIRST ONE IN TIME TRIAL</td></tr>';
+  else $('boardTable').innerHTML = top.slice(0, 10).map((x, i) => {
+    const t = fromPoints(x.s), m = medal(t), as = /"as":1/.test(x.meta || '');
+    return `<tr class="${x.n === me ? 'me' : ''}"><td>${ord(i + 1)}</td><td>${x.h ? x.h.replace(/[<>&"]/g, '') + ' ◆' : x.n.replace(/[^A-Z0-9?]/g, '')}${m ? ` <i class="dot m-${m}"></i>` : ''}</td><td>${as ? '<span class="as" title="riding assist on">ASSIST · </span>' : ''}${fmt(t)}</td></tr>`;
+  }).join('');
+  $('boardNote').textContent = (mineLocal ? 'YOUR BEST ON THIS DEVICE: ' + fmt(mineLocal) + '  ·  ' : '') + 'SET A PERSONAL BEST IN TIME TRIAL TO POST IT';
+}
 function startChamp(){
   champ = { round:0, points:{}, results:[] };
   showLoading(true);
@@ -1392,9 +1446,9 @@ window.__track = {
   autopilot(on){ autopilot = on; },
   lensSplat(p){ lensSplat(p); },
   get mudAlive(){ return mud.alive; },
-  simHuman(on){ simHuman = on; },
+  simHuman(on){ simHuman = on; if (on) R.cheated = true; },
   simulate(mode = 'tt', fn = bot, maxT = 300){
-    botFn = fn; resetRun(mode); let t = 0;
+    botFn = fn; resetRun(mode); R.cheated = true; let t = 0;
     while (R.phase !== 'done' && t < maxT){ step(FIX); for (const r of active()) placeRacer(r, FIX); t += FIX; }
     botFn = null;
     const s = player.st;
@@ -1403,7 +1457,7 @@ window.__track = {
     return out;
   },
   runTo(mode, cond, fn = bot, maxT = 200){
-    botFn = fn; resetRun(mode); let t = 0;
+    botFn = fn; resetRun(mode); R.cheated = true; let t = 0;
     while (t < maxT && !(R.phase === 'race' && cond(R, player.st))){ step(FIX); for (const r of active()) placeRacer(r, FIX); t += FIX; }
     botFn = null; R.paused = true; camSnap = true;
     return { t:+R.time.toFixed(2), s:+(player.st.sTot % T.L).toFixed(1), air:player.st.air, trick:player.st.trick };

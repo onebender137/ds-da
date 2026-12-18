@@ -120,7 +120,7 @@
     },
     // TRACK MX: stick steers on the ground, picks the trick / leans in the air (↑ superman, ↓ heel clicker, ←/→ whip); B = power slide
     tracks: {
-      menus: ['#menu', '#summary', '#pause', '#howto', '#settings'],
+      menus: ['#menu', '#summary', '#pause', '#howto', '#settings','#topTimes'],
       stick: 'all',
       A: 'space', RT: 'space', X: 'e', RB: 'e', LT: 'down', Y: 'c',
       B: 'shift',   // power slide in a race; on menus/pause B is still back/resume (handled above); START pauses
