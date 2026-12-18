@@ -573,6 +573,8 @@
   for (var nl = 0; nl < 16; nl++) CHAMP_SKIP['neon-circuit-lap' + nl] = true;
   var MODE_LABEL = { master: 'Masters', initiate: 'Initiates', casual: 'Casual', standard: 'Standard',
     overpressure: 'Overpressure', breeze: 'Breeze', storm: 'Storm', journey: '' };
+  // TRACK MX (2026-12-18): per-track board names (Time Trial + freestyle).
+  Object.assign(MODE_LABEL, { pine:'Pine Valley', canyon:'Red Canyon', stadium:'Night Stadium', hollow:'Muddy Hollow', coast:'Surf Sands', fs_pine:'Freestyle · Pine Valley', fs_canyon:'Freestyle · Red Canyon', fs_stadium:'Freestyle · Night Stadium', fs_hollow:'Freestyle · Muddy Hollow', fs_coast:'Freestyle · Surf Sands' });
   function boardName(id) {
     var i = String(id).indexOf('_'), base = i < 0 ? id : id.slice(0, i), mode = i < 0 ? '' : id.slice(i + 1);
     var name = CABINETS[base] || base;
