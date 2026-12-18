@@ -60,7 +60,9 @@ export function playerCfg(base, p, sel = {}){
 export function payout(s, o){
   const m = o.mode === 'tt' ? 1 : DIFF_MUL[o.diff] || 1, lines = [];
   const add = (label, v) => { v = Math.round(v); if (v > 0) lines.push([label, v]); };
-  if (o.mode === 'tt'){
+  if (o.mode === 'fs'){
+    add('FREESTYLE SESSION', 60); add('SCORE ' + o.fsScore.toLocaleString('en-US'), o.fsScore / 70);
+  } else if (o.mode === 'tt'){
     add('TIME TRIAL RUN', 60);
     if (o.firstMedal) add('FIRST ' + o.firstMedal.toUpperCase() + ' MEDAL', { bronze:200, silver:350, gold:600 }[o.firstMedal]);
   } else {
@@ -68,7 +70,8 @@ export function payout(s, o){
     if (o.champWin) add('CHAMPIONSHIP WIN', 1000 * m);
     if (s.passes) add('PASSES ×' + s.passes, s.passes * 15);
   }
-  if (s.tricks) add('TRICKS ×' + s.tricks, s.tricks * 12);
+  if (o.mode !== 'fs' && s.tricks) add('TRICKS ×' + s.tricks, s.tricks * 12);
+  if (s.flips) add('BACKFLIPS ×' + s.flips, s.flips * 40);
   if (s.perfect) add('PERFECT POPS ×' + s.perfect, s.perfect * 8);
   if (s.drifts) add('SLIDES ×' + s.drifts, s.drifts * 10);
   if (s.holeshot) add('HOLESHOT', 40);

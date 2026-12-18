@@ -4,8 +4,8 @@ import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from 
 import { buildWorld, THEMES } from './world.js?v=3';
 import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=4';
 import { createAudio } from './audio.js?v=3';
-import { createGarage, loadProg, saveProg, playerCfg, payout, fmtCr, CATALOG, UNLOCKS } from './garage.js?v=2';
-import { fetchBoard, postTime, fromPoints, getInits, setInits, cleanInits } from './board.js?v=1';
+import { createGarage, loadProg, saveProg, playerCfg, payout, fmtCr, CATALOG, UNLOCKS } from './garage.js?v=4';
+import { fetchBoard, postTime, postScore, fromPoints, getInits, setInits, cleanInits } from './board.js?v=2';
 
 const $ = id => document.getElementById(id);
 const CRUISE = 20.5, VMAX = 27, VBOOST = 32, CHARGE_T = 0.45, MU = 15, MU_GRASS = 10, BOOST_MAX = 5, ASSIST_FF = 0.55;
@@ -192,9 +192,9 @@ const RIDER_CFG = [
   { name:'M. HALE',  short:'HALE',  num:8,  color:'#1f6fe0', color2:'#ffffff', helmet:'#1f6fe0', helmet2:'#ffffff', pants:'#1f3a8a', boot:0x1f6fe0 }
 ];
 const DIFFS = {
-  ROOKIE: { drift:0.15, band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92, mistake:0.16, agg:0.35 },
-  PRO:    { drift:0.55, band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97, mistake:0.08, agg:0.75 },
-  LEGEND: { drift:0.9, band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0, mistake:0.03, agg:1.0 }
+  ROOKIE: { drift:0.15, band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92, mistake:0.16, agg:0.35, flip:0 },
+  PRO:    { drift:0.55, band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97, mistake:0.08, agg:0.75, flip:0.08 },
+  LEGEND: { drift:0.9, band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0, mistake:0.03, agg:1.0, flip:0.25 }
 };
 // rival personalities (by rider index): KANE blocks and leans on you, ORTIZ throws tricks and takes risks, HALE is smooth and rarely errs
 const PERS = {
@@ -231,11 +231,12 @@ let T = null, W = null, trackDef = null;
 let selTrack = localStorage.getItem('tracks:track') || 'pine'; if (!TRACKS.some(t => t.id === selTrack)) selTrack = 'pine';
 const keyFor = (k) => `tracks:${k}:v4:${trackDef.id}`;
 let bestTT = 0, bestSplits = [], ghostRec = null;
+const bestFS = (id = trackDef.id) => parseInt(localStorage.getItem('tracks:fs:v1:' + id) || '0', 10) || 0;
 // weather: AUTO uses the track's own (MUDDY HOLLOW rains); Time Trial always runs the track's own weather so board times stay comparable; the stadium is indoors
 const WX = ['auto', 'clear', 'rain'];
 function effWeather(mode = R.mode, def = trackDef){
   if (THEMES[def.theme].indoor) return 'clear';
-  if (mode === 'tt') return def.weather || 'clear';
+  if (mode === 'tt' || mode === 'fs') return def.weather || 'clear';
   const w = settings.weather || 'auto';
   return w === 'auto' ? (def.weather || 'clear') : w;
 }
@@ -260,8 +261,10 @@ function loadTrack(id, weather){
 const R = { mode:'race', phase:'menu', countT:0, time:0, paused:false, shake:0, rec:[], gateT:-1, demo:true };
 let champ = null; // { round, points:{i:pts}, results:[] }
 let wins = parseInt(localStorage.getItem('tracks:wins:v4') || '0', 10) || 0;
-const active = () => (R.mode === 'tt' && !R.demo) ? [player] : racers;
-const laps = () => trackDef.laps;
+const solo = () => R.mode === 'tt' || R.mode === 'fs';   // time trial + freestyle: just you on track
+const FS_TIME = 120;
+const active = () => (solo() && !R.demo) ? [player] : racers;
+const laps = () => R.mode === 'fs' ? 999 : trackDef.laps;
 
 function newState(lane){
   const s0 = 0.6;
@@ -361,6 +364,7 @@ function land(r, gy){
   s.air = false; s.y = gy;
   s.susp = clamp(0.35 + Math.max(0, -pathDiff) * 0.6, 0, 1); s.suspV = 0;
   if (big){ burst(r, 10 + Math.min(20, -s.vy * 1.5)); mudBurst(r, 6 + Math.min(16, -s.vy), 0.8); if (live(r) && -s.vy > 9 && Math.random() < 0.25) lensSplat(0.7); }
+  if (s.flip){ s.flip = null; crash(r, 'UNDER-ROTATED — FLIP EARLIER OR ON A BIGGER JUMP'); return; }
   if (s.trick && s.ext > 0.3){ crash(r, 'STILL IN THE TRICK — LET GO SOONER'); return; }
   if (s.airT > 0.35 && pathDiff < -2.2 && onTrack){ s.cased++; crash(r, 'CASED THE FACE'); return; }
   if (big && Math.abs(perr) > 0.9){ crash(r, perr > 0 ? 'LOOPED OUT — LEAN FORWARD' : 'NOSE DIVE — LEAN BACK'); return; }
@@ -371,7 +375,7 @@ function land(r, gy){
   } else if (pathDiff >= -0.65){
     if (big){
       s.clean++;
-      if (Math.abs(perr) < 0.12){ s.perfectLand++; s.v = Math.min(VMAX, s.v + 2.2); s.boost = Math.min(BOOST_MAX, s.boost + 0.35); msg = ['PERFECT LANDING', '+SPEED +BOOST', '#5cf08a']; play(r, 'perfect'); }
+      if (Math.abs(perr) < 0.12){ s.perfectLand++; s.v = Math.min(VMAX, s.v + 2.2); s.boost = Math.min(BOOST_MAX, s.boost + 0.35); msg = ['PERFECT LANDING', '+SPEED +BOOST', '#5cf08a']; play(r, 'perfect'); if (R.mode === 'fs') s.fsScore = (s.fsScore || 0) + 100; }
       else if (Math.abs(perr) < 0.38){ if (gs < -0.1){ s.v = Math.min(VMAX, s.v + 1.2); msg = ['CLEAN', '+SPEED', '#ffffff']; } else msg = ['CLEAN', '', '#fff']; }
       else { s.v *= 0.88; quality = 'sketchy'; msg = ['SKETCHY', perr > 0 ? 'LEAN FORWARD TO LAND IT' : 'LEAN BACK TO LAND IT', '#ffb07a']; if (live(r)) shake(0.4); }
     }
@@ -384,11 +388,21 @@ function land(r, gy){
   if (s.jumpTricks.length){
     if (quality === 'clean'){
       const n = s.jumpTricks.length, base = s.jumpTricks.reduce((a, t) => a + t.pts, 0);
-      const total = Math.round(base * (1 + 0.5 * (n - 1)));
+      const kinds = [...new Set(s.jumpTricks.map(t => t.name))];
+      let mult = 1 + 0.5 * (n - 1) + 0.25 * (kinds.length - 1);   // chain more tricks, and mix them up
+      const tags = [];
+      if (Math.abs(perr) < 0.12){ mult *= 1.5; tags.push('PERFECT ×1.5'); }
+      if (s.airT - (s.lastRel ?? -9) < 0.3){ mult *= 1.25; tags.push('CLUTCH ×1.25'); }   // let go right before touchdown
+      const sig = s.jumpTricks.map(t => t.name).sort().join('+');
+      if (sig === s.lastSig && !s.jumpTricks.some(t => t.flip)){ mult *= 0.6; tags.push('REPEAT ×0.6'); }
+      s.lastSig = sig;
+      const total = Math.round(base * mult);
       s.tricks += n; s.bestTrick = Math.max(s.bestTrick, total);
+      if (s.jumpTricks.some(t => t.flip)) s.flips = (s.flips || 0) + 1;
+      if (R.mode === 'fs') s.fsScore = (s.fsScore || 0) + total;
       s.boost = Math.min(BOOST_MAX, s.boost + 0.6 + total / 420);
-      const names = [...new Set(s.jumpTricks.map(t => t.name))].join(' + ');
-      say(r, (n > 1 ? n + 'x ' : '') + names, '+' + total + ' · BOOST!', '#46c8ff'); play(r, 'boost');
+      const names = kinds.join(' + ');
+      say(r, (n > 1 ? n + 'x ' : '') + names, '+' + total + (tags.length ? ' · ' + tags.join(' · ') : ' · BOOST!'), '#46c8ff'); play(r, 'boost');
       if (live(r)){ crowdExcite = 1; sfx.cheer(0.4 + Math.min(0.8, total / 900)); if (total >= 900) sfx.voice('phenomenal', true); else if (total >= 600) sfx.voice(n > 1 ? 'dope' : 'slick'); else if (n > 1) sfx.voice('nice'); }
       msg = null;
     } else msg = ['SKETCHY', 'NO BOOST FOR THAT ONE', '#ffb07a'];
@@ -418,13 +432,14 @@ function endDrift(r, pay){
   if (!lvl) return;
   const T1 = SLIDE_TIERS[lvl];
   s.v = Math.min(VBOOST, s.v + T1.kick); s.boost = Math.min(BOOST_MAX, s.boost + T1.boost); s.drifts++; s.driftKick = 0.45;
+  if (R.mode === 'fs') s.fsScore = (s.fsScore || 0) + lvl * 150;
   say(r, T1.name + '!', '+' + Math.round(T1.kick * 3.6) + ' KM/H · +BOOST', T1.col);
   if (live(r)){ sfx.slide(lvl); if (lvl >= 2) crowdExcite = Math.max(crowdExcite, 0.6); }
   mudBurst(r, 8 + lvl * 8, 1.3);
 }
 // slipstream: right behind someone (2.5–11 m, nearly in line) = less drag
 function draftOf(r){
-  if (R.mode === 'tt') return 0;
+  if (solo()) return 0;
   const s = r.st; let best = 0;
   for (const o of active()){
     if (o === r || !o.st || o.st.phase !== 'ride' || o.st.air) continue;
@@ -468,7 +483,7 @@ function stepRacer(r, inp, dt){
         if (s.ext >= 1){ if (!s.trickFull){ s.trickFull = true; s.trickPts = 100; } s.trickPts += TRICKS[s.trick].pts * dt; }
       } else {
         s.ext = Math.max(0, s.ext - dt / 0.18);
-        if (s.ext <= 0){ if (s.trickFull) s.jumpTricks.push({ name:TRICKS[s.trick].name, pts:Math.round(s.trickPts) }); s.trick = null; }
+        if (s.ext <= 0){ if (s.trickFull){ s.jumpTricks.push({ name:TRICKS[s.trick].name, pts:Math.round(s.trickPts) }); s.lastRel = s.airT; } s.trick = null; }
       }
     }
   }
@@ -533,11 +548,26 @@ function stepRacer(r, inp, dt){
     s.psi = clamp(s.psi + (s.omega - kEff * s.v * Math.cos(s.psi)) * dt, -1.1, 1.1);
     // pitch: assisted toward the landing, rider leans with W/S
     const tl = timeToLand(s);
+    const flipPress = !!inp.drift && !s.driftPrevAir; s.driftPrevAir = !!inp.drift;
+    if (flipPress && !s.flip && !s.trick && !s.jumpTricks.some(t => t.flip) && s.airT > 0.08){
+      if (tl > 0.6){ s.flip = { t:0, D:clamp(tl - 0.28, 0.72, 1.25), base:s.pitch }; play(r, 'whoosh', 0.9); }   // too late = under-rotated crash
+      else say(r, 'NEED MORE AIR', 'BACKFLIPS NEED A BIG JUMP', '#ffb07a');
+    }
+    if (s.flip){
+      const f = s.flip; f.t += dt;
+      const u = clamp(f.t / f.D, 0, 1), e = u * u * (3 - 2 * u);
+      const autoF = Math.atan(lerp(T.surfSlope(T.wrap(s.sTot + s.v * tl)), s.vy / Math.max(2, s.v), clamp(tl / 0.6, 0, 1) * 0.7));
+      const endP = lerp(f.base, autoF, e);   // come round lined up with the landing
+      s.pitch = endP + Math.PI * 2 * e; s.pitchV = 0;
+      if (u >= 1){ s.pitch = endP; r.mesh.rotation.x += Math.PI * 2; s.flip = null; s.jumpTricks.push({ name:'BACKFLIP', pts:1200, flip:true }); s.lastRel = s.airT; say(r, 'BACKFLIP!', 'NOW STICK IT', '#ff5cb0'); }
+    } else {
     const auto = Math.atan(lerp(T.surfSlope(T.wrap(s.sTot + s.v * tl)), s.vy / Math.max(2, s.v), clamp(tl / 0.6, 0, 1) * 0.7));
     const kA = r.isPlayer && !botFn ? (isTouch && !gamepadSeen ? 16 : settings.assist ? 9 : 5) : 11;
     s.pitchV += ((inp.lean || 0) * 8 + (auto - s.pitch) * kA - s.pitchV * 5) * dt;
     s.pitch += s.pitchV * dt;
+    }
   }
+  if (!s.air) s.driftPrevAir = !!inp.drift;   // a slide held through take-off isn't a flip press
   s.d += s.v * Math.sin(s.psi) * dt;
   // soft tape-fence: a cushion that turns you back along the track, small speed cost scaled by impact angle
   const cush = T.FENCE - 1.2;
@@ -587,6 +617,7 @@ function stepRacer(r, inp, dt){
   if (lapNow > s.lap && !s.finished && !R.demo){
     const lt = R.time - s.lapStart; s.laps.push(lt); s.lapStart = R.time; s.lap = lapNow;
     if (s.lap > laps()){ s.finished = true; s.finishT = R.time; if (r.isPlayer) finishRun(); return; }
+    if (R.mode === 'fs' && r.isPlayer){ s.lap = lapNow; }
     if (r.isPlayer && live(r)){
       if (R.mode === 'tt'){ const ref = bestSplits[s.laps.length - 1]; if (ref){ const dl = R.time - ref; $('deltaVal').textContent = (dl < 0 ? '−' : '+') + Math.abs(dl).toFixed(2); $('deltaVal').className = dl < 0 ? 'good' : 'bad'; } }
       callout(s.lap === laps() ? 'FINAL LAP' : 'LAP ' + s.lap, fmt(lt), '#ffd23f'); sfx.chime();
@@ -686,12 +717,14 @@ function aiInput(r, D = DIFFS[diff]){
     if (s.trick){ charge = tl > a.releaseAt; tdir = s.trick; }
     else if (!a.tricked && s.airT > 0.1 && s.airT < 0.35){
       a.tricked = true;
-      if (tl > 0.62 && Math.random() < Math.min(0.97, D.trick * P.trick)){ a.wantTrick = 'nuudlr'[Math.floor(Math.random() * 6)]; a.releaseAt = 0.26 + (Math.random() < Math.min(0.6, D.risk * P.risk) ? -0.22 : Math.random() * 0.08); }
+      if (tl > 1.05 && Math.random() < (D.flip || 0) * P.risk){ a.flipNow = true; a.wantTrick = null; }
+      else if (tl > 0.62 && Math.random() < Math.min(0.97, D.trick * P.trick)){ a.wantTrick = 'nuudlr'[Math.floor(Math.random() * 6)]; a.releaseAt = 0.26 + (Math.random() < Math.min(0.6, D.risk * P.risk) ? -0.22 : Math.random() * 0.08); }
       else a.wantTrick = null;
     }
     if (!s.trick && a.wantTrick && s.airT > 0.12 && !s.jumpTricks.length){ charge = !a.chargePrev; tdir = a.wantTrick; if (charge) a.wantTrick = null; }
     if (!s.trick && !charge) lean = clamp((landAngle(s, tl) - s.pitch) * 4 * D.pop, -1, 1);
   }
+  if (s.air && a.flipNow){ drift = true; a.flipNow = false; }
   a.chargePrev = charge;
   let st = steer;
   if (s.drifting && !s.air){ const sd = s.driftSide; st = clamp(((steer * sd) / 1.2 - 0.5) / 0.55, -0.8, 1) * sd; }
@@ -723,6 +756,7 @@ function step(dt){
   }
   if (R.phase !== 'race') return;
   R.time += dt; R.gateT += dt;
+  if (R.mode === 'fs' && !R.demo && R.time >= FS_TIME){ const s = player.st; if (!s.finished && !s.air && s.phase === 'ride'){ s.finished = true; s.finishT = FS_TIME; finishRun(); return; } }
   for (const r of active()){
     let inp;
     if (r.isPlayer){ inp = R.demo ? bot(r.st, r) : playerInput(); lastPInp = inp; }
@@ -758,10 +792,10 @@ function resetRun(mode){
   R.demo = false;
   Object.assign(R, { phase:'count', countT:3.4, time:0, paused:false, shake:0, rec:[], gateT:-1, cheated:false });
   lensClear();
-  const lanes = R.mode === 'tt' ? [0] : [-0.95, -2.85, 0.95, 2.85];
+  const lanes = solo() ? [0] : [-0.95, -2.85, 0.95, 2.85];
   const D = DIFFS[diff];
   racers.forEach((r, i) => {
-    const on = R.mode !== 'tt' || r.isPlayer;
+    const on = !solo() || r.isPlayer;
     r.mesh.visible = on; if (r.tag) r.tag.visible = false;
     resetCrashPose(r.mesh);
     if (!on){ r.st = null; return; }
@@ -771,7 +805,7 @@ function resetRun(mode){
   W.clearRuts();
   ['summary', 'pause', 'menu', 'howto', 'settings'].forEach(id => $(id).classList.add('hidden'));
   for (const id of ['hudL', 'hudR']) $(id).classList.remove('hidden');
-  $('posBox').classList.toggle('hidden', R.mode === 'tt'); $('board').classList.toggle('hidden', R.mode === 'tt');
+  $('posBox').classList.toggle('hidden', solo()); $('board').classList.toggle('hidden', solo());
   $('touch').classList.add('on'); $('pad').classList.add('on'); $('boostBtn').classList.add('on'); $('slideBtn').classList.add('on');
   document.body.classList.add('riding');
   ghostMesh.visible = R.mode === 'tt' && !!ghostRec;
@@ -798,7 +832,20 @@ function finishRun(){
   const pace = Math.max(8, T.L * laps() / Math.max(1, R.time));  // average race pace: a fair way to project riders still on track
   let lastG = 0;
   const gap = (x) => { if (x.s.finished) return fmt(x.s.finishT); const g = Math.max(lastG + 0.1, (T.L * laps() - x.s.sTot) / pace); lastG = g; return '+' + g.toFixed(1) + 's'; };
-  if (R.mode === 'tt'){
+  if (R.mode === 'fs'){
+    const sc = s.fsScore || 0, prev = bestFS(), isBest = sc > prev;
+    if (isBest) try { localStorage.setItem('tracks:fs:v1:' + trackDef.id, String(sc)); } catch (e){}
+    $('sumKicker').textContent = (isBest && sc ? 'NEW FREESTYLE BEST · ' : 'FREESTYLE · ') + trackDef.name;
+    $('sumTime').textContent = sc.toLocaleString('en-US') + ' PTS';
+    $('sumMedal').innerHTML = `<span style="color:#cbd5e1">${s.tricks} TRICKS · ${s.flips || 0} BACKFLIPS · BEST COMBO ${s.bestTrick}</span>`;
+    $('standings').innerHTML = '';
+    $('sumBest').textContent = isBest ? (prev ? 'BEAT YOUR BEST BY ' + (sc - prev).toLocaleString('en-US') : 'FIRST SESSION LOGGED') : 'BEST ' + prev.toLocaleString('en-US') + ' PTS';
+    if (isBest && sc > 0 && !R.cheated){
+      postRun = { kind:'fs', track:trackDef.id, score:sc, assist:!!settings.assist };
+      $('sumInits').value = getInits(); $('sumSaveMsg').textContent = ''; $('sumPost').disabled = false; $('sumPost').textContent = 'POST SCORE';
+      $('sumSave').classList.remove('hidden');
+    }
+  } else if (R.mode === 'tt'){
     const isBest = !bestTT || t < bestTT;
     if (isBest){ bestTT = t; try { localStorage.setItem(keyFor('best'), String(t)); localStorage.setItem(keyFor('splits'), JSON.stringify(cum)); localStorage.setItem(keyFor('ghost'), JSON.stringify(R.rec)); } catch (e){} bestSplits = cum; ghostRec = R.rec; }
     const medal = medalFor(t);
@@ -807,8 +854,8 @@ function finishRun(){
     $('standings').innerHTML = '';
     $('sumBest').textContent = isBest ? 'GHOST SAVED — RACE IT NEXT RUN' : ('BEST ' + fmt(bestTT) + '  (+' + (t - bestTT).toFixed(2) + ')');
     if (isBest && !R.cheated){
-      postRun = { track:trackDef.id, t, assist:!!settings.assist };
-      $('sumInits').value = getInits(); $('sumSaveMsg').textContent = ''; $('sumPost').disabled = false;
+      postRun = { kind:'tt', track:trackDef.id, t, assist:!!settings.assist };
+      $('sumInits').value = getInits(); $('sumSaveMsg').textContent = ''; $('sumPost').disabled = false; $('sumPost').textContent = 'POST TIME';
       $('sumSave').classList.remove('hidden');
     }
   } else {
@@ -835,14 +882,15 @@ function finishRun(){
   setTimeout(() => { if (R.phase === 'done') $('summary').classList.remove('hidden'); }, 1300);
   hideRideUI();
   sfx.finish(); sfx.cheer(1); crowdExcite = 1;
-  if (pos === 1 || R.mode === 'tt') fireworks(4);
+  if (pos === 1 || solo()) fireworks(4);
 }
 function awardRun(s, pos){
   $('sumCr').innerHTML = '';
   if (R.cheated) return;
   const p = loadProg(), unlocked = [], rank = { bronze:1, silver:2, gold:3 };
   let firstMedal = null, champWin = false;
-  if (R.mode === 'tt'){
+  if (R.mode === 'fs'){ /* freestyle pays on score */ }
+  else if (R.mode === 'tt'){
     const m = medalFor(s.finishT), had = p.medals[trackDef.id];
     if (m && (!had || rank[m] > rank[had])){ firstMedal = m; p.medals[trackDef.id] = m; }
   } else {
@@ -857,7 +905,7 @@ function awardRun(s, pos){
     }
   }
   for (const a of unlocked) for (const cat of Object.keys(CATALOG)) for (const it of CATALOG[cat]) if (it.unlock === a && !p.owned.includes(it.id)) p.owned.push(it.id);
-  const pay = payout(s, { mode:R.mode, pos, diff, firstMedal, champWin });
+  const pay = payout(s, { mode:R.mode, pos, diff, firstMedal, champWin, fsScore:s.fsScore || 0 });
   p.cr += pay.total; p.earned += pay.total; saveProg(p);
   const unl = unlocked.map(a => { const its = Object.keys(CATALOG).flatMap(c => CATALOG[c].filter(it => it.unlock === a)); return `<div class="unl">🔓 UNLOCKED: ${its.map(i => i.name).join(', ')} <span>(${UNLOCKS[a]})</span></div>`; }).join('');
   $('sumCr').innerHTML = `<div class="crTot">+${fmtCr(pay.total)}<span>  ·  BANK ${fmtCr(p.cr)}</span></div><div class="crLines">${pay.lines.map(([l, v]) => `<span>${l} <b>+${v}</b></span>`).join('')}</div>${unl}`;
@@ -1014,6 +1062,7 @@ const on = (id, fn) => $(id).addEventListener('click', fn);
 on('startBtn', () => { audioInit(); champ = null; resetRun('race'); });
 on('champBtn', () => { audioInit(); startChamp(); });
 on('ttBtn', () => { audioInit(); champ = null; resetRun('tt'); });
+on('fsBtn', () => { audioInit(); champ = null; resetRun('fs'); });
 on('wxBtn', () => { settings.weather = WX[(WX.indexOf(settings.weather || 'auto') + 1) % 3]; saveSettings(); const ew = effWeather('race'); if (ew !== builtWeather){ showLoading(true); setTimeout(() => { loadTrack(trackDef.id, ew); startDemo(); refreshMenu(); showLoading(false); }, 30); } else refreshMenu(); });
 on('diffBtn', () => { diff = DIFF_ORDER[(DIFF_ORDER.indexOf(diff) + 1) % 3]; localStorage.setItem('tracks:diff', diff); refreshMenu(); });
 on('howBtn', () => openHow());
@@ -1041,20 +1090,21 @@ on('howClose', closeHow);
 on('setClose', closeSettings);
 on('sumShare', async () => {
   const t = player.st ? player.st.finishT : 0, pos = R.mode !== 'tt' ? standings().findIndex(x => x.r.isPlayer) + 1 : 0;
-  const text = R.mode !== 'tt' ? `I finished ${ord(pos)} vs ${diff} rivals at ${trackDef.name} in TRACK MX (${fmt(t)}) on DSDA Arcade 🏁` : `I ran ${trackDef.name} in ${fmt(t)}${medalFor(t) ? ' (' + medalFor(t) + ')' : ''} in TRACK MX on DSDA Arcade — beat that 🏍️`;
+  const text = R.mode === 'fs' ? `I scored ${((player.st && player.st.fsScore) || 0).toLocaleString('en-US')} points in a TRACK MX freestyle session at ${trackDef.name} on DSDA Arcade 🤸` : R.mode !== 'tt' ? `I finished ${ord(pos)} vs ${diff} rivals at ${trackDef.name} in TRACK MX (${fmt(t)}) on DSDA Arcade 🏁` : `I ran ${trackDef.name} in ${fmt(t)}${medalFor(t) ? ' (' + medalFor(t) + ')' : ''} in TRACK MX on DSDA Arcade — beat that 🏍️`;
   try { if (navigator.share) await navigator.share({ title:'TRACK MX — DSDA Arcade', text, url:location.href }); else { await navigator.clipboard.writeText(text + ' ' + location.href); toast('Copied ✓'); } }
   catch (e){ if (e && e.name !== 'AbortError') toast(text); }
 });
 /* online top times (Time Trial) */
-let postRun = null, ttReq = 0;
+let postRun = null, ttReq = 0, ttKind = 'tt';
 async function submitRun(){
   if (!postRun || $('sumPost').disabled) return;
   const inits = cleanInits($('sumInits').value);
   if (!inits){ $('sumSaveMsg').textContent = 'ENTER YOUR INITIALS (UP TO 3)'; $('sumInits').focus(); return; }
   setInits(inits); $('sumPost').disabled = true; $('sumSaveMsg').textContent = 'POSTING…';
-  const run = postRun, res = await postTime(run.track, inits, run.t, run.assist ? { as:1 } : {});
+  const run = postRun, meta = run.assist ? { as:1 } : {};
+  const res = run.kind === 'fs' ? await postScore(run.track, 'fs', inits, run.score, meta) : await postTime(run.track, inits, run.t, meta);
   if (res === 'ok' || res === 'deduped'){
-    const top = await fetchBoard(run.track), mine = toRank(top, inits, run.t);
+    const top = await fetchBoard(run.track, run.kind), mine = run.kind === 'fs' ? (top ? top.findIndex(x => x.n === inits && x.s === run.score) + 1 : 0) : toRank(top, inits, run.t);
     $('sumSaveMsg').textContent = res === 'deduped' ? 'YOUR BEST ONLINE TIME STILL STANDS' : 'POSTED ✓' + (mine ? '  ·  #' + mine + ' ONLINE' : '');
     postRun = null;
   } else {
@@ -1067,23 +1117,27 @@ function toRank(top, inits, t){
   const i = top.findIndex(x => x.n === inits && Math.abs(fromPoints(x.s) - t) < 0.005);
   return i >= 0 ? i + 1 : 0;
 }
-async function openTopTimes(id){
+async function openTopTimes(id, kind = ttKind){
+  ttKind = kind;
   $('topTimes').classList.remove('hidden');
-  $('boardTabs').innerHTML = TRACKS.map(d => `<button class="btn chip ${d.id === id ? 'sel' : ''}" data-id="${d.id}">${d.name}</button>`).join('');
-  for (const b of $('boardTabs').querySelectorAll('button')) b.addEventListener('click', () => openTopTimes(b.dataset.id));
+  $('ttKicker').textContent = kind === 'fs' ? 'TOP SCORES · FREESTYLE' : 'TOP TIMES · TIME TRIAL';
+  $('boardTabs').innerHTML = ['tt', 'fs'].map(k => `<button class="btn chip kind ${k === kind ? 'sel' : ''}" data-k="${k}">${k === 'fs' ? '🤸 FREESTYLE' : '⏱ TIME TRIAL'}</button>`).join('') + '<br>' + TRACKS.map(d => `<button class="btn chip ${d.id === id ? 'sel' : ''}" data-id="${d.id}">${d.name}</button>`).join('');
+  for (const b of $('boardTabs').querySelectorAll('button')) b.addEventListener('click', () => b.dataset.k ? openTopTimes(id, b.dataset.k) : openTopTimes(b.dataset.id, kind));
   const def = trackById(id), mineLocal = parseFloat(localStorage.getItem(`tracks:best:v4:${id}`) || '0') || 0;
   $('boardTable').innerHTML = '<tr><td colspan="3" style="text-align:center;color:#9fb4d0">LOADING…</td></tr>';
   $('boardNote').textContent = '';
-  const req = ++ttReq, top = await fetchBoard(id);
+  const req = ++ttReq, top = await fetchBoard(id, kind);
   if (req !== ttReq) return;
   const me = getInits(), medal = t => { const m = def.medals; return t <= m.gold ? 'gold' : t <= m.silver ? 'silver' : t <= m.bronze ? 'bronze' : ''; };
   if (!top) $('boardTable').innerHTML = '<tr><td colspan="3" style="text-align:center;color:#9fb4d0">ONLINE BOARD UNREACHABLE</td></tr>';
-  else if (!top.length) $('boardTable').innerHTML = '<tr><td colspan="3" style="text-align:center;color:#9fb4d0">NO TIMES YET — SET THE FIRST ONE IN TIME TRIAL</td></tr>';
+  else if (!top.length) $('boardTable').innerHTML = `<tr><td colspan="3" style="text-align:center;color:#9fb4d0">NO ${kind === 'fs' ? 'SCORES' : 'TIMES'} YET — SET THE FIRST ONE IN ${kind === 'fs' ? 'FREESTYLE' : 'TIME TRIAL'}</td></tr>`;
   else $('boardTable').innerHTML = top.slice(0, 10).map((x, i) => {
+    if (kind === 'fs') return `<tr class="${x.n === me ? 'me' : ''}"><td>${ord(i + 1)}</td><td>${x.h ? x.h.replace(/[<>&"]/g, '') + ' ◆' : x.n.replace(/[^A-Z0-9?]/g, '')}</td><td>${/"as":1/.test(x.meta || '') ? '<span class="as">ASSIST · </span>' : ''}${(+x.s).toLocaleString('en-US')} PTS</td></tr>`;
     const t = fromPoints(x.s), m = medal(t), as = /"as":1/.test(x.meta || '');
     return `<tr class="${x.n === me ? 'me' : ''}"><td>${ord(i + 1)}</td><td>${x.h ? x.h.replace(/[<>&"]/g, '') + ' ◆' : x.n.replace(/[^A-Z0-9?]/g, '')}${m ? ` <i class="dot m-${m}"></i>` : ''}</td><td>${as ? '<span class="as" title="riding assist on">ASSIST · </span>' : ''}${fmt(t)}</td></tr>`;
   }).join('');
-  $('boardNote').textContent = (mineLocal ? 'YOUR BEST ON THIS DEVICE: ' + fmt(mineLocal) + '  ·  ' : '') + 'SET A PERSONAL BEST IN TIME TRIAL TO POST IT';
+  $('boardNote').textContent = kind === 'fs' ? (bestFS(id) ? 'YOUR BEST ON THIS DEVICE: ' + bestFS(id).toLocaleString('en-US') + ' PTS  ·  ' : '') + 'BEAT YOUR BEST IN A 2-MINUTE FREESTYLE SESSION TO POST IT'
+    : (mineLocal ? 'YOUR BEST ON THIS DEVICE: ' + fmt(mineLocal) + '  ·  ' : '') + 'SET A PERSONAL BEST IN TIME TRIAL TO POST IT';
 }
 function startChamp(){
   champ = { round:0, points:{}, results:[] };
@@ -1109,13 +1163,17 @@ function fillHow(){
     <li><b>Tricks:</b> in the air, hold the pad again and <b>swipe</b> ↑ ↓ ← → (or don't swipe for a no-hander). Let go before you land.</li>
     <li><b>Boost:</b> hold the blue <b>BOOST</b> button. Landing lean is automatic on touch.</li>
     <li><b>Power slide:</b> hold the orange <b>SLIDE</b> button while you steer into a corner; let go on the exit for speed + boost. (Auto-slide is in Settings.)</li>
-    <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>` : `
+    <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>
+    <li><b>Backflip:</b> on a big jump, tap the orange <b>SLIDE</b> button in the air and the bike rotates; it has to come all the way round before you land.</li>
+    <li><b>Style:</b> chain different tricks in one jump, let go right before touchdown (<b>CLUTCH ×1.25</b>) and stick a <b>PERFECT</b> landing (×1.5). Repeating your last trick pays less. <b>FREESTYLE</b> mode = 2 minutes, score as much as you can.</li>` : `
     <li><b>Steer:</b> ${gamepadSeen ? 'left stick' : 'A / D or ← / →'} &nbsp; <b>Brake:</b> ${K('brake')} &nbsp; <b>Boost:</b> hold ${K('boost')}</li>
     <li><b>Pop:</b> hold ${K('pop')} on the run-up, <b>let go at the lip</b> (watch the bar at the bottom).</li>
     <li><b>Tricks:</b> in the air press ${K('pop')} again and hold it with a direction. <b>Let go before you land.</b></li>
     <li><b>Lean:</b> in the air (without ${K('pop')}) ${gamepadSeen ? 'stick ↑ / ↓' : 'W/↑ leans forward, S/↓ leans back'}: match the slope you land on.</li>
     <li><b>Power slide:</b> hold ${K('drift')} while turning: the rear steps out and you carve tighter. Let go out of the turn for a speed kick + boost (longer slide = bigger kick).</li>
     <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>
+    <li><b>Backflip:</b> on a big jump, tap ${K('drift')} in the air and the bike rotates; it has to come all the way round before you land.</li>
+    <li><b>Style:</b> chain different tricks in one jump, let go right before touchdown (<b>CLUTCH ×1.25</b>) and stick a <b>PERFECT</b> landing (×1.5). Repeating your last trick pays less. <b>FREESTYLE</b> mode = 2 minutes, score as much as you can.</li>
     <li><b>Camera:</b> ${gamepadSeen ? 'Ⓨ' : 'C'} &nbsp; <b>Pause:</b> ${gamepadSeen ? 'START' : 'P / Esc'} &nbsp; <b>Restart:</b> R &nbsp; <b>Sound:</b> M</li>`;
   if (howFilled) return; howFilled = true;
   const list = [['n', 'NO DIRECTION'], ['u', 'UP'], ['d', 'DOWN'], ['l', 'LEFT / RIGHT']];
@@ -1238,7 +1296,7 @@ function placeRacer(r, dt){
   if (r.isPlayer) u.rider.visible = !(settings.cam === 2 && !R.demo && R.phase !== 'menu' && R.phase !== 'done');
   if (u.flame){ u.flame.visible = s.boosting; if (s.boosting){ const f = 0.4 + Math.random() * 0.35; u.flame.scale.set(f, f, f); } }
   if (r.tag){
-    const show = R.mode !== 'tt' && !R.demo && (R.phase === 'race' || R.phase === 'count' || R.phase === 'done');
+    const show = !solo() && !R.demo && (R.phase === 'race' || R.phase === 'count' || R.phase === 'done');
     const dist = M.position.distanceTo(camera.position);
     r.tag.visible = show && dist > 6 && dist < 90;
     r.tag.position.set(M.position.x, M.position.y + 2.2, M.position.z);
@@ -1399,10 +1457,16 @@ let lastCoach = '';
 function updateHUD(dt){
   const s = player.st;
   const t = R.phase === 'count' ? 0 : (s.finished ? s.finishT : R.time);
-  $('timeVal').textContent = fmt(t);
-  $('lapVal').textContent = 'LAP ' + Math.min(s.lap, laps()) + '/' + laps();
+  if (R.mode === 'fs'){
+    const left = Math.max(0, FS_TIME - t);
+    $('timeVal').textContent = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
+    $('lapVal').textContent = 'FREESTYLE · ' + (s.fsScore || 0).toLocaleString('en-US') + ' PTS';
+  } else {
+    $('timeVal').textContent = fmt(t);
+    $('lapVal').textContent = 'LAP ' + Math.min(s.lap, laps()) + '/' + laps();
+  }
   $('speedVal').firstChild.nodeValue = Math.round(s.v * 3.6);
-  $('bestVal').textContent = R.mode === 'tt' ? (bestTT ? 'BEST ' + fmt(bestTT) : 'BEST —') : (R.mode === 'champ' ? `ROUND ${champ.round + 1}/${TRACKS.length}` : 'RIVALS ' + diff);
+  $('bestVal').textContent = R.mode === 'fs' ? (bestFS() ? 'BEST ' + bestFS().toLocaleString('en-US') + ' PTS' : 'BEST —') : R.mode === 'tt' ? (bestTT ? 'BEST ' + fmt(bestTT) : 'BEST —') : (R.mode === 'champ' ? `ROUND ${champ.round + 1}/${TRACKS.length}` : 'RIVALS ' + diff);
   $('boostFill').style.width = (s.boost / BOOST_MAX * 100).toFixed(0) + '%';
   $('boostWrap').classList.toggle('ready', s.boost >= 1); $('boostWrap').classList.toggle('on', s.boosting);
   $('boostBtn').classList.toggle('ready', s.boost >= 0.3); $('boostBtn').classList.toggle('active', s.boosting);
@@ -1418,7 +1482,7 @@ function updateHUD(dt){
     sm.querySelectorAll('i').forEach((el, i) => { el.style.setProperty('--f', i < lvl ? 1 : i === lvl ? clamp((s.driftT - prevT) / (nxt.t - prevT), 0, 1) : 0); });
   } else sm.classList.remove('show');
   hudT += dt;
-  if (R.mode !== 'tt' && hudT > 0.12){
+  if (!solo() && hudT > 0.12){
     hudT = 0;
     const st = standings(), pos = st.findIndex(x => x.r.isPlayer) + 1;
     const order = st.map(x => x.r.i);
@@ -1576,7 +1640,7 @@ window.__track = {
     while (R.phase !== 'done' && t < maxT){ step(FIX); for (const r of active()) placeRacer(r, FIX); t += FIX; }
     botFn = null;
     const s = player.st;
-    const out = { track:trackDef.id, time:+(s.finishT || R.time).toFixed(2), laps:s.laps.map(x => +x.toFixed(2)), perfect:s.perfect, perfLand:s.perfectLand, clean:s.clean, cased:s.cased, tricks:s.tricks, crashes:s.crashes, offT:+s.offT.toFixed(1), boostUses:s.boostUses, drifts:s.drifts, hops:s.hops, fence:s.fenceHits, bumps:s.bumps };
+    const out = { track:trackDef.id, time:+(s.finishT || R.time).toFixed(2), laps:s.laps.map(x => +x.toFixed(2)), perfect:s.perfect, perfLand:s.perfectLand, clean:s.clean, cased:s.cased, tricks:s.tricks, crashes:s.crashes, offT:+s.offT.toFixed(1), boostUses:s.boostUses, drifts:s.drifts, hops:s.hops, fence:s.fenceHits, bumps:s.bumps, flips:s.flips || 0, fs:s.fsScore || 0, best:s.bestTrick };
     if (mode !== 'tt') out.standings = standings().map(x => ({ n:x.r.cfg.short, fin:x.s.finished ? +x.s.finishT.toFixed(2) : null, prog:+(x.s.sTot / T.L).toFixed(2), tr:x.s.tricks, cr:x.s.crashes, cs:x.s.cased }));
     return out;
   },
