@@ -19,6 +19,29 @@ const saveSettings = () => localStorage.setItem('tracks:settings', JSON.stringif
 
 /* ---------------- renderer ---------------- */
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+// phone vibration (Android; iPhones ignore it). Only for the player, only in a real run.
+function buzz(pattern){ if (!isTouch || settings.haptics === false || botFn || R.demo || !navigator.vibrate) return; try { navigator.vibrate(pattern); } catch (e){} }
+// tilt steering: hold the phone like a wheel; recentred at every start
+const tilt = { live:false, raw:0, zero:0, steer:0, asked:false };
+function tiltAngle(e){
+  const a = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0;
+  if (a === 90) return e.beta; if (a === -90 || a === 270) return -e.beta;
+  return e.gamma;   // portrait fallback
+}
+addEventListener('deviceorientation', e => {
+  if (e.beta == null) return;
+  tilt.raw = tiltAngle(e); if (!tilt.live){ tilt.live = true; tilt.zero = tilt.raw; }
+  const full = [30, 22, 15][settings.steerSens ?? 1], d = tilt.raw - tilt.zero, dz = 2;
+  tilt.steer = clamp(Math.sign(d) * Math.max(0, Math.abs(d) - dz) / (full - dz), -1, 1);
+});
+const tiltRecentre = () => { tilt.zero = tilt.raw; };
+async function askTilt(){
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission){ const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted'){ toast('TILT NEEDS MOTION ACCESS'); return false; } }
+  } catch (e){ toast('TILT NOT AVAILABLE'); return false; }
+  setTimeout(() => { if (!tilt.live) toast('NO TILT SENSOR FOUND'); }, 900);
+  return true;
+}
 if (isTouch) document.body.classList.add('touch');
 const GP = window.DSDAGfx ? DSDAGfx.profile('tracks') : { antialias:true, pixelRatio:Math.min(devicePixelRatio, 2), shadows:'soft' };
 const LOWFX = GP.shadows === 'off';
@@ -299,6 +322,7 @@ function playerInput(){
   if (autopilot){ R.cheated = true; return bot(s, player); }   // test autopilot: never posts online
   let st = 0; if (keys.left) st -= 1; if (keys.right) st += 1;
   if (touchActive) st = touchSteer;
+  else if (isTouch && settings.steerMode === 'tilt' && tilt.live) st = tilt.steer;   // the stick still overrides while held
   const tdir = padDir !== 'n' ? padDir : touchActive ? 'n' : keys.up ? 'u' : keys.down ? 'd' : keys.left ? 'l' : keys.right ? 'r' : 'n';
   const inp = { steer:st, charge:keys.charge, brake:false, tdir, boost:keys.boost, lean:0, drift:keys.drift };
   // touch: holding a hard turn at speed slides automatically
@@ -351,7 +375,7 @@ function crash(r, why){
   endDrift(r, false); mudBurst(r, 26, 1.6);
   s.phase = 'crash'; s.crashT = 0; s.crashSide = Math.random() < 0.5 ? 1 : -1; s.crashes++; s.trick = null; s.ext = 0; s.jumpTricks = []; s.charge = 0; s.boosting = false;
   s.air = false; s.y = T.groundY(s.sTot, s.d); s.vy = 0;
-  say(r, 'CRASH!', why, '#ff6b4a'); play(r, 'crash');
+  say(r, 'CRASH!', why, '#ff6b4a'); play(r, 'crash'); if (live(r)) buzz([70, 50, 110]);
   if (live(r)) shake(1);
   burst(r, 34);
 }
@@ -375,15 +399,15 @@ function land(r, gy){
   } else if (pathDiff >= -0.65){
     if (big){
       s.clean++;
-      if (Math.abs(perr) < 0.12){ s.perfectLand++; s.v = Math.min(VMAX, s.v + 2.2); s.boost = Math.min(BOOST_MAX, s.boost + 0.35); msg = ['PERFECT LANDING', '+SPEED +BOOST', '#5cf08a']; play(r, 'perfect'); if (R.mode === 'fs') s.fsScore = (s.fsScore || 0) + 100; }
+      if (Math.abs(perr) < 0.12){ s.perfectLand++; s.v = Math.min(VMAX, s.v + 2.2); s.boost = Math.min(BOOST_MAX, s.boost + 0.35); msg = ['PERFECT LANDING', '+SPEED +BOOST', '#5cf08a']; play(r, 'perfect'); if (live(r)) buzz([14, 40, 14]); if (R.mode === 'fs') s.fsScore = (s.fsScore || 0) + 100; }
       else if (Math.abs(perr) < 0.38){ if (gs < -0.1){ s.v = Math.min(VMAX, s.v + 1.2); msg = ['CLEAN', '+SPEED', '#ffffff']; } else msg = ['CLEAN', '', '#fff']; }
       else { s.v *= 0.88; quality = 'sketchy'; msg = ['SKETCHY', perr > 0 ? 'LEAN FORWARD TO LAND IT' : 'LEAN BACK TO LAND IT', '#ffb07a']; if (live(r)) shake(0.4); }
     }
-    play(r, 'land', big ? 0.7 : 0.3);
+    play(r, 'land', big ? 0.7 : 0.3); if (live(r) && big) buzz(18);
   } else if (pathDiff >= -1.05){
-    s.v *= 0.9; if (live(r)) shake(0.45); if (big){ s.clean++; msg = ['HARD LANDING', '', '#ffb07a']; } play(r, 'land', 0.9);
+    s.v *= 0.9; if (live(r)){ shake(0.45); buzz(38); } if (big){ s.clean++; msg = ['HARD LANDING', '', '#ffb07a']; } play(r, 'land', 0.9);
   } else {
-    s.v *= 0.64; s.cased++; quality = 'cased'; msg = ['CASED IT', '-SPEED', '#ff6b4a']; play(r, 'land', 1.2); if (live(r)) shake(1);
+    s.v *= 0.64; s.cased++; quality = 'cased'; msg = ['CASED IT', '-SPEED', '#ff6b4a']; play(r, 'land', 1.2); if (live(r)){ shake(1); buzz(65); }
   }
   if (s.jumpTricks.length){
     if (quality === 'clean'){
@@ -434,7 +458,7 @@ function endDrift(r, pay){
   s.v = Math.min(VBOOST, s.v + T1.kick); s.boost = Math.min(BOOST_MAX, s.boost + T1.boost); s.drifts++; s.driftKick = 0.45;
   if (R.mode === 'fs') s.fsScore = (s.fsScore || 0) + lvl * 150;
   say(r, T1.name + '!', '+' + Math.round(T1.kick * 3.6) + ' KM/H · +BOOST', T1.col);
-  if (live(r)){ sfx.slide(lvl); if (lvl >= 2) crowdExcite = Math.max(crowdExcite, 0.6); }
+  if (live(r)){ sfx.slide(lvl); buzz(10 + lvl * 8); if (lvl >= 2) crowdExcite = Math.max(crowdExcite, 0.6); }
   mudBurst(r, 8 + lvl * 8, 1.3);
 }
 // slipstream: right behind someone (2.5–11 m, nearly in line) = less drag
@@ -559,7 +583,7 @@ function stepRacer(r, inp, dt){
       const autoF = Math.atan(lerp(T.surfSlope(T.wrap(s.sTot + s.v * tl)), s.vy / Math.max(2, s.v), clamp(tl / 0.6, 0, 1) * 0.7));
       const endP = lerp(f.base, autoF, e);   // come round lined up with the landing
       s.pitch = endP + Math.PI * 2 * e; s.pitchV = 0;
-      if (u >= 1){ s.pitch = endP; r.mesh.rotation.x += Math.PI * 2; s.flip = null; s.jumpTricks.push({ name:'BACKFLIP', pts:1200, flip:true }); s.lastRel = s.airT; say(r, 'BACKFLIP!', 'NOW STICK IT', '#ff5cb0'); }
+      if (u >= 1){ s.pitch = endP; r.mesh.rotation.x += Math.PI * 2; s.flip = null; s.jumpTricks.push({ name:'BACKFLIP', pts:1200, flip:true }); s.lastRel = s.airT; say(r, 'BACKFLIP!', 'NOW STICK IT', '#ff5cb0'); if (live(r)) buzz(16); }
     } else {
     const auto = Math.atan(lerp(T.surfSlope(T.wrap(s.sTot + s.v * tl)), s.vy / Math.max(2, s.v), clamp(tl / 0.6, 0, 1) * 0.7));
     const kA = r.isPlayer && !botFn ? (isTouch && !gamepadSeen ? 16 : settings.assist ? 9 : 5) : 11;
@@ -646,7 +670,7 @@ function collide(){
       if (hit > 0.05){
         a.bumps++; b.bumps++;
         wobble(a, hit * 1.4); wobble(b, hit * 1.4);
-        if ((list[i].isPlayer || list[j].isPlayer) && !botFn && !R.demo){ shake(0.25 + hit); sfx.bump(); }
+        if ((list[i].isPlayer || list[j].isPlayer) && !botFn && !R.demo){ shake(0.25 + hit); sfx.bump(); buzz(12); }
         // a hard tangle can put a rival down (never the player): rarer on higher difficulties
         for (const rr of [list[i], list[j]]) if (!rr.isPlayer && hit > 0.16 && rr.st.v > 12 && Math.random() < 0.05 * ((DIFFS[diff].mistake || 0) / 0.08)) crash(rr, 'TANGLED');
       }
@@ -788,6 +812,7 @@ function startDemo(){
 }
 function resetRun(mode){
   if (mode) R.mode = mode;
+  tiltRecentre(); goFull();
   { const ew = effWeather(R.mode); if (ew !== builtWeather) loadTrack(trackDef.id, ew); }
   R.demo = false;
   Object.assign(R, { phase:'count', countT:3.4, time:0, paused:false, shake:0, rec:[], gateT:-1, cheated:false });
@@ -881,7 +906,7 @@ function finishRun(){
   awardRun(s, pos);
   setTimeout(() => { if (R.phase === 'done') $('summary').classList.remove('hidden'); }, 1300);
   hideRideUI();
-  sfx.finish(); sfx.cheer(1); crowdExcite = 1;
+  sfx.finish(); sfx.cheer(1); crowdExcite = 1; buzz(pos === 1 || solo() ? [40, 60, 40, 60, 120] : 40);
   if (pos === 1 || solo()) fireworks(4);
 }
 function awardRun(s, pos){
@@ -929,7 +954,7 @@ function toMenu(){
 function setPaused(p){
   if (!(R.phase === 'race' || R.phase === 'count') || R.demo) p = false;
   R.paused = p; $('pause').classList.toggle('hidden', !p);
-  if (!p){ $('howto').classList.add('hidden'); $('settings').classList.add('hidden'); }
+  if (!p){ $('howto').classList.add('hidden'); $('settings').classList.add('hidden'); tiltRecentre(); }
   if (p){ keys.left = keys.right = keys.up = keys.down = keys.charge = keys.boost = keys.drift = false; padDir = 'n'; touchActive = false; touchSteer = 0; }
 }
 function fireworks(n){
@@ -1024,6 +1049,7 @@ addEventListener('keydown', e => { if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowL
 addEventListener('keyup', e => onKey(e, false));
 addEventListener('blur', () => { Object.keys(keys).forEach(k => keys[k] = false); if (R.phase === 'race' && !R.demo) setPaused(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && R.phase === 'race' && !R.demo) setPaused(true); });
+addEventListener('resize', () => { if (isTouch && innerHeight > innerWidth * 1.15 && R.phase === 'race' && !R.demo && !R.paused) setPaused(true); });   // rotated to portrait mid-race
 function holdZone(el, on, off, move){
   const ids = new Set();
   el.addEventListener('pointerdown', e => { e.preventDefault(); audioInit(); ids.add(e.pointerId); el.setPointerCapture?.(e.pointerId); on(e); el.classList.add('held'); }, { passive:false });
@@ -1139,6 +1165,12 @@ async function openTopTimes(id, kind = ttKind){
   $('boardNote').textContent = kind === 'fs' ? (bestFS(id) ? 'YOUR BEST ON THIS DEVICE: ' + bestFS(id).toLocaleString('en-US') + ' PTS  ·  ' : '') + 'BEAT YOUR BEST IN A 2-MINUTE FREESTYLE SESSION TO POST IT'
     : (mineLocal ? 'YOUR BEST ON THIS DEVICE: ' + fmt(mineLocal) + '  ·  ' : '') + 'SET A PERSONAL BEST IN TIME TRIAL TO POST IT';
 }
+function goFull(){
+  if (!isTouch || settings.fullscreen === false || document.fullscreenElement) return;
+  const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return;
+  try { const p = req.call(el, { navigationUI:'hide' }); if (p && p.then) p.then(() => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e){} }).catch(() => {}); } catch (e){}
+}
 function startChamp(){
   champ = { round:0, points:{}, results:[] };
   showLoading(true);
@@ -1164,6 +1196,7 @@ function fillHow(){
     <li><b>Boost:</b> hold the blue <b>BOOST</b> button. Landing lean is automatic on touch.</li>
     <li><b>Power slide:</b> hold the orange <b>SLIDE</b> button while you steer into a corner; let go on the exit for speed + boost. (Auto-slide is in Settings.)</li>
     <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>
+    <li><b>Phone extras:</b> Settings → <b>STEER WITH: TILT</b> to steer by tilting the phone like a wheel (it recentres every start; the thumb stick still overrides). Vibration, fullscreen and a 30 fps battery saver live there too.</li>
     <li><b>Backflip:</b> on a big jump, tap the orange <b>SLIDE</b> button in the air and the bike rotates; it has to come all the way round before you land.</li>
     <li><b>Style:</b> chain different tricks in one jump, let go right before touchdown (<b>CLUTCH ×1.25</b>) and stick a <b>PERFECT</b> landing (×1.5). Repeating your last trick pays less. <b>FREESTYLE</b> mode = 2 minutes, score as much as you can.</li>` : `
     <li><b>Steer:</b> ${gamepadSeen ? 'left stick' : 'A / D or ← / →'} &nbsp; <b>Brake:</b> ${K('brake')} &nbsp; <b>Boost:</b> hold ${K('boost')}</li>
@@ -1207,7 +1240,12 @@ function syncSettings(){
   $('setSound').textContent = 'SOUND: ' + (muted ? 'OFF' : 'ON');
   $('setMud').textContent = 'GOGGLE MUD: ' + (settings.lensMud !== false ? 'ON' : 'OFF');
   $('setDrift').textContent = 'TOUCH AUTO-SLIDE: ' + (settings.autoDrift === true ? 'ON' : 'OFF');
-  $('setSteer').textContent = 'TOUCH STEERING: ' + ['LOW', 'MEDIUM', 'HIGH'][settings.steerSens ?? 1];
+  $('setSteer').textContent = (settings.steerMode === 'tilt' ? 'TILT' : 'TOUCH') + ' STEERING: ' + ['LOW', 'MEDIUM', 'HIGH'][settings.steerSens ?? 1];
+  $('setTilt').textContent = 'STEER WITH: ' + (settings.steerMode === 'tilt' ? 'TILT (STICK OVERRIDES)' : 'THUMB STICK');
+  $('setHaptics').textContent = 'VIBRATION: ' + (settings.haptics !== false ? 'ON' : 'OFF');
+  $('setSaver').textContent = 'BATTERY SAVER (30 FPS): ' + (settings.saver ? 'ON' : 'OFF');
+  $('setFull').textContent = 'FULLSCREEN RACES: ' + (settings.fullscreen !== false ? 'ON' : 'OFF');
+  for (const id of ['setTilt', 'setHaptics', 'setFull', 'setDrift']) $(id).classList.toggle('hidden', !isTouch);
 }
 on('setHints', () => { settings.hints = !settings.hints; saveSettings(); syncSettings(); });
 on('setAssist', () => { settings.assist = !settings.assist; saveSettings(); syncSettings(); });
@@ -1216,6 +1254,12 @@ on('setShake', () => { settings.shake = !settings.shake; saveSettings(); syncSet
 on('setSound', () => { toggleMute(); syncSettings(); });
 on('setMud', () => { settings.lensMud = settings.lensMud === false; saveSettings(); syncSettings(); if (!settings.lensMud) lensClear(); });
 on('setDrift', () => { settings.autoDrift = settings.autoDrift !== true; saveSettings(); syncSettings(); });
+on('setTilt', async () => { if (settings.steerMode !== 'tilt'){ if (!(await askTilt())) return; settings.steerMode = 'tilt'; tiltRecentre(); } else settings.steerMode = 'stick'; saveSettings(); syncSettings(); updateTouchHint(); });
+on('setHaptics', () => { settings.haptics = settings.haptics === false; saveSettings(); syncSettings(); if (settings.haptics) try { navigator.vibrate && navigator.vibrate(25); } catch (e){} });
+on('setSaver', () => { settings.saver = !settings.saver; saveSettings(); syncSettings(); });
+on('setFull', () => { settings.fullscreen = settings.fullscreen === false; saveSettings(); syncSettings(); });
+function updateTouchHint(){ const h = document.querySelector('.tzHint'); if (h) h.textContent = settings.steerMode === 'tilt' ? '◀ TILT TO STEER ▶' : '◀ DRAG TO STEER ▶'; }
+updateTouchHint();
 on('setSteer', () => { settings.steerSens = ((settings.steerSens ?? 1) + 1) % 3; saveSettings(); syncSettings(); applyStickR(); });
 
 /* ---------------- audio (see audio.js) ---------------- */
@@ -1587,8 +1631,11 @@ function drawJumbo(dt){
 
 /* ---------------- loop ---------------- */
 let lastT = performance.now(), acc = 0;
+let lastDraw = 0;
 function frame(){
   const now = performance.now();
+  if (settings.saver && now - lastDraw < 31){ requestAnimationFrame(frame); return; }   // battery saver: ~30 fps
+  lastDraw = now;
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
   if (demo.reset) startDemo();
   if (!R.paused && R.phase !== 'done'){
