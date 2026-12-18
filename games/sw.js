@@ -130,7 +130,7 @@
 //       (arcade-social.js v33 everywhere).
 // v111: Neon Circuit pad layout v2 — RT gas, A missile, X turbo, Y camera, B drift,
 //       RB oil (gamepad.js v45 everywhere).
-const CACHE = 'dsda-arcade-v111';
+const CACHE = 'dsda-arcade-v112';
 const CORE = [
   './',
   './manifest.webmanifest',
