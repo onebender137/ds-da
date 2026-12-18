@@ -31,13 +31,13 @@
     'slipstream': 'Slipstream', 'stunts': 'STUNTS', 'blockcrush': 'BlockCrush',
     'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom', 'tappycat': 'TappyCat',
     'angry-nerds': 'Angry Nerds', 'neon-circuit': 'Neon Circuit', 'cookie-frog': 'Cookie Frog',
-    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate', 'myco-merge': 'MYCO MERGE'
+    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate', 'myco-merge': 'MYCO MERGE', 'tracks': 'TRACK MX'
   };
   var EMOJI = {
     'dropblock': '🧱', 'shatterblock': '💥', 'popper': '🍄', 'slipstream': '🏎️', 'stunts': '🚲',
     'blockcrush': '🍬', 'plumber-bob': '🪠', 'dragon-slalom': '🐉', 'tappycat': '🐱',
     'angry-nerds': '🤓', 'neon-circuit': '🏁', 'cookie-frog': '🐸', 'beaverz': '🦫', 'poke-it': '🎈',
-    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞', 'myco-merge': '🫙'
+    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞', 'myco-merge': '🫙', 'tracks': '🏍️'
   };
 
   /* ---- cabinet id helpers (SHARED: Guide overlay JOIN + account frJoin) ----
@@ -661,7 +661,7 @@
     if (!document.getElementById('dsda-account-script')) {
       var s = document.createElement('script');
       s.id = 'dsda-account-script';
-      s.src = '/games/arcade-account.js?v=18';
+      s.src = '/games/arcade-account.js?v=19';
       s.async = true;
       (document.head || document.documentElement).appendChild(s);
     }
