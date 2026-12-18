@@ -867,8 +867,10 @@ function finishRun(){
     $('sumBest').textContent = isBest ? (prev ? 'BEAT YOUR BEST BY ' + (sc - prev).toLocaleString('en-US') : 'FIRST SESSION LOGGED') : 'BEST ' + prev.toLocaleString('en-US') + ' PTS';
     if (isBest && sc > 0 && !R.cheated){
       postRun = { kind:'fs', track:trackDef.id, score:sc, assist:!!settings.assist };
-      $('sumInits').value = getInits(); $('sumSaveMsg').textContent = ''; $('sumPost').disabled = false; $('sumPost').textContent = 'POST SCORE';
-      $('sumSave').classList.remove('hidden');
+      showSave('POST SCORE');
+    } else if (!R.cheated && prev > 0 && !wasPosted('fs', trackDef.id, prev)){   // best set while the boards were closed
+      postRun = { kind:'fs', track:trackDef.id, score:prev, assist:!!settings.assist };
+      showSave('POST YOUR BEST (' + prev.toLocaleString('en-US') + ')');
     }
   } else if (R.mode === 'tt'){
     const isBest = !bestTT || t < bestTT;
@@ -880,8 +882,10 @@ function finishRun(){
     $('sumBest').textContent = isBest ? 'GHOST SAVED — RACE IT NEXT RUN' : ('BEST ' + fmt(bestTT) + '  (+' + (t - bestTT).toFixed(2) + ')');
     if (isBest && !R.cheated){
       postRun = { kind:'tt', track:trackDef.id, t, assist:!!settings.assist };
-      $('sumInits').value = getInits(); $('sumSaveMsg').textContent = ''; $('sumPost').disabled = false; $('sumPost').textContent = 'POST TIME';
-      $('sumSave').classList.remove('hidden');
+      showSave('POST TIME');
+    } else if (!R.cheated && bestTT && !wasPosted('tt', trackDef.id, bestTT)){
+      postRun = { kind:'tt', track:trackDef.id, t:bestTT, assist:!!settings.assist };
+      showSave('POST YOUR BEST (' + fmt(bestTT) + ')');
     }
   } else {
     if (pos === 1){ wins++; localStorage.setItem('tracks:wins:v4', String(wins)); }
@@ -1122,25 +1126,46 @@ on('sumShare', async () => {
 });
 /* online top times (Time Trial) */
 let postRun = null, ttReq = 0, ttKind = 'tt';
+// logged-in arcade member: the shared arcade-account.js attaches the session to board posts,
+// so the Worker files the score under the account handle — no initials needed.
+// what we've already got onto the online board, per board (so an old local best can still be posted once)
+const postedKey = (kind, id) => 'tracks:posted:v1:' + kind + ':' + id;
+const wasPosted = (kind, id, v) => { const p = parseFloat(localStorage.getItem(postedKey(kind, id)) || '0'); return p && (kind === 'fs' ? p >= v : p <= v + 0.005); };
+const markPosted = (kind, id, v) => { try { localStorage.setItem(postedKey(kind, id), String(v)); } catch (e){} };
+const memberHandle = () => { try { return (window.DSDA && DSDA.member && DSDA.member()) || ''; } catch (e){ return ''; } };
+const isMe = (x, inits) => { const h = memberHandle(); return h ? !!x.h && x.h.toLowerCase() === h.toLowerCase() : x.n === inits; };
+function showSave(label){
+  const h = memberHandle();
+  $('sumSaveMsg').textContent = ''; $('sumPost').disabled = false; $('sumPost').textContent = label;
+  $('sumInits').style.display = $('sumPost').style.display = h ? 'none' : '';
+  $('sumSave').querySelector('.slbl').textContent = h ? 'ONLINE BOARD · ' + h + ' ◆' : 'POST TO THE ONLINE BOARD';
+  if (!h) $('sumInits').value = getInits();
+  $('sumSave').classList.remove('hidden');
+  if (h) submitRun();   // members post automatically
+}
 async function submitRun(){
   if (!postRun || $('sumPost').disabled) return;
-  const inits = cleanInits($('sumInits').value);
+  const h = memberHandle();
+  const inits = h ? DSDA.memberInits() : cleanInits($('sumInits').value);
   if (!inits){ $('sumSaveMsg').textContent = 'ENTER YOUR INITIALS (UP TO 3)'; $('sumInits').focus(); return; }
-  setInits(inits); $('sumPost').disabled = true; $('sumSaveMsg').textContent = 'POSTING…';
+  if (!h) setInits(inits);
+  $('sumPost').disabled = true; $('sumSaveMsg').textContent = h ? 'POSTING AS ' + h + ' ◆…' : 'POSTING…';
   const run = postRun, meta = run.assist ? { as:1 } : {};
   const res = run.kind === 'fs' ? await postScore(run.track, 'fs', inits, run.score, meta) : await postTime(run.track, inits, run.t, meta);
   if (res === 'ok' || res === 'deduped'){
-    const top = await fetchBoard(run.track, run.kind), mine = run.kind === 'fs' ? (top ? top.findIndex(x => x.n === inits && x.s === run.score) + 1 : 0) : toRank(top, inits, run.t);
-    $('sumSaveMsg').textContent = res === 'deduped' ? 'YOUR BEST ONLINE TIME STILL STANDS' : 'POSTED ✓' + (mine ? '  ·  #' + mine + ' ONLINE' : '');
+    markPosted(run.kind, run.track, run.kind === 'fs' ? run.score : run.t);
+    const top = await fetchBoard(run.track, run.kind), mine = run.kind === 'fs' ? (top ? top.findIndex(x => isMe(x, inits) && x.s === run.score) + 1 : 0) : toRank(top, inits, run.t);
+    $('sumSaveMsg').textContent = res === 'deduped' ? 'YOUR BEST ONLINE ' + (run.kind === 'fs' ? 'SCORE' : 'TIME') + ' STILL STANDS' : (h ? 'POSTED AS ' + h + ' ◆' : 'POSTED ✓') + (mine ? '  ·  #' + mine + ' ONLINE' : '');
     postRun = null;
   } else {
     $('sumSaveMsg').textContent = { closed:'ONLINE BOARDS OPEN SOON — YOUR BEST IS SAVED ON THIS DEVICE', rate:'TOO MANY POSTS — TRY AGAIN LATER', offline:'BOARD UNREACHABLE — TRY AGAIN' }[res] || ('BOARD ERROR (' + res + ')');
     $('sumPost').disabled = res === 'closed';
+    if (h && res !== 'closed') $('sumPost').style.display = '';   // let a member retry by hand
   }
 }
 function toRank(top, inits, t){
   if (!top) return 0;
-  const i = top.findIndex(x => x.n === inits && Math.abs(fromPoints(x.s) - t) < 0.005);
+  const i = top.findIndex(x => isMe(x, inits) && Math.abs(fromPoints(x.s) - t) < 0.005);
   return i >= 0 ? i + 1 : 0;
 }
 async function openTopTimes(id, kind = ttKind){
@@ -1158,9 +1183,9 @@ async function openTopTimes(id, kind = ttKind){
   if (!top) $('boardTable').innerHTML = '<tr><td colspan="3" style="text-align:center;color:#9fb4d0">ONLINE BOARD UNREACHABLE</td></tr>';
   else if (!top.length) $('boardTable').innerHTML = `<tr><td colspan="3" style="text-align:center;color:#9fb4d0">NO ${kind === 'fs' ? 'SCORES' : 'TIMES'} YET — SET THE FIRST ONE IN ${kind === 'fs' ? 'FREESTYLE' : 'TIME TRIAL'}</td></tr>`;
   else $('boardTable').innerHTML = top.slice(0, 10).map((x, i) => {
-    if (kind === 'fs') return `<tr class="${x.n === me ? 'me' : ''}"><td>${ord(i + 1)}</td><td>${x.h ? x.h.replace(/[<>&"]/g, '') + ' ◆' : x.n.replace(/[^A-Z0-9?]/g, '')}</td><td>${/"as":1/.test(x.meta || '') ? '<span class="as">ASSIST · </span>' : ''}${(+x.s).toLocaleString('en-US')} PTS</td></tr>`;
+    if (kind === 'fs') return `<tr class="${isMe(x, me) ? 'me' : ''}"><td>${ord(i + 1)}</td><td>${x.h ? x.h.replace(/[<>&"]/g, '') + ' ◆' : x.n.replace(/[^A-Z0-9?]/g, '')}</td><td>${/"as":1/.test(x.meta || '') ? '<span class="as">ASSIST · </span>' : ''}${(+x.s).toLocaleString('en-US')} PTS</td></tr>`;
     const t = fromPoints(x.s), m = medal(t), as = /"as":1/.test(x.meta || '');
-    return `<tr class="${x.n === me ? 'me' : ''}"><td>${ord(i + 1)}</td><td>${x.h ? x.h.replace(/[<>&"]/g, '') + ' ◆' : x.n.replace(/[^A-Z0-9?]/g, '')}${m ? ` <i class="dot m-${m}"></i>` : ''}</td><td>${as ? '<span class="as" title="riding assist on">ASSIST · </span>' : ''}${fmt(t)}</td></tr>`;
+    return `<tr class="${isMe(x, me) ? 'me' : ''}"><td>${ord(i + 1)}</td><td>${x.h ? x.h.replace(/[<>&"]/g, '') + ' ◆' : x.n.replace(/[^A-Z0-9?]/g, '')}${m ? ` <i class="dot m-${m}"></i>` : ''}</td><td>${as ? '<span class="as" title="riding assist on">ASSIST · </span>' : ''}${fmt(t)}</td></tr>`;
   }).join('');
   $('boardNote').textContent = kind === 'fs' ? (bestFS(id) ? 'YOUR BEST ON THIS DEVICE: ' + bestFS(id).toLocaleString('en-US') + ' PTS  ·  ' : '') + 'BEAT YOUR BEST IN A 2-MINUTE FREESTYLE SESSION TO POST IT'
     : (mineLocal ? 'YOUR BEST ON THIS DEVICE: ' + fmt(mineLocal) + '  ·  ' : '') + 'SET A PERSONAL BEST IN TIME TRIAL TO POST IT';
