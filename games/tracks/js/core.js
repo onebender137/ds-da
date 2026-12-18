@@ -87,6 +87,22 @@ export const TRACKS = [
     features:[['table',44,7,9,9,1.8,'TABLETOP'],['double',142,8,14,2.4,10,2.6,'TRIPLE'],['rollers',248,8,5,0.6,'WHOOPS'],['rollers',356,3,7,1.1,'RHYTHM'],['double',392,8,11,2.4,10,2.2,'DOUBLE'],['rollers',476,2,8,0.7,'ROLLERS']],
     terrain:{ hills:0, rim:0 },
     medals:{ gold:80, silver:85, bronze:91 }
+  },
+  {
+    id:'hollow', name:'MUDDY HOLLOW', tag:'DUSK · DEEP WOODS · RAIN & RUTS', theme:'hollow', laps:3, hw:3.6, designV:14, weather:'rain',
+    ctrl:[[0,0],[50,0],[80,0],[92,6],[96,18],[88,30],[70,34],[50,36],[38,44],[36,58],[46,68],[64,70],[96,70],[120,66],[136,54],[146,36],[160,24],[178,24],[188,36],[188,56],[180,76],[170,96],[168,116],[156,130],[132,134],[96,134],[60,134],[30,128],[8,114],[-6,94],[-10,70],[-18,48],[-24,26],[-20,8],[-10,1]],
+    elev:[[2.6,1,0.4],[1.4,3,1.0]], elevBase:4,
+    features:[['rollers',22,6,5,0.6,'WHOOPS'],['double',218,8,11,2.4,11,2.3,'LOG DOUBLE'],['table',508,8,13,12,2.6,'MUD TABLE'],['rollers',550,3,5,0.7,'STUTTERS']],
+    terrain:{ hills:30, rim:40 },
+    medals:{ gold:110, silver:117, bronze:125 }
+  },
+  {
+    id:'coast', name:'SURF SANDS', tag:'MIDDAY · ISLAND BEACH · DEEP SAND', theme:'coast', laps:2, hw:4.2, designV:19,
+    ctrl:[[0,0],[60,0],[120,0],[160,10],[180,36],[172,66],[146,80],[110,78],[84,90],[78,116],[96,140],[136,150],[186,148],[226,132],[244,100],[240,60],[230,24],[220,-10],[196,-36],[156,-48],[100,-50],[50,-48],[10,-42],[-18,-28],[-26,-10],[-14,0]],
+    elev:[[1.2,1,0.2],[0.6,2,1.5]], elevBase:3,
+    features:[['rollers',30,4,9,0.7,'SAND ROLLERS'],['table',408,9,16,14,3.0,'DUNE TABLE'],['double',578,9,13,2.6,12,2.6,'TRIPLE'],['double',730,8,12,2.4,11,2.4,'DOUBLE'],['table',800,10,18,15,3.4,'BIG KICKER'],['rollers',852,5,5,0.55,'WHOOPS']],
+    terrain:{ hills:6, rim:-14 },
+    medals:{ gold:91, silver:96, bronze:103 }
   }
 ];
 export const trackById = id => TRACKS.find(t => t.id === id) || TRACKS[0];

@@ -84,7 +84,7 @@ export function createAudio(){
   let engBufs = null, muted = false, venue = 'pine';
   const samples = {};
   const engines = [];
-  let roll = null, wind = null, roost = null, crowd = null;
+  let roll = null, wind = null, roost = null, crowd = null, amb = null, ambWant = { rain:false, sea:false };
 
   function noiseSource(buf){ const s = AC.createBufferSource(); s.buffer = buf; s.loop = true; s.loopStart = Math.random(); s.start(0, Math.random() * 2); return s; }
   function filt(type, f, q){ const b = AC.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
@@ -117,6 +117,12 @@ export function createAudio(){
     roll = { g:gain(0), f:filt('lowpass', 500, 0.8) }; noiseSource(pink).connect(roll.f).connect(roll.g).connect(master);
     roost = { g:gain(0), f:filt('bandpass', 2400, 0.7) }; noiseSource(white).connect(roost.f).connect(roost.g).connect(master);
     wind = { g:gain(0), f:filt('bandpass', 700, 0.35) }; noiseSource(pink).connect(wind.f).connect(wind.g).connect(master);
+    // ambience: rain (hiss + patter) and surf (slow low swells)
+    amb = { rainHiss:gain(0), rainPat:gain(0), sea:gain(0), seaPh:0 };
+    { const f = filt('highpass', 4200, 0.5); noiseSource(white).connect(f).connect(amb.rainHiss).connect(master); }
+    { const f = filt('bandpass', 1400, 0.8); noiseSource(pink).connect(f).connect(amb.rainPat).connect(master); amb.rainPat.connect(verbIn); }
+    { const f = filt('lowpass', 520, 0.6); noiseSource(pink).connect(f).connect(amb.sea).connect(master); }
+    setAmb(ambWant);
     // crowd: three formant bands of pink noise with independent slow swells
     crowd = { base:0.0, excite:0, bands:[] };
     for (const [f, q, v] of [[420, 1.2, 0.8], [1050, 1.6, 0.6], [2500, 1.4, 0.3]]){
@@ -223,6 +229,8 @@ export function createAudio(){
     roost.f.frequency.setTargetAtTime(p.drift ? 1500 : 2400, t, 0.08);
     wind.g.gain.setTargetAtTime(p.riding ? (p.air ? 0.05 + p.v * 0.004 : p.v * 0.002) + (p.boost ? 0.05 : 0) : 0, t, 0.12);
     wind.f.frequency.setTargetAtTime(500 + p.v * 30, t, 0.2);
+    // surf swells
+    if (amb && ambWant.sea){ amb.seaPh += p.dt * 0.16; const sw = Math.pow(0.5 + 0.5 * Math.sin(amb.seaPh * Math.PI * 2), 2); amb.sea.gain.setTargetAtTime(0.035 + 0.09 * sw, t, 0.4); }
     // crowd swells
     crowd.excite = Math.max(0, crowd.excite - p.dt * 0.45);
     const lvl = crowd.base + crowd.excite * 0.09;
@@ -288,14 +296,22 @@ export function createAudio(){
     venue = v;
     if (!AC) return;
     const big = v === 'stadium';
-    verb.buffer = impulse(AC, big ? 2.4 : v === 'canyon' ? 1.8 : 1.1, big ? 0.3 : 0.6);   // canyon walls echo, stadium roof booms
-    verbIn.gain.value = big ? 0.32 : v === 'canyon' ? 0.22 : 0.12;
+    verb.buffer = impulse(AC, big ? 2.4 : v === 'canyon' ? 1.8 : v === 'hollow' ? 1.4 : v === 'coast' ? 0.8 : 1.1, big ? 0.3 : 0.6);   // canyon walls echo, stadium roof booms, woods close in, the beach is open
+    verbIn.gain.value = big ? 0.32 : v === 'canyon' ? 0.22 : v === 'hollow' ? 0.16 : v === 'coast' ? 0.07 : 0.12;
     if (crowd) crowd.base = big ? 0.05 : 0.02;
+  }
+  function setAmb(o){
+    ambWant = { rain:!!o.rain, sea:!!o.sea };
+    if (!amb) return;
+    const t = AC.currentTime;
+    amb.rainHiss.gain.setTargetAtTime(ambWant.rain ? 0.05 : 0, t, 0.6);
+    amb.rainPat.gain.setTargetAtTime(ambWant.rain ? 0.07 : 0, t, 0.6);
+    if (!ambWant.sea) amb.sea.gain.setTargetAtTime(0, t, 0.6);
   }
   function setMuted(m){ muted = m; if (out) out.gain.setTargetAtTime(m ? 0 : 1, AC.currentTime, 0.03); }
 
   return {
-    init, setMuted, setVenue, makeEngine, driveEngine, silence, beds, sfx,
+    init, setMuted, setVenue, setAmb, makeEngine, driveEngine, silence, beds, sfx,
     get ready(){ return !!AC && !!engBufs; }, get ctx(){ return AC; }
   };
 }

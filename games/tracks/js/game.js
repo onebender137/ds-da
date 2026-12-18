@@ -1,9 +1,9 @@
 /* TRACK MX — game: physics, AI, race flow, HUD, coach, audio, camera */
 import * as THREE from 'three';
-import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from './core.js?v=2';
-import { buildWorld, THEMES } from './world.js?v=2';
-import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=2';
-import { createAudio } from './audio.js?v=2';
+import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from './core.js?v=3';
+import { buildWorld, THEMES } from './world.js?v=3';
+import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=3';
+import { createAudio } from './audio.js?v=3';
 import { fetchBoard, postTime, fromPoints, getInits, setInits, cleanInits } from './board.js?v=1';
 
 const $ = id => document.getElementById(id);
@@ -221,12 +221,23 @@ let T = null, W = null, trackDef = null;
 let selTrack = localStorage.getItem('tracks:track') || 'pine'; if (!TRACKS.some(t => t.id === selTrack)) selTrack = 'pine';
 const keyFor = (k) => `tracks:${k}:v4:${trackDef.id}`;
 let bestTT = 0, bestSplits = [], ghostRec = null;
-function loadTrack(id){
+// weather: AUTO uses the track's own (MUDDY HOLLOW rains); Time Trial always runs the track's own weather so board times stay comparable; the stadium is indoors
+const WX = ['auto', 'clear', 'rain'];
+function effWeather(mode = R.mode, def = trackDef){
+  if (THEMES[def.theme].indoor) return 'clear';
+  if (mode === 'tt') return def.weather || 'clear';
+  const w = settings.weather || 'auto';
+  return w === 'auto' ? (def.weather || 'clear') : w;
+}
+let builtWeather = null;
+const wetGrip = () => (W && W.wet ? 0.8 : 1);
+function loadTrack(id, weather){
   if (W) W.dispose();
   trackDef = trackById(id); T = buildTrack(trackDef);
-  W = buildWorld(renderer, scene, T, trackDef.theme, { lowfx:LOWFX });
-  AU.setVenue(trackDef.theme);
-  mud.color(new THREE.Color(THEMES[trackDef.theme].dirt[0]).multiplyScalar(0.62));
+  builtWeather = weather || effWeather('race', trackDef);
+  W = buildWorld(renderer, scene, T, trackDef.theme, { lowfx:LOWFX, weather:builtWeather });
+  AU.setVenue(trackDef.theme); AU.setAmb({ rain:W.wet, sea:!!THEMES[trackDef.theme].sea });
+  mud.color(new THREE.Color(THEMES[trackDef.theme].dirt[0]).multiplyScalar(W.wet ? 0.42 : 0.62));
   W.sun.castShadow = renderer.shadowMap.enabled;
   bestTT = parseFloat(localStorage.getItem(keyFor('best')) || '0') || 0;
   try { bestSplits = JSON.parse(localStorage.getItem(keyFor('splits')) || '[]'); } catch (e){ bestSplits = []; }
@@ -266,7 +277,7 @@ function refreshKeyLabels(){ $('boostKey').textContent = lbl('boost'); }
 
 function assistAllowed(s, gm = 1){
   let vlim = 99;
-  for (let x = 4; x <= 30; x += 4){ const lim = T.cornerLimit(T.wrap(s.sTot + x), MU * gm) * 0.97; vlim = Math.min(vlim, Math.sqrt(lim * lim + 2 * 13 * Math.max(0, x - 3))); }
+  for (let x = 4; x <= 30; x += 4){ const lim = T.cornerLimit(T.wrap(s.sTot + x), MU * gm * wetGrip()) * 0.97; vlim = Math.min(vlim, Math.sqrt(lim * lim + 2 * 13 * Math.max(0, x - 3))); }
   return vlim;
 }
 function playerInput(){
@@ -497,7 +508,7 @@ function stepRacer(r, inp, dt){
       if (edge > 0 && s.psi * sd > -0.05) omega -= sd * Math.min(1.3, edge * 1.1 + Math.max(0, s.psi * sd) * 2) * (s.steerS * sd > 0.5 ? 0.35 : 1);
     }
     const tb = onTrack ? T.samp(T.BANK, sp) : 0;
-    const grip = ((onTrack ? MU : MU_GRASS) + (Math.sign(omega) === Math.sign(tb) ? G * Math.abs(tb) * 1.5 : -G * Math.abs(tb) * 0.3)) * (s.drifting ? DRIFT_GRIP : 1);
+    const grip = ((onTrack ? MU : MU_GRASS) * wetGrip() + (Math.sign(omega) === Math.sign(tb) ? G * Math.abs(tb) * 1.5 : -G * Math.abs(tb) * 0.3)) * (s.drifting ? DRIFT_GRIP : 1);
     const need = Math.abs(omega) * s.v;
     s.slide = 0;
     if (need > grip && s.v > 2){ omega = Math.sign(omega) * grip / s.v; s.slide = clamp((need - grip) / grip, 0, 1); s.v -= s.slide * 3 * dt; }
@@ -722,6 +733,7 @@ function standings(){
 }
 const demo = { reset:false, cam:null, target:1, camT:0 };
 function startDemo(){
+  { const ew = effWeather('race'); if (ew !== builtWeather) loadTrack(trackDef.id, ew); }
   R.demo = true; R.mode = 'race'; R.phase = 'race'; R.time = 0; R.paused = false;
   const lanes = [-0.95, -2.85, 0.95, 2.85];
   racers.forEach((r, i) => {
@@ -732,6 +744,7 @@ function startDemo(){
 }
 function resetRun(mode){
   if (mode) R.mode = mode;
+  { const ew = effWeather(R.mode); if (ew !== builtWeather) loadTrack(trackDef.id, ew); }
   R.demo = false;
   Object.assign(R, { phase:'count', countT:3.4, time:0, paused:false, shake:0, rec:[], gateT:-1, cheated:false });
   lensClear();
@@ -806,7 +819,7 @@ function finishRun(){
         if (champPos === 1) localStorage.setItem('tracks:champ:v4:' + diff, '1');
         $('sumRetry').textContent = 'NEW CHAMPIONSHIP';
       } else { $('sumNext').classList.remove('hidden'); $('sumRetry').classList.add('hidden'); }
-    } else $('sumKicker').textContent = (pos === 1 ? 'WINNER! · ' : ord(pos) + ' PLACE · ') + trackDef.name + ' · ' + diff;
+    } else $('sumKicker').textContent = (pos === 1 ? 'WINNER! · ' : ord(pos) + ' PLACE · ') + trackDef.name + ' · ' + diff + (W.wet ? ' · RAIN' : '');
   }
   setTimeout(() => { if (R.phase === 'done') $('summary').classList.remove('hidden'); }, 1300);
   hideRideUI();
@@ -855,7 +868,7 @@ function drawThumb(def, canvas){
   const P = (x, z) => [w / 2 + (x - t.BOUNDS.cx) * sc, h / 2 + (z - t.BOUNDS.cz) * sc];
   g.lineJoin = g.lineCap = 'round';
   g.beginPath(); for (let i = 0; i <= t.NS; i += 4){ const [x, y] = P(t.SX[i % t.NS], t.SZ[i % t.NS]); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.closePath();
-  g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 9; g.stroke(); g.strokeStyle = { pine:'#c9a272', canyon:'#e08a5a', stadium:'#9a7a5a' }[def.theme]; g.lineWidth = 5; g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 9; g.stroke(); g.strokeStyle = { pine:'#c9a272', canyon:'#e08a5a', stadium:'#9a7a5a', hollow:'#8a6a4a', coast:'#ecd9a8' }[def.theme]; g.lineWidth = 5; g.stroke();
   for (const f of t.FEATURES){ const i = Math.floor((f.lip || f.s0) / t.DS) % t.NS; const [x, y] = P(t.SX[i], t.SZ[i]); g.fillStyle = f.lip ? '#ffd23f' : '#f2e2c0'; g.beginPath(); g.arc(x, y, f.lip ? 3.5 : 2.5, 0, 7); g.fill(); }
   const [sx, sy] = P(t.SX[0], t.SZ[0]); g.fillStyle = '#fff'; g.fillRect(sx - 1.5, sy - 6, 3, 12);
 }
@@ -878,6 +891,7 @@ function selectTrack(id){
 function showLoading(on){ $('loading').classList.toggle('hidden', !on); }
 function refreshMenu(){
   $('diffBtn').textContent = 'RIVALS: ' + diff;
+  { const w = settings.weather || 'auto', ew = effWeather('race'); $('wxBtn').textContent = (ew === 'rain' ? '🌧 ' : '☀ ') + 'WEATHER: ' + w.toUpperCase() + (THEMES[trackDef.theme].indoor ? ' (INDOOR)' : w === 'auto' ? ' (' + ew.toUpperCase() + ')' : ''); }
   document.querySelectorAll('.tcard').forEach(b => {
     const def = trackById(b.dataset.id); b.classList.toggle('sel', b.dataset.id === selTrack);
     const best = parseFloat(localStorage.getItem(`tracks:best:v4:${def.id}`) || '0') || 0;
@@ -962,6 +976,7 @@ const on = (id, fn) => $(id).addEventListener('click', fn);
 on('startBtn', () => { audioInit(); champ = null; resetRun('race'); });
 on('champBtn', () => { audioInit(); startChamp(); });
 on('ttBtn', () => { audioInit(); champ = null; resetRun('tt'); });
+on('wxBtn', () => { settings.weather = WX[(WX.indexOf(settings.weather || 'auto') + 1) % 3]; saveSettings(); const ew = effWeather('race'); if (ew !== builtWeather){ showLoading(true); setTimeout(() => { loadTrack(trackDef.id, ew); startDemo(); refreshMenu(); showLoading(false); }, 30); } else refreshMenu(); });
 on('diffBtn', () => { diff = DIFF_ORDER[(DIFF_ORDER.indexOf(diff) + 1) % 3]; localStorage.setItem('tracks:diff', diff); refreshMenu(); });
 on('howBtn', () => openHow());
 on('boardBtn', () => openTopTimes(selTrack));
@@ -1213,7 +1228,7 @@ function placeRacer(r, dt){
     if (s.boosting && Math.random() < 0.7){ const p = u.exhaustTip.getWorldPosition(tmpV); glow.emit(p.x, p.y, p.z, -fx * 3, 0.5, -fz * 3, 0.3, 0.3, 0.3, 0.7, 1.0, 0, 3, 1); }
     // roost: clods off the rear tyre (heavier on the gas, huge in a slide, fanned to the outside)
     const camD = M.position.distanceTo(camera.position);
-    const roost = Math.max(0, s.accel) * 2.2 + (s.drifting ? 80 : 0) + (s.boosting ? 20 : 0) + s.slide * 40 + s.v * 0.8;
+    const roost = (Math.max(0, s.accel) * 2.2 + (s.drifting ? 80 : 0) + (s.boosting ? 20 : 0) + s.slide * 40 + s.v * 0.8) * (W.wet ? 1.6 : 1);
     if (camD < 75){
       s.mudAcc = (s.mudAcc || 0) + roost * dt * (LOWFX ? 0.45 : 1) * (camD > 40 ? 0.5 : 1);
       const rxp = M.position.x - fx * 0.78, rzp = M.position.z - fz * 0.78, gy = T.groundY(s.sTot - 0.78, s.d);
@@ -1492,6 +1507,7 @@ function frame(){
   dust.update(R.paused ? 0 : dt); glow.update(R.paused ? 0 : dt); mud.update(R.paused ? 0 : dt); drawLens(R.paused ? 0 : dt);
   crowdExcite = Math.max(0, crowdExcite - dt * 0.4);
   W.update(dt, now * 0.001, crowdExcite + (R.phase === 'count' ? 0.3 : 0));
+  if (W.rainUpdate) W.rainUpdate(camera, dt);
   drawJumbo(dt);
   updateGhost();
   updateCamera(dt);
