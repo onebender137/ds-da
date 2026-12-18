@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from './core.js?v=1';
 import { buildWorld } from './world.js?v=1';
 import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=1';
+import { createAudio } from './audio.js?v=1';
 
 const $ = id => document.getElementById(id);
 const CRUISE = 20.5, VMAX = 27, VBOOST = 32, CHARGE_T = 0.45, MU = 15, MU_GRASS = 10, BOOST_MAX = 5, ASSIST_FF = 0.55;
@@ -88,12 +89,12 @@ const RIDER_CFG = [
   { name:'M. HALE',  short:'HALE',  num:8,  color:'#1f6fe0', color2:'#ffffff', helmet:'#1f6fe0', helmet2:'#ffffff', pants:'#1f3a8a', boot:0x1f6fe0 }
 ];
 const DIFFS = {
-  ROOKIE: { cruise:0.9,  pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92 },
-  PRO:    { cruise:0.955, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97 },
-  LEGEND: { cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0 }
+  ROOKIE: { band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92 },
+  PRO:    { band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97 },
+  LEGEND: { band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0 }
 };
 const DIFF_ORDER = ['ROOKIE', 'PRO', 'LEGEND'];
-let diff = localStorage.getItem('tracks:diff') || 'PRO'; if (!DIFFS[diff]) diff = 'PRO';
+let diff = localStorage.getItem('tracks:diff') || 'ROOKIE'; if (!DIFFS[diff]) diff = 'ROOKIE';
 function nameTag(cfg){
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
   g.fillStyle = 'rgba(6,12,24,.78)'; g.beginPath(); g.roundRect(4, 8, 248, 48, 12); g.fill();
@@ -115,6 +116,7 @@ function loadTrack(id){
   if (W) W.dispose();
   trackDef = trackById(id); T = buildTrack(trackDef);
   W = buildWorld(renderer, scene, T, trackDef.theme, { lowfx:LOWFX });
+  AU.setVenue(trackDef.theme);
   W.sun.castShadow = renderer.shadowMap.enabled;
   bestTT = parseFloat(localStorage.getItem(keyFor('best')) || '0') || 0;
   try { bestSplits = JSON.parse(localStorage.getItem(keyFor('splits')) || '[]'); } catch (e){ bestSplits = []; }
@@ -136,12 +138,12 @@ function newState(lane){
     charge:0, chargeHeld:false, lastLip:null, holeWin:0, trick:null, ext:0, trickPts:0, trickFull:false, jumpTricks:[],
     boost:0, boosting:false, boostUses:0, slide:0, susp:0, suspV:0, wheel:0, standS:1, cornerS:0, rutAcc:0, dustAcc:0,
     lap:1, lapStart:0, laps:[], finished:false, finishT:0, phase:'ride', crashT:0, crashSide:1, blinkT:0, wallHit:false, offT:0,
-    perfect:0, perfectLand:0, clean:0, cased:0, tricks:0, bestTrick:0, crashes:0, holeshot:false, maxAir:0 };
+    perfect:0, perfectLand:0, clean:0, cased:0, tricks:0, bestTrick:0, crashes:0, holeshot:false, maxAir:0, accel:0, hops:0, fenceHits:0, bumps:0 };
 }
 
 /* ---------------- input ---------------- */
 const keys = { left:false, right:false, up:false, down:false, charge:false, boost:false };
-let padDir = 'n', botFn = null, autopilot = false;
+let padDir = 'n', botFn = null, autopilot = false, simHuman = false;
 let gamepadSeen = false;
 addEventListener('gamepadconnected', () => { gamepadSeen = true; refreshKeyLabels(); });
 function lbl(which){
@@ -197,11 +199,11 @@ function pop(r){
   const coyote = s.air && s.airT < 0.14 && s.lastLip && (R.time - s.lastLip.t) < 0.14;
   if (s.air && !coyote) return;
   const slope = T.surfSlope(T.wrap(s.sTot)), vs = s.v * Math.cos(s.psi);
-  if (ch < 0.12){ if (!s.air){ s.vy = slope * vs + 1.5; s.air = true; s.airT = 0; } return; }
+  if (ch < 0.12){ if (!s.air){ s.vy = Math.max(s.vy, slope * vs) + 1.5; s.air = true; s.airT = 0; } return; }
   let power = 0.8 + 1.9 * ch;
   const perfect = ch > 0.7 && ((lipDs >= -0.4 && lipDs <= 2.8) || coyote);
   if (perfect){ power += 0.6; s.perfect++; s.boost = Math.min(BOOST_MAX, s.boost + 0.25); say(r, 'PERFECT POP', '+BOOST', '#ffd23f'); play(r, 'chime'); }
-  if (s.air) s.vy += power; else { s.vy = slope * vs + power; s.air = true; s.airT = 0; }
+  if (s.air) s.vy += power; else { s.vy = Math.max(s.vy, slope * vs) + power; s.air = true; s.airT = 0; }
   s.susp = -0.6;
   play(r, 'pop', ch);
 }
@@ -232,7 +234,7 @@ function land(r, gy){
   } else if (pathDiff >= -0.65){
     if (big){
       s.clean++;
-      if (Math.abs(perr) < 0.12){ s.perfectLand++; s.v = Math.min(VMAX, s.v + 2.2); s.boost = Math.min(BOOST_MAX, s.boost + 0.35); msg = ['PERFECT LANDING', '+SPEED +BOOST', '#5cf08a']; play(r, 'chime'); }
+      if (Math.abs(perr) < 0.12){ s.perfectLand++; s.v = Math.min(VMAX, s.v + 2.2); s.boost = Math.min(BOOST_MAX, s.boost + 0.35); msg = ['PERFECT LANDING', '+SPEED +BOOST', '#5cf08a']; play(r, 'perfect'); }
       else if (Math.abs(perr) < 0.38){ if (gs < -0.1){ s.v = Math.min(VMAX, s.v + 1.2); msg = ['CLEAN', '+SPEED', '#ffffff']; } else msg = ['CLEAN', '', '#fff']; }
       else { s.v *= 0.88; quality = 'sketchy'; msg = ['SKETCHY', perr > 0 ? 'LEAN FORWARD TO LAND IT' : 'LEAN BACK TO LAND IT', '#ffb07a']; if (live(r)) shake(0.4); }
     }
@@ -250,7 +252,7 @@ function land(r, gy){
       s.boost = Math.min(BOOST_MAX, s.boost + 0.6 + total / 420);
       const names = [...new Set(s.jumpTricks.map(t => t.name))].join(' + ');
       say(r, (n > 1 ? n + 'x ' : '') + names, '+' + total + ' · BOOST!', '#46c8ff'); play(r, 'boost');
-      if (live(r)){ crowdExcite = 1; sfx.cheer(0.6); }
+      if (live(r)){ crowdExcite = 1; sfx.cheer(0.4 + Math.min(0.8, total / 900)); if (total >= 900) sfx.voice('phenomenal', true); else if (total >= 600) sfx.voice(n > 1 ? 'dope' : 'slick'); else if (n > 1) sfx.voice('nice'); }
       msg = null;
     } else msg = ['SKETCHY', 'NO BOOST FOR THAT ONE', '#ffb07a'];
     s.jumpTricks = [];
@@ -277,7 +279,8 @@ function stepRacer(r, inp, dt){
     s.crashT += dt; s.v = Math.max(0, s.v - 11 * dt); s.sTot += s.v * dt * 0.8; s.y = T.groundY(s.sTot, s.d);
     if (s.crashT > 1.75){
       s.phase = 'ride'; s.d = clamp(s.d, -HW * 0.55, HW * 0.55); s.psi = 0; s.steerS = 0; s.v = 8; s.blinkT = 1.3; s.air = false; s.y = T.groundY(s.sTot, s.d); s.vy = 0;
-      s.charge = 0; s.chargeHeld = inp.charge; s.pitch = Math.atan(T.surfSlope(T.wrap(s.sTot))); s.pitchV = 0;
+      s.charge = 0; s.chargeHeld = inp.charge; s.pitch = Math.atan(T.surfSlope(T.wrap(s.sTot))); s.pitchV = 0; s.stickT = 0.2;
+      s.vy = T.surfSlope(T.wrap(s.sTot)) * s.v;
       resetCrashPose(r.mesh);
     }
     return;
@@ -316,20 +319,24 @@ function stepRacer(r, inp, dt){
   const denom = clamp(1 - k * s.d, 0.6, 1.6), kEff = k / denom;
   const cruiseMul = r.isPlayer ? 1 : r.ai.cruise;
   if (!s.air){
-    const slope = T.surfSlope(sp), cruise = (onTrack ? CRUISE : 10) * cruiseMul;
+    const slope = T.surfSlope(sp), cruise = (onTrack ? CRUISE : 13) * cruiseMul;
     let a = 0;
     if (s.v < cruise && !inp.brake) a += Math.min(9, (cruise - s.v) * 0.8 + 1.5);
     if (s.boosting && onTrack) a += 10;
     a -= G * slope * 0.85 * Math.cos(s.psi);
     a -= 0.006 * s.v * s.v;
-    if (!onTrack && s.v > 10) a -= (s.v - 10) * 1.5;
+    if (!onTrack && s.v > 13) a -= (s.v - 13) * 1.2;
     if (inp.brake) a -= 15;
     s.accel = a;
     s.v = clamp(s.v + a * dt, 0, s.boosting ? VBOOST : VMAX);
     s.steerS += (inp.steer - s.steerS) * Math.min(1, 9 * dt);
     const turnMax = lerp(2.5, 1.35, clamp(s.v / 30, 0, 1));
-    const ff = (r.isPlayer && !botFn && settings.assist) ? ASSIST_FF * kEff * s.v : 0;
+    const ff = (r.isPlayer && (!botFn || simHuman) && settings.assist) ? ASSIST_FF * kEff * s.v : 0;
     let omega = s.steerS * turnMax + ff;
+    if (ff){ // riding assist: gentle lane-keeping when drifting toward the edge (weaker if you steer out on purpose)
+      const edge = Math.abs(s.d) - HW * 0.72, sd = Math.sign(s.d);
+      if (edge > 0 && s.psi * sd > -0.05) omega -= sd * Math.min(1.3, edge * 1.1 + Math.max(0, s.psi * sd) * 2) * (s.steerS * sd > 0.5 ? 0.35 : 1);
+    }
     const tb = onTrack ? T.samp(T.BANK, sp) : 0;
     const grip = (onTrack ? MU : MU_GRASS) + (Math.sign(omega) === Math.sign(tb) ? G * Math.abs(tb) * 1.5 : -G * Math.abs(tb) * 0.3);
     const need = Math.abs(omega) * s.v;
@@ -352,21 +359,39 @@ function stepRacer(r, inp, dt){
     s.pitch += s.pitchV * dt;
   }
   s.d += s.v * Math.sin(s.psi) * dt;
-  if (Math.abs(s.d) > T.FENCE){ s.d = Math.sign(s.d) * T.FENCE; s.psi *= -0.3; if (!s.wallHit){ s.v *= 0.75; if (live(r)) shake(0.6); say(r, 'OFF COURSE', '', '#ff6b4a'); play(r, 'land', 0.8); } s.wallHit = true; }
-  else if (Math.abs(s.d) < T.FENCE - 1) s.wallHit = false;
+  // soft tape-fence: a cushion that turns you back along the track, small speed cost scaled by impact angle
+  const cush = T.FENCE - 1.2;
+  if (Math.abs(s.d) > cush){
+    const sd = Math.sign(s.d), into = Math.max(0, Math.sin(s.psi) * sd);   // how hard we head into the fence
+    const depth = (Math.abs(s.d) - cush) / 1.2;
+    s.psi -= sd * Math.min(depth * 3.5 * dt, Math.max(0, s.psi * sd) + 0.02);
+    if (Math.abs(s.d) > T.FENCE){
+      s.d = sd * T.FENCE; if (s.psi * sd > 0) s.psi *= 0.2;
+      if (!s.wallHit){ s.fenceHits++; s.v *= 1 - clamp(into * 0.5, 0.03, 0.18); if (live(r) && into > 0.25) { shake(0.25); play(r, 'land', 0.4); } }
+      s.wallHit = true;
+    }
+  }
+  if (Math.abs(s.d) < T.FENCE - 1.5) s.wallHit = false;
   s.sTot += s.v * Math.cos(s.psi) * dt / denom;
   const ns = T.wrap(s.sTot);
   if (!s.air){
-    const gy = T.groundY(ns, s.d), by = s.y + s.vy * dt - 0.5 * G * dt * dt;
+    const gy = T.groundY(ns, s.d);
     s.stickT = Math.max(0, (s.stickT || 0) - dt);
-    if (by > gy + 0.015 && s.v > 3 && s.stickT <= 0){
+    // Ballistic check against the real ground motion (vy is the ground's actual vertical speed last step).
+    // Near a lip the bike leaves at the slightest drop; elsewhere the suspension soaks up small kinks.
+    const nearLip = T.LIPS.some(l => { const ds = ns - l.s; return ds > -1.5 && ds < 2.5; });
+    const by = s.y + s.vy * dt - 0.5 * G * dt * dt;
+    const tol = nearLip || T.inFeature(ns) ? 0.015 : 0.05;
+    if (by > gy + tol && s.v > 3 && s.stickT <= 0){
       s.air = true; s.airT = 0; s.y = by; s.vy -= G * dt; s.pitchV = 0;
       const lip = T.LIPS.find(l => { const ds = ns - l.s; return ds > -0.5 && ds < 2; });
       s.lastLip = lip ? { ...lip, t:R.time } : null;
+      if (!lip && !T.inFeature(ns)) s.hops++;
     } else {
+      // true vertical speed of the ground under the wheels (includes bank and edge changes), lightly smoothed
+      const vyG = clamp((gy - s.y) / dt, -30, 30);
+      s.vy = lerp(s.vy, vyG, 0.6);
       s.y = gy;
-      const vs = s.v * Math.cos(s.psi);
-      s.vy = T.surfSlope(ns) * vs - (Math.abs(s.d) <= HW ? T.samp(T.BANK, ns) * s.v * Math.sin(s.psi) : 0);
       s.pitch = lerp(s.pitch, Math.atan(T.surfSlope(ns)), Math.min(1, dt * 20)); s.pitchV = 0;
     }
   } else {
@@ -396,7 +421,7 @@ function collide(){
     if (Math.abs(ds) < 1.9 && Math.abs(dd) < 0.95){
       const push = (0.95 - Math.abs(dd)) * 0.5 * (dd >= 0 ? 1 : -1);
       a.d -= push; b.d += push; a.psi -= push * 0.25; b.psi += push * 0.25;
-      (ds > 0 ? a : b).v *= 0.995;
+      (ds > 0 ? a : b).v *= 0.995; if (Math.abs(push) > 0.05){ a.bumps++; b.bumps++; }
       if ((list[i].isPlayer || list[j].isPlayer) && Math.abs(push) > 0.05 && !botFn && !R.demo){ shake(0.25); sfx.bump(); }
     }
   }
@@ -475,10 +500,10 @@ function step(dt){
   R.time += dt; R.gateT += dt;
   for (const r of active()){
     let inp;
-    if (r.isPlayer) inp = R.demo ? bot(r.st, r) : playerInput();
+    if (r.isPlayer){ inp = R.demo ? bot(r.st, r) : playerInput(); lastPInp = inp; }
     else {
       inp = aiInput(r);
-      if (!R.demo){ const lead = player.st.sTot - r.st.sTot; r.ai.cruise = r.ai.baseCruise * (1 + clamp(lead / 160, -0.05, 0.05)); }
+      if (!R.demo){ const lead = player.st.sTot - r.st.sTot; const b = DIFFS[diff].band; r.ai.cruise = r.ai.baseCruise * (1 + clamp(lead / 140, -b, b * 0.5)); }
     }
     stepRacer(r, inp, dt);
     if (R.phase !== 'race') return;
@@ -792,81 +817,55 @@ on('setCam', () => { settings.cam = (settings.cam + 1) % 3; saveSettings(); sync
 on('setShake', () => { settings.shake = !settings.shake; saveSettings(); syncSettings(); });
 on('setSound', () => { toggleMute(); syncSettings(); });
 
-/* ---------------- audio ---------------- */
-let AC = null, master = null, rollG = null, rollF = null, windG = null, eng = null, aiEng = null, crowdG = null, muted = localStorage.getItem('tracks:mute') === '1';
-const buffers = {};
-let noiseBuf = null;
+/* ---------------- audio (see audio.js) ---------------- */
+const AU = createAudio();
+const sfx = AU.sfx;
+let muted = localStorage.getItem('tracks:mute') === '1', eng = null, aiEngs = [];
+AU.setMuted(muted);
 function audioInit(){
-  if (AC){ if (AC.state === 'suspended') AC.resume(); return; }
-  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e){ return; }
-  master = AC.createGain(); master.gain.value = muted ? 0 : 0.8; master.connect(AC.destination);
-  noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = noiseBuf.getChannelData(0); let last = 0;
-  for (let i = 0; i < d.length; i++){ last = last * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = last; }
-  const mk = (type, f, q) => { const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true; const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = AC.createGain(); g.gain.value = 0; src.connect(fl).connect(g).connect(master); src.start(); return [g, fl]; };
-  [rollG, rollF] = mk('bandpass', 380, 0.7);
-  [windG] = mk('highpass', 900, 0.4);
-  [crowdG] = mk('bandpass', 1100, 0.5);
-  const curve = new Float32Array(256); for (let i = 0; i < 256; i++){ const x = i / 128 - 1; curve[i] = Math.tanh(x * 3.2); }
-  const mkEngine = (vol) => {
-    const o1 = AC.createOscillator(), o2 = AC.createOscillator(), o3 = AC.createOscillator(), sh = AC.createWaveShaper(), lp = AC.createBiquadFilter(), g = AC.createGain(), pre = AC.createGain();
-    o1.type = 'sawtooth'; o2.type = 'sawtooth'; o3.type = 'square'; sh.curve = curve; lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 2.5; g.gain.value = 0; pre.gain.value = 0.5;
-    const g3 = AC.createGain(); g3.gain.value = 0.5;
-    o1.connect(pre); o2.connect(pre); o3.connect(g3).connect(pre); pre.connect(sh).connect(lp).connect(g).connect(master);
-    o1.start(); o2.start(); o3.start();
-    return { o1, o2, o3, lp, g, vol };
-  };
-  eng = mkEngine(0.065); aiEng = mkEngine(0.03);
-  for (const n of ['land1', 'land2', 'crash1', 'crash2']) fetch('../stunts/sounds/' + n + '.mp3').then(r => r.arrayBuffer()).then(b => AC.decodeAudioData(b)).then(b => buffers[n] = b).catch(() => {});
+  AU.init(); AU.setMuted(muted); AU.setVenue(trackDef.theme);
+  if (AU.ready && !eng){ eng = AU.makeEngine(0.55); aiEngs = racers.filter(r => !r.isPlayer).map(() => AU.makeEngine(0.42)); }
   $('muteBtn').textContent = muted ? '🔇' : '🔊';
 }
-function toggleMute(){ muted = !muted; localStorage.setItem('tracks:mute', muted ? '1' : '0'); if (master) master.gain.value = muted ? 0 : 0.8; $('muteBtn').textContent = muted ? '🔇' : '🔊'; }
-function tone(f, dur, type = 'square', vol = 0.12, slide = 0){
-  if (!AC) return; const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
-  if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, AC.currentTime + dur);
-  g.gain.setValueAtTime(vol, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + dur);
-  o.connect(g).connect(master); o.start(); o.stop(AC.currentTime + dur + 0.02);
+function toggleMute(){ muted = !muted; localStorage.setItem('tracks:mute', muted ? '1' : '0'); AU.setMuted(muted); $('muteBtn').textContent = muted ? '🔇' : '🔊'; }
+// throttle the rider is (audibly) holding
+function throttleOf(s, inp){
+  if (s.phase === 'crash') return 0;
+  if (s.air) return s.trick ? 0.15 : (s.airT < 0.25 ? 1 : (Math.sin(s.airT * 13) > -0.2 ? 0.9 : 0.1));   // pinned off the lip, then braaap blips
+  if (inp && inp.brake) return 0;
+  if (s.boosting) return 1;
+  return clamp(0.35 + (s.accel || 0) * 0.12 + (s.slide || 0) * 0.5, 0.15, 1);
 }
-function sample(n, vol = 0.6, rate = 1){ if (!AC || !buffers[n]) return false; const s = AC.createBufferSource(); s.buffer = buffers[n]; s.playbackRate.value = rate; const g = AC.createGain(); g.gain.value = vol; s.connect(g).connect(master); s.start(); return true; }
-function noiseHit(f, dur, vol, q = 1){ if (!AC) return; const s = AC.createBufferSource(); s.buffer = noiseBuf; const fl = AC.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = f; fl.Q.value = q; const g = AC.createGain(); g.gain.setValueAtTime(vol, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + dur); s.connect(fl).connect(g).connect(master); s.start(); s.stop(AC.currentTime + dur + 0.05); }
-const sfx = {
-  beep: hi => tone(hi ? 880 : 440, hi ? 0.45 : 0.18, 'square', 0.09),
-  chime: () => { tone(988, 0.12, 'triangle', 0.12); setTimeout(() => tone(1319, 0.22, 'triangle', 0.12), 70); },
-  boost: () => { tone(420, 0.35, 'sawtooth', 0.05, 2.4); noiseHit(2200, 0.4, 0.12, 0.6); },
-  pop: ch => tone(140 + ch * 120, 0.12, 'triangle', 0.12, 1.8),
-  bump: () => tone(110, 0.08, 'square', 0.06, 0.6),
-  land: v => { if (!sample(v > 0.8 ? 'land2' : 'land1', clamp(v * 0.5, 0.15, 0.8), 0.85 + Math.random() * 0.2)) tone(90, 0.15, 'sine', clamp(v * 0.25, 0.05, 0.3), 0.5); },
-  crash: () => { if (!sample(Math.random() < 0.5 ? 'crash1' : 'crash2', 0.7)) tone(70, 0.4, 'sawtooth', 0.2, 0.4); },
-  finish: () => { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'triangle', 0.12), i * 110)); },
-  cheer: v => { if (!crowdG) return; crowdG.gain.cancelScheduledValues(AC.currentTime); crowdG.gain.setTargetAtTime(0.05 * v, AC.currentTime, 0.15); crowdG.gain.setTargetAtTime(0.0, AC.currentTime + 1.2, 0.6); },
-  boom: () => { noiseHit(180, 0.9, 0.25, 0.7); setTimeout(() => noiseHit(3000, 0.6, 0.06, 0.4), 120); }
-};
-const GEARS = [0, 7, 12, 17, 22, 27, 40];
-function engineNote(s){
-  if (s.air) return 0.92 + Math.sin(performance.now() * 0.03) * 0.04;
-  let g = 0; while (g < GEARS.length - 2 && s.v > GEARS[g + 1]) g++;
-  return clamp((s.v - GEARS[g]) / (GEARS[g + 1] - GEARS[g]), 0, 1);
-}
-function setEngine(e, rpm, gain, boost){
-  const f = 42 + rpm * 100 + (boost ? 16 : 0), t = AC.currentTime;
-  e.o1.frequency.setTargetAtTime(f, t, 0.04); e.o2.frequency.setTargetAtTime(f * 1.007, t, 0.04); e.o3.frequency.setTargetAtTime(f * 0.5, t, 0.04);
-  e.lp.frequency.setTargetAtTime(450 + rpm * 1700 + (boost ? 600 : 0), t, 0.05); e.g.gain.setTargetAtTime(gain, t, 0.05);
-}
-function audioFrame(){
-  if (!AC || !rollG) return;
+const audPrev = new Map();
+const camRight = new THREE.Vector3();
+let lastPInp = null;
+function audioFrame(dt){
+  if (!AU.ready || !eng) return;
   const s = player.st;
-  const riding = s && (R.phase === 'race' || R.phase === 'count') && !R.paused && !R.demo;
-  const off = s && Math.abs(s.d) > T.HW;
-  rollG.gain.setTargetAtTime(riding && !s.air ? (0.02 + s.v * 0.004) * (off ? 1.6 : 1) + s.slide * 0.06 : 0, AC.currentTime, 0.05);
-  rollF.frequency.setTargetAtTime(off ? 220 : 300 + (s ? s.v : 0) * 12, AC.currentTime, 0.05);
-  windG.gain.setTargetAtTime(riding ? (s.air ? 0.04 + s.v * 0.003 : s.v * 0.0015) + (s.boosting ? 0.04 : 0) : 0, AC.currentTime, 0.1);
-  if (riding){
-    const rpm = R.phase === 'count' ? (s.chargeHeld ? 0.85 + Math.random() * 0.1 : 0.22 + 0.08 * Math.sin(performance.now() * 0.02)) : engineNote(s);
-    setEngine(eng, rpm, eng.vol * (s.phase === 'crash' ? 0.25 : 1), s.boosting);
-    let near = null, nd = 1e9;
-    for (const r of active()){ if (r.isPlayer || !r.st) continue; const dd = r.mesh.position.distanceTo(player.mesh.position); if (dd < nd){ nd = dd; near = r; } }
-    if (near) setEngine(aiEng, engineNote(near.st), aiEng.vol * clamp(1 - nd / 40, 0, 1), near.st.boosting);
-    else aiEng.g.gain.setTargetAtTime(0, AC.currentTime, 0.1);
-  } else { eng.g.gain.setTargetAtTime(0, AC.currentTime, 0.1); aiEng.g.gain.setTargetAtTime(0, AC.currentTime, 0.1); }
+  const live = s && (R.phase === 'race' || R.phase === 'count') && !R.paused && !R.demo;
+  AU.beds({ riding:live, air:s && s.air, v:s ? s.v : 0, grass:s && Math.abs(s.d) > T.HW, slide:s ? s.slide : 0, accel:s ? Math.max(0, s.accel || 0) : 0, boost:s && s.boosting, dt });
+  if (!live){ AU.silence(eng); aiEngs.forEach(e => AU.silence(e)); return; }
+  if (R.phase === 'count'){
+    // neutral: free revs, holding POP holds it on the limiter
+    const blip = Math.sin(performance.now() * 0.004) > 0.6 ? 0.8 : 0.05;
+    AU.driveEngine(eng, { v:0, air:true, throttle:s.chargeHeld ? 1 : blip, boost:false, crashed:false }, dt, null);
+  } else {
+    AU.driveEngine(eng, { v:s.v, air:s.air, throttle:throttleOf(s, lastPInp), boost:s.boosting, crashed:s.phase === 'crash' }, dt, null);
+  }
+  camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  const rivals = racers.filter(r => !r.isPlayer);
+  rivals.forEach((r, i) => {
+    const e = aiEngs[i]; if (!e) return;
+    if (!r.mesh.visible || !r.st){ AU.silence(e); return; }
+    const rs = r.st;
+    tmpV.copy(r.mesh.position).sub(camera.position);
+    const dist = tmpV.length(), pan = tmpV.dot(camRight) / Math.max(1, dist);
+    const prev = audPrev.get(r); audPrev.set(r, dist);
+    const vRel = prev != null && dt > 0 ? clamp(-(dist - prev) / dt, -40, 40) : 0;
+    const st = R.phase === 'count' ? { v:0, air:true, throttle:Math.sin(performance.now() * 0.003 + i * 2) > 0.5 ? 0.8 : 0.05, boost:false, crashed:false }
+                                   : { v:rs.v, air:rs.air, throttle:throttleOf(rs, null), boost:rs.boosting, crashed:rs.phase === 'crash' };
+    AU.driveEngine(e, st, dt, { pan, dist, vRel });
+  });
 }
 
 /* ---------------- view ---------------- */
@@ -1160,7 +1159,7 @@ function frame(){
   drawJumbo(dt);
   updateGhost();
   updateCamera(dt);
-  audioFrame();
+  try { audioFrame(dt); } catch (e){ if (!audioFrame.warned){ audioFrame.warned = true; console.warn('audio', e); } }
   renderer.render(scene, camera);
   if (window.DSDAGfx) DSDAGfx.frame();
   requestAnimationFrame(frame);
@@ -1169,18 +1168,20 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 
 /* ---------------- test hooks ---------------- */
 window.__track = {
+  get audio(){ return { ctx:AU.ctx && AU.ctx.state, ready:AU.ready, eng:eng && { rpm:Math.round(eng.rpm), gear:eng.gear, load:+eng.load.toFixed(2) }, ai:aiEngs.map(e => e && Math.round(e.rpm)) }; },
   get info(){ return { calls:renderer.info.render.calls, tris:renderer.info.render.triangles, geos:renderer.info.memory.geometries, tex:renderer.info.memory.textures, tier:GP.tier, pr:renderer.getPixelRatio(), shadows:renderer.shadowMap.enabled }; },
   LANDLOG, R, racers, keys, DIFFS, TRACKS, settings, resetRun, toMenu, standings, bot, timeToLand, loadTrack, startChamp,
   get T(){ return T; }, get trackDef(){ return trackDef; },
   setDiff(d){ diff = d; },
   setCam(o){ camOverride = o; },
   autopilot(on){ autopilot = on; },
+  simHuman(on){ simHuman = on; },
   simulate(mode = 'tt', fn = bot, maxT = 300){
     botFn = fn; resetRun(mode); let t = 0;
     while (R.phase !== 'done' && t < maxT){ step(FIX); for (const r of active()) placeRacer(r, FIX); t += FIX; }
     botFn = null;
     const s = player.st;
-    const out = { track:trackDef.id, time:+(s.finishT || R.time).toFixed(2), laps:s.laps.map(x => +x.toFixed(2)), perfect:s.perfect, perfLand:s.perfectLand, clean:s.clean, cased:s.cased, tricks:s.tricks, crashes:s.crashes, offT:+s.offT.toFixed(1), boostUses:s.boostUses };
+    const out = { track:trackDef.id, time:+(s.finishT || R.time).toFixed(2), laps:s.laps.map(x => +x.toFixed(2)), perfect:s.perfect, perfLand:s.perfectLand, clean:s.clean, cased:s.cased, tricks:s.tricks, crashes:s.crashes, offT:+s.offT.toFixed(1), boostUses:s.boostUses, hops:s.hops, fence:s.fenceHits, bumps:s.bumps };
     if (mode !== 'tt') out.standings = standings().map(x => ({ n:x.r.cfg.short, fin:x.s.finished ? +x.s.finishT.toFixed(2) : null, prog:+(x.s.sTot / T.L).toFixed(2), tr:x.s.tricks, cr:x.s.crashes, cs:x.s.cased }));
     return out;
   },
@@ -1199,3 +1200,4 @@ startDemo();
 refreshMenu(); refreshKeyLabels();
 showLoading(false);
 requestAnimationFrame(frame);
+document.addEventListener('visibilitychange', () => { const c = AU.ctx; if (!c) return; if (document.hidden) c.suspend(); else if (!muted || true) c.resume(); });
