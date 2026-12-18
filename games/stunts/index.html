@@ -197,6 +197,21 @@
   #trickBoard{ left:50%; bottom:calc(238px + env(safe-area-inset-bottom)); transform:translateX(-50%);
     width:min(780px,92vw); display:none; text-align:left; z-index:12; }
   #trickBoard.show{ display:block; }
+  /* keyboard / pad: the board is information only, so it rides at the top, slimmer and see-through,
+     clear of the rider (touch keeps it low: it's the tap-to-queue pad) */
+  html:not(.is-touch) #trickBoard{ top:calc(58px + env(safe-area-inset-top)); bottom:auto; width:min(660px,74vw); }
+  html:not(.is-touch) #trickBoard .tb-panel{ background:linear-gradient(180deg, rgba(12,24,44,.74), rgba(6,14,28,.62)); padding:8px 10px 6px; }
+  html:not(.is-touch) #trickBoard .tb-foot{ display:none; }
+  html.is-touch #trickBoard .tb-panel{ background:linear-gradient(180deg, rgba(12,24,44,.84), rgba(6,14,28,.76)); }
+  /* landscape phones: the low placement ran off the top of a ~390px screen; compact strip under the top HUD instead */
+  @media (max-height:500px){
+    html.is-touch #trickBoard{ top:calc(46px + env(safe-area-inset-top)); bottom:auto; width:min(540px,62vw); }
+    html.is-touch #trickBoard .tb-side, html.is-touch #trickBoard .tb-foot{ display:none; }
+    html.is-touch #trickBoard .tb-panel{ padding:6px 8px 6px; }
+    html.is-touch #trickBoard .tb-head{ margin-bottom:4px; }
+    html.is-touch #trickBoard .tb-cval{ font-size:18px; }
+    html.is-touch #trickBoard .tb-trick{ padding:3px 4px 4px; }
+  }
   .tb-panel{ background:linear-gradient(180deg, rgba(12,24,44,.96), rgba(6,14,28,.92));
     border:1px solid rgba(255,255,255,.18); border-radius:16px;
     box-shadow:0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12);
@@ -280,12 +295,13 @@
   #pmovie.out .pm-card{ animation:pmOut .38s ease-in forwards; }
   @keyframes pmIn{ 0%{ opacity:0; transform:scale(.82) translateY(16px); } 100%{ opacity:1; transform:scale(1) translateY(0); } }
   @keyframes pmOut{ 0%{ opacity:1; transform:scale(1); } 100%{ opacity:0; transform:scale(1.08) translateY(-12px); } }
-  #hint{ left:14px; bottom:calc(10px + env(safe-area-inset-bottom)); color:rgba(255,255,255,.75); font-size:11px; line-height:1.5;
-    text-shadow:0 1px 3px rgba(0,0,0,.8); max-width:46vw; }
+  #hint{ left:82px; bottom:calc(10px + env(safe-area-inset-bottom)); color:rgba(255,255,255,.75); font-size:11px; line-height:1.5;
+    text-shadow:0 1px 3px rgba(0,0,0,.8); max-width:46vw; transition:opacity .8s ease; }   /* clear of the radio button */
+  body.hint-done #hint{ opacity:0; }   /* learned it: the trick board footer carries the controls from here */
   #hint b{ color:var(--gold); }
   @media (max-width:768px){
     /* phones: the charge gauge sits bottom-center; lift the hint above it */
-    #hint{ bottom:calc(210px + env(safe-area-inset-bottom)); max-width:76vw; font-size:10px; line-height:1.4; }
+    #hint{ left:14px; bottom:calc(210px + env(safe-area-inset-bottom)); max-width:76vw; font-size:10px; line-height:1.4; }
   }
   /* ready prompt */
   #readyPrompt{ left:50%; bottom:26%; transform:translateX(-50%); text-align:center; color:#fff; display:none; }
@@ -962,6 +978,7 @@ function track(event, params){ try { if (typeof gtag==='function') gtag('event',
 
 const $ = id => document.getElementById(id);
 const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || matchMedia('(pointer:coarse)').matches;
+document.documentElement.classList.toggle('is-touch', IS_TOUCH);
 function buzz(pattern){
   try { if (navigator.vibrate && IS_TOUCH) navigator.vibrate(pattern); } catch(e){}
 }
@@ -1599,7 +1616,7 @@ function buildWorld(){
   scene.add(new THREE.AmbientLight(0xffffff, 0.18));
   sun = new THREE.DirectionalLight(0xfff0d8, 2.35);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(GP.tier === 'high' ? 2048 : 1024, GP.tier === 'high' ? 2048 : 1024);   // phones (mid) get the lighter map
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 160;
   sun.shadow.camera.left = -38; sun.shadow.camera.right = 38;
   sun.shadow.camera.top = 42; sun.shadow.camera.bottom = -14;
@@ -2521,19 +2538,33 @@ function buildParticles(){
     g.fillStyle=r; g.fillRect(0,0,w,h);
   });
   pGeo = new THREE.BufferGeometry();
-  const pos = new Float32Array(P_N*3), col = new Float32Array(P_N*3);
-  for (let i=0;i<P_N;i++){ pos[i*3+1] = -999; parts.push({ alive:false, life:0, maxLife:1, vx:0, vy:0, vz:0, x:0, y:-999, z:0, r:0, g:0, b:0 }); }
+  const pos = new Float32Array(P_N*3), col = new Float32Array(P_N*3), fad = new Float32Array(P_N), siz = new Float32Array(P_N);
+  for (let i=0;i<P_N;i++){ pos[i*3+1] = -999; parts.push({ alive:false, life:0, maxLife:1, vx:0, vy:0, vz:0, x:0, y:-999, z:0, r:0, g:0, b:0, s:1 }); }
   pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   pGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  pPts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size:0.45, vertexColors:true, transparent:true,
-    blending:THREE.NormalBlending, depthWrite:false, sizeAttenuation:true, map:soft }));
+  pGeo.setAttribute('aF', new THREE.BufferAttribute(fad, 1));
+  pGeo.setAttribute('aS', new THREE.BufferAttribute(siz, 1));
+  // Real per-particle alpha (the old PointsMaterial faded by darkening, so sparks died as grey blobs),
+  // a pixel-size cap, and a fade right in front of the lens (the trail behind the rider flew into the camera).
+  pPts = new THREE.Points(pGeo, new THREE.ShaderMaterial({
+    uniforms:{ map:{ value:soft }, scale:{ value:400 }, maxPx:{ value:64 } },
+    vertexShader:`attribute float aF; attribute float aS; uniform float scale, maxPx; varying vec3 vC; varying float vA;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = -mv.z;
+        gl_PointSize = min(0.45 * aS * scale / max(d, 0.01), maxPx);
+        vA = aF * smoothstep(1.2, 4.0, d); vC = color; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader:`uniform sampler2D map; varying vec3 vC; varying float vA;
+      void main(){ float a = texture2D(map, gl_PointCoord).a * vA; if (a < 0.01) discard; gl_FragColor = vec4(vC, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    vertexColors:true, transparent:true, depthWrite:false }));
   pPts.frustumCulled = false;
   scene.add(pPts);
 }
-function spawnP(x,y,z, vx,vy,vz, life, r,g,b){
+function spawnP(x,y,z, vx,vy,vz, life, r,g,b, sz){
   const p = parts.find(q => !q.alive);
   if (!p) return;
-  p.alive = true; p.life = life; p.maxLife = life; p.vx=vx; p.vy=vy; p.vz=vz; p.x=x; p.y=y; p.z=z; p.r=r; p.g=g; p.b=b;
+  p.alive = true; p.life = life; p.maxLife = life; p.vx=vx; p.vy=vy; p.vz=vz; p.x=x; p.y=y; p.z=z; p.r=r; p.g=g; p.b=b; p.s = sz || 1;
 }
 function dirtBurst(x,y,z, n, spread, up, col){
   for (let i=0;i<n;i++){
@@ -2630,21 +2661,25 @@ function juiceWipeout(n){
   }
 }
 function updateParticles(dt){
-  const pos = pGeo.attributes.position.array, col = pGeo.attributes.color.array;
+  const pos = pGeo.attributes.position.array, col = pGeo.attributes.color.array, fad = pGeo.attributes.aF.array, siz = pGeo.attributes.aS.array;
+  const pr = renderer.getPixelRatio(), U = pPts.material.uniforms;
+  U.scale.value = window.innerHeight * 0.5 * pr / Math.tan(camera.fov * Math.PI / 360); U.maxPx.value = 64 * pr;
   for (let i=0;i<P_N;i++){
     const p = parts[i];
-    if (!p.alive){ pos[i*3+1] = -999; continue; }
+    if (!p.alive){ pos[i*3+1] = -999; fad[i] = 0; continue; }
     p.life -= dt;
-    if (p.life <= 0){ p.alive = false; pos[i*3+1] = -999; col[i*3]=col[i*3+1]=col[i*3+2]=0; continue; }
+    if (p.life <= 0){ p.alive = false; pos[i*3+1] = -999; fad[i] = 0; continue; }
     p.vy -= 16*dt;
     p.x += p.vx*dt; p.y += p.vy*dt; p.z += p.vz*dt;
     if (p.y < 0.02){ p.y = 0.02; p.vy *= -0.3; p.vx *= 0.7; }
     const f = p.life/p.maxLife;
     pos[i*3]=p.x; pos[i*3+1]=p.y; pos[i*3+2]=p.z;
-    col[i*3]=p.r*f; col[i*3+1]=p.g*f; col[i*3+2]=p.b*f;
+    col[i*3]=p.r; col[i*3+1]=p.g; col[i*3+2]=p.b;
+    fad[i] = Math.min(1, f * 1.6); siz[i] = p.s * (0.6 + 0.4 * f);   // fade + shrink, no darkening
   }
   pGeo.attributes.position.needsUpdate = true;
   pGeo.attributes.color.needsUpdate = true;
+  pGeo.attributes.aF.needsUpdate = true; pGeo.attributes.aS.needsUpdate = true;
 }
 
 /* ============================== GAME FLOW ============================== */
@@ -2733,6 +2768,7 @@ function chargeRelease(){
   if (S.phase === 'roll' && S.x < lipX - 0.4) launch();
 }
 function launch(){
+  launch.n = (launch.n || 0) + 1; if (launch.n >= 3) document.body.classList.add('hint-done');
   const lipX = (LINES[S.line] || LINES[0]).lipX;
   S.launchedLine = S.line;
   // meaningfully short of the lip (lip = 54) — the boost position factor already
@@ -3329,7 +3365,7 @@ function advance(dt){
         const nx = -S.vx/spd, ny = -S.vy/spd;
         spawnP(S.x + nx*0.5, S.y + ny*0.5 + 0.25, (Math.random()-0.5)*0.4,
           nx*2.5 + (Math.random()-0.5), ny*2.5 + (Math.random()-0.5), (Math.random()-0.5)*0.4,
-          0.2+Math.random()*0.12, 0.85, 0.92, 1.0);
+          0.2+Math.random()*0.12, 0.85, 0.92, 1.0, 0.45);
       }
       S.maxAlt = Math.max(S.maxAlt, S.y - terrainY(S.x));
       { const hgt = S.y - terrainY(S.x), w = clamp(1 - hgt/3.5, 0, 1);
@@ -4214,9 +4250,49 @@ function clearPauseState(){
 /* ============================== LOOP + HARNESS ============================== */
 let paused = false, lastT = performance.now();
 let cdTimer = null; // the 3-2-1 RESUME countdown (distinct from the run-start S.countdown)
-let composer = null, bloomPass = null;
+let composer = null, bloomPass = null, bloomCheck = 0;
+const BLOOM_OFF = 'stunts:bloom:off';
+function bloomOK(){ try { return !localStorage.getItem(BLOOM_OFF); } catch (e){ return true; } }
+function dropBloom(why){
+  if (composer){ try { composer.dispose && composer.dispose(); } catch (e){} }
+  composer = null; bloomPass = null; bloomCheck = 0;
+  if (why){ try { localStorage.setItem(BLOOM_OFF, why); } catch (e){} console.warn('stunts: bloom off (' + why + ')'); }
+}
+function setupBloom(){
+  try {
+    const pr = renderer.getPixelRatio(), ext = renderer.extensions;
+    const half = renderer.capabilities.isWebGL2 && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'));
+    const rt = new THREE.WebGLRenderTarget(Math.floor(window.innerWidth * pr), Math.floor(window.innerHeight * pr),
+      { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: (!IS_TOUCH && GP.antialias && half) ? 4 : 0 });
+    composer = new EffectComposer(renderer, rt);
+    composer.setPixelRatio(pr);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.38, 0.55, 0.82);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+    bloomCheck = 8;   // frames to verify
+  } catch (e){ dropBloom('setup'); }
+}
+// read a few pixels straight after the frame (the drawing buffer is still intact in the same task)
+const _px = new Uint8Array(4);
+function frameIsBlack(){
+  const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+  let lit = 0;
+  for (const [fx, fy] of [[0.5, 0.85], [0.2, 0.7], [0.8, 0.7], [0.5, 0.5], [0.5, 0.2]]){
+    gl.readPixels(Math.floor(w * fx), Math.floor(h * fy), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, _px);
+    if (_px[0] + _px[1] + _px[2] > 6) lit++;
+  }
+  return lit === 0;
+}
 function render(){
-  if (composer) composer.render();
+  if (composer){
+    try { composer.render(); } catch (e){ dropBloom('error'); renderer.render(scene, camera); return; }
+    if (bloomCheck > 0){
+      bloomCheck--;
+      if (bloomCheck < 5 && frameIsBlack()){ if (!render.blk) render.blk = 0; if (++render.blk >= 3){ dropBloom('black'); renderer.render(scene, camera); } }
+    }
+  }
   else renderer.render(scene, camera);
 }
 function frame(dt){ advance(dt); render(); }
@@ -4309,10 +4385,13 @@ window.__tl = {
 };
 
 /* ============================== BOOT ============================== */
+// Graphics profile. NOT called G: G is gravity (22) at module scope, and the old block-scoped
+// `const G` inside the try meant setPixelRatio/shadows below read gravity (canvas stuck at 1x, hard shadows).
+let GP = { tier:'high', antialias:true, pixelRatio:Math.min(window.devicePixelRatio || 1, 2), shadows:'soft' };
 function boot(){
   try {
-    const G = window.DSDAGfx ? DSDAGfx.profile('stunts') : { antialias: true, pixelRatio: Math.min(window.devicePixelRatio, 2), shadows: 'soft' };
-    renderer = new THREE.WebGLRenderer({ antialias:G.antialias, powerPreference:'high-performance' });
+    if (window.DSDAGfx) GP = DSDAGfx.profile('stunts');
+    renderer = new THREE.WebGLRenderer({ antialias:GP.antialias, powerPreference:'high-performance' });
   } catch(err){
     // 2D fallback so logic can run headless
     const c = document.createElement('canvas'); c.width = 2; c.height = 2;
@@ -4320,10 +4399,10 @@ function boot(){
     renderer = null;
     throw err;
   }
-  renderer.setPixelRatio(G.pixelRatio);
+  renderer.setPixelRatio(GP.pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = G.shadows !== 'off';
-  renderer.shadowMap.type = G.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.enabled = GP.shadows !== 'off';
+  renderer.shadowMap.type = GP.shadows === 'soft' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.28;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -4334,6 +4413,9 @@ function boot(){
     const applyGfx = (P) => {
       renderer.setPixelRatio(P.pixelRatio);
       renderer.setSize(window.innerWidth, window.innerHeight);
+      GP = P;
+      if (P.tier === 'low') dropBloom();                       // LOW: no post-processing
+      else if (!composer && bloomOK()) setupBloom();
       if (composer) { composer.setPixelRatio(P.pixelRatio); composer.setSize(window.innerWidth, window.innerHeight); }
       if (typeof sun !== 'undefined') sun.castShadow = P.shadows !== 'off' && renderer.shadowMap.enabled;
       renderer.shadowMap.enabled = P.shadows !== 'off';
@@ -4348,10 +4430,12 @@ function boot(){
   camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.1, 1200);
   camera.position.copy(camPos);
 
-  // post-processing: bloom on the bright stuff (sun, sky glow, clouds) → cinematic feel
-  // Direct rendering: the post-processing composer renders black on some
-  // GPUs/drivers (incomplete offscreen framebuffer), so render the scene directly.
+  // post-processing: bloom on the bright stuff (sun, sky glow, clouds) → cinematic feel.
+  // Off on LOW. Some GPUs/drivers render the composer black (incomplete offscreen framebuffer,
+  // usually MSAA on a half-float target): no MSAA on touch devices, and the first frames are
+  // checked — black output switches bloom off for good on that device (stunts:bloom:off).
   composer = null;
+  if (GP.tier !== 'low' && bloomOK()) setupBloom();
 
   buildWorld();
   buildRider();
