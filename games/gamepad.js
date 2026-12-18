@@ -118,12 +118,12 @@
       pause: '#pauseBtn',
       confirm: ['#goAgain', '#startBtn', '#pause-resume', '#rsRetry', '#rsMenu', '#rsShare']
     },
-    // TRACK MX: stick steers on the ground, picks the trick / leans in the air (↑ superman, ↓ heel clicker, ←/→ whip); LB = power slide
+    // TRACK MX: stick steers on the ground, picks the trick / leans in the air (↑ superman, ↓ heel clicker, ←/→ whip); B = power slide
     tracks: {
       menus: ['#menu', '#summary', '#pause', '#howto', '#settings'],
       stick: 'all',
-      A: 'space', RT: 'space', X: 'e', RB: 'e', LB: 'shift', LT: 'down', Y: 'c',
-      B: 'esc',
+      A: 'space', RT: 'space', X: 'e', RB: 'e', LT: 'down', Y: 'c',
+      B: 'shift',   // power slide in a race; on menus/pause B is still back/resume (handled above); START pauses
       pause: '#pauseBtn',
       confirm: ['#sumNext', '#sumRetry', '#resumeBtn', '#howClose', '#setClose', '#startBtn']
     },

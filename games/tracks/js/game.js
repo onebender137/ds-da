@@ -250,7 +250,7 @@ let gamepadSeen = false;
 addEventListener('gamepadconnected', () => { gamepadSeen = true; refreshKeyLabels(); });
 function lbl(which){
   if (isTouch && !gamepadSeen) return { pop:'POP', boost:'BOOST', drift:'AUTO', brake:'BRAKE', lean:'(AUTO)', up:'SWIPE ↑', down:'SWIPE ↓', left:'SWIPE ←', right:'SWIPE →' }[which];
-  if (gamepadSeen) return { pop:'Ⓐ', boost:'Ⓧ', drift:'LB', brake:'LT', lean:'STICK ↑/↓', up:'↑', down:'↓', left:'←', right:'→' }[which];
+  if (gamepadSeen) return { pop:'Ⓐ', boost:'Ⓧ', drift:'Ⓑ', brake:'LT', lean:'STICK ↑/↓', up:'↑', down:'↓', left:'←', right:'→' }[which];
   return { pop:'SPACE', boost:'E', drift:'SHIFT', brake:'S', lean:'W / S', up:'↑', down:'↓', left:'←', right:'→' }[which];
 }
 function refreshKeyLabels(){ $('boostKey').textContent = lbl('boost'); }
