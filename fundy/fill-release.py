@@ -10,11 +10,14 @@ visible chunks and the copy button. Run it on the EXACT file uploaded to
 github.com/onebender137/fundy-releases (download it back and run on that).
 """
 import hashlib
+import json
 import os
 import re
 import sys
 
-PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.join(HERE, "index.html")
+HISTORY = os.path.join(HERE, "releases.json")
 
 
 def main() -> int:
@@ -49,8 +52,25 @@ def main() -> int:
         print("hash mismatch between chunks / copy button / file")
         return 1
 
+    m = re.search(r'class="vlabel">Version</div>\s*<div class="vvalue">([\d.]+)', s)
+    version = m.group(1) if m else None
+    hist = json.load(open(HISTORY, encoding="utf-8"))
+    rels = hist.get("releases", [])
+    entry = next((r for r in rels if r.get("version") == version and not r.get("note")), None)
+    if not entry:
+        print(f"releases.json has no entry for {version}: add it at the top "
+              "(version, date, headline, poster, changes) and run again")
+        return 1
+    if rels[0] is not entry:
+        print(f"releases.json: {version} must be the first entry (newest first)")
+        return 1
+    entry.update(sha256=sha, size_bytes=size, proof_txid=txid)
+
     open(PAGE, "w", encoding="utf-8").write(s)
-    print(f"OK  sha256={sha}  size={size:,} B ({mb} MB)  proof={txid}")
+    with open(HISTORY, "w", encoding="utf-8") as f:
+        json.dump(hist, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print(f"OK  sha256={sha}  size={size:,} B ({mb} MB)  proof={txid}  (+ releases.json {version})")
     return 0
 
 

@@ -117,6 +117,33 @@
         .whatsnew li strong { color: var(--text); }
         @media (max-width: 760px) { .whatsnew { grid-template-columns: 1fr; gap: 28px; } .whatsnew figure { max-width: 300px; margin: 0 auto; } }
 
+        /* release history (drawn from releases.json) */
+        .rh { max-width: 860px; margin: 0 auto; position: relative; padding-left: 28px; }
+        .rh::before { content: ""; position: absolute; left: 8px; top: 10px; bottom: 10px; width: 2px; background: linear-gradient(var(--gold), var(--border)); opacity: .55; }
+        .rh-item { position: relative; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-bg); }
+        .rh-item::before { content: ""; position: absolute; left: -26px; top: 22px; width: 12px; height: 12px; border-radius: 50%; background: var(--card-bg); border: 2px solid var(--gold); }
+        .rh-item.latest::before { background: var(--gold); }
+        .rh-item summary { cursor: pointer; padding: 16px 22px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; list-style: none; }
+        .rh-item summary::-webkit-details-marker { display: none; }
+        .rh-item summary::after { content: "+"; margin-left: auto; color: var(--text-dim); font-size: 1.1rem; line-height: 1; }
+        .rh-item[open] summary::after { content: "\2212"; }
+        .rh-ver { font-family: 'Playfair Display', Georgia, serif; font-weight: 600; font-size: 1.15rem; color: var(--text); }
+        .rh-head { color: var(--text); font-weight: 500; }
+        .rh-date { color: var(--text-dim); font-size: .85rem; }
+        .rh-tag { font-size: .7rem; letter-spacing: 1.2px; text-transform: uppercase; border: 1px solid var(--gold); color: var(--gold-dark); border-radius: 20px; padding: 2px 9px; }
+        html.dark .rh-tag { color: #f3d97a; }
+        .rh-body { padding: 0 22px 20px; display: grid; grid-template-columns: 130px 1fr; gap: 24px; }
+        .rh-body.noart { grid-template-columns: 1fr; }
+        .rh-body img { width: 100%; height: auto; border-radius: 10px; display: block; }
+        .rh-body ul { margin: 0; padding-left: 20px; line-height: 1.65; color: var(--text); font-size: .93rem; }
+        .rh-body li { margin-bottom: 6px; }
+        .rh-proof { margin-top: 12px; font-size: .8rem; color: var(--text-dim); line-height: 1.6; word-break: break-all; }
+        .rh-proof a { color: var(--gold-dark); }
+        html.dark .rh-proof a { color: #f3d97a; }
+        .rh-skip { position: relative; margin: 0 0 14px; padding: 4px 22px; color: var(--text-dim); font-size: .85rem; font-style: italic; }
+        .rh-skip::before { content: ""; position: absolute; left: -23px; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+        @media (max-width: 600px) { .rh-body { grid-template-columns: 1fr; } .rh-body img { max-width: 160px; } }
+
         @media (max-width: 900px) { .services-grid.three { grid-template-columns: 1fr; } }
         @media (max-width: 700px) {
             .pk-section { padding: 70px 20px; }
@@ -153,6 +180,9 @@
         2. Version / date / size in the hero meta line and the verify card
         3. The SHA-256 (verify card: the visible chunks AND data-copy)
         4. The on-chain proof link (verify card)
+        5. A new entry at the TOP of releases.json (version, date, headline,
+           poster, changes — same text as What's new). fill-release.py fills
+           its sha256/size/proof and refuses to run if the entry is missing.
       The package name and signing-cert fingerprint never change.
       The link is pinned to a version on purpose, so the file and the hash
       on this page can never drift apart.
@@ -195,6 +225,15 @@
                 <li><strong>The menu&rsquo;s &ldquo;Browser&rdquo; is now &ldquo;History.&rdquo;</strong> Your browsing history is always one tap away, and it says &ldquo;No history yet&rdquo; when there isn&rsquo;t any.</li>
                 <li><strong>Full screen is the page&rsquo;s to manage.</strong> When a page goes full screen it stays full screen; the page&rsquo;s own &times; exits it, and back goes back a page.</li>
             </ul>
+        </div>
+    </section>
+
+    <!-- RELEASE HISTORY (drawn from releases.json — add the new release there, newest first) -->
+    <section class="pk-section" id="history">
+        <h2 class="section-title reveal">Release history</h2>
+        <p class="pk-lead reveal">Every Fundy release since launch, newest first. Each build&rsquo;s SHA-256 is timestamped on the BSV blockchain, so you can check any version against its proof. Only install the latest one.</p>
+        <div class="rh" id="releaseHistory">
+            <p class="pk-lead"><a href="https://github.com/onebender137/fundy-releases/releases" class="footer-link">See every release on GitHub</a></p>
         </div>
     </section>
 
@@ -369,6 +408,42 @@ Windows:  certutil -hashfile fundy.apk SHA256</pre>
                     });
                 });
             });
+        })();
+    </script>
+    <script>
+        // Release history: fundy/releases.json, newest first. 'changes' is our own trusted HTML.
+        (function () {
+            var box = document.getElementById('releaseHistory');
+            if (!box || !window.fetch) return;
+            var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+            var fmtDate = function (iso) {
+                var p = iso.split('-');
+                return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' });
+            };
+            fetch('releases.json?v=' + Date.now()).then(function (r) { return r.json(); }).then(function (data) {
+                var html = '', first = true;
+                (data.releases || []).forEach(function (r) {
+                    if (r.note) {
+                        html += '<div class="rh-skip">' + esc(r.version) + ' &middot; ' + esc(r.note) + '</div>';
+                        return;
+                    }
+                    var art = r.poster ? '<img src="releases/' + esc(r.poster) + '" width="540" height="540" loading="lazy" alt="Fundy ' + esc(r.version) + ' release poster">' : '';
+                    var proof = r.proof_txid
+                        ? 'On-chain proof: <a href="../proof/?txid=' + esc(r.proof_txid) + '">' + esc(r.proof_txid.slice(0, 8)) + '&hellip;' + esc(r.proof_txid.slice(-8)) + '</a><br>'
+                        : '';
+                    html += '<details class="rh-item' + (first ? ' latest' : '') + '">' +
+                        '<summary><span class="rh-ver">' + esc(r.version) + '</span>' +
+                        (first ? '<span class="rh-tag">Latest</span>' : '') +
+                        '<span class="rh-head">' + esc(r.headline || '') + '</span>' +
+                        '<span class="rh-date">' + fmtDate(r.date) + '</span></summary>' +
+                        '<div class="rh-body' + (art ? '' : ' noart') + '">' + art +
+                        '<div><ul>' + (r.changes || []).map(function (c) { return '<li>' + c + '</li>'; }).join('') + '</ul>' +
+                        '<div class="rh-proof">' + proof + 'SHA-256: <span class="mono">' + esc(r.sha256 || '') + '</span></div></div>' +
+                        '</div></details>';
+                    first = false;
+                });
+                if (html) box.innerHTML = html;
+            }).catch(function () { /* keep the GitHub link fallback */ });
         })();
     </script>
     <script src="../theme.js?v=1"></script>
