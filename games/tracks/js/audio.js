@@ -261,6 +261,10 @@ export function createAudio(){
   let lastVo = 0;
   const sfx = {
     beep: hi => { if (!AC) return; osc('sine', hi ? 1046 : 523, 0.005, 0.16, hi ? 0.6 : 0.22); osc('triangle', hi ? 2092 : 1046, 0.005, 0.04, hi ? 0.4 : 0.15); if (hi) noise('bandpass', 900, 0.8, 0.01, 0.05, 0.5, { dest:verbIn }); },
+    tick: k => { if (!AC) return; osc('triangle', 700 + k * 900, 0.001, 0.03, 0.035); },
+    star: i => { if (!AC) return; const f = [1047, 1319, 1760][i] || 1047; osc('sine', 90, 0.002, 0.28, 0.2, { slide:0.5 }); noise('bandpass', 2600, 1.5, 0.002, 0.07, 0.12); bell(f, 0.11); bell(f * 1.5, 0.06, now() + 0.06); },
+    slam: () => { if (!AC) return; osc('sine', 72, 0.003, 0.42, 0.45, { slide:0.5 }); noise('lowpass', 900, 0.7, 0.002, 0.22, 0.25, { buf:pink }); },
+    sigh: () => { if (!AC) return; [392, 330, 294].forEach((f, i) => osc('triangle', f, 0.02, 0.07, 0.45, { at:now() + i * 0.16 })); },
     chime: () => { if (!AC) return; bell(1318, 0.09); bell(1976, 0.07, now() + 0.07); },
     perfect: () => { if (!AC) return; bell(1568, 0.08); bell(2093, 0.07, now() + 0.06); bell(2637, 0.05, now() + 0.12); },
     boost: () => { if (!AC) return; noise('bandpass', 380, 1.4, 0.05, 0.22, 0.7, { sweep:7 }); noise('highpass', 3000, 0.5, 0.02, 0.06, 0.5, { sweep:1.5 }); osc('sine', 70, 0.01, 0.2, 0.35, { slide:0.6 }); },

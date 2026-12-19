@@ -321,7 +321,8 @@ const POSE_TRICK = {
   u: { hip:[0, 1.47, -0.6], lean:1.42, footL:[0.26, 1.42, -1.48], footR:[-0.26, 1.42, -1.48] },
   d: { hip:[0, 1.2, -0.14], lean:-0.1, footL:[0.06, 1.46, 0.72], footR:[-0.06, 1.46, 0.72] },
   l: { hip:[-0.1, 1.38, -0.2], lean:0.6, whip:1 },
-  r: { hip:[0.1, 1.38, -0.2], lean:0.6, whip:-1 }
+  r: { hip:[0.1, 1.38, -0.2], lean:0.6, whip:-1 },
+  w: { hip:[0, 1.4, -0.24], lean:0.12, handR:[-0.4, 2.42, 0.12] }   // finish line: standing tall, fist up
 };
 const _v = { d:new THREE.Vector3(), p:new THREE.Vector3(), up:new THREE.Vector3(0, 1, 0), t:new THREE.Vector3() };
 function ik(A, B, l1, l2, hint, outJ, outB){
