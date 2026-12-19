@@ -267,6 +267,14 @@
   body.riding .iconbtn{ display:block; }
   body.touch .iconbtn{ top:calc(10px + env(safe-area-inset-top)); bottom:auto; left:auto; }
   body.touch #muteBtn{ left:calc(50% - 64px); } body.touch #pauseBtn{ left:calc(50% - 18px); } body.touch #camBtn{ left:calc(50% + 28px); }
+  /* ---------- DSDA radio widget (shared network dial) — the radio is Track MX's soundtrack ----------
+     Desktop: bottom-right (the icon buttons own bottom-left). Touch: top-centre under the icon
+     buttons, clear of the steer stick (bottom-left) and the gas/boost pads (bottom-right). */
+  #radioBox.dsda-radio{position:fixed;z-index:50;width:150px;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));background:rgba(6,14,28,0.9);border:1px solid rgba(255,210,63,0.32);border-radius:11px;padding:7px 9px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;flex-direction:column;gap:5px;box-shadow:0 5px 18px rgba(0,0,0,0.42);color:#e8eef8;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}
+  #radioBox.dsda-radio .radio-np-trk{color:#ffd23f;}
+  body.touch #radioBox.dsda-radio{bottom:auto;right:calc(14px + env(safe-area-inset-right));top:calc(50px + env(safe-area-inset-top));}
+  body.touch.riding #radioBox.dsda-radio{right:auto;left:50%;transform:translateX(-50%);top:calc(54px + env(safe-area-inset-top));}
+  body.finale #radioBox{opacity:0;pointer-events:none;transition:opacity .2s;}
   #bootErr{ position:fixed; left:8px; bottom:8px; z-index:200; max-width:80vw; background:#200; color:#fbb; font:11px/1.4 monospace; padding:8px; border-radius:6px; display:none; white-space:pre-wrap; }
   @media (max-height:520px){
     #posVal{ font-size:26px; } #posBox{ min-width:54px; } #timeBox{ min-width:108px; } #timeVal{ font-size:21px; }
@@ -513,5 +521,22 @@ window.addEventListener('error', e => { const b = document.getElementById('bootE
 { "imports": { "three": "../stunts/three.module.js" } }
 </script>
 <script type="module" src="./js/game.js?v=17"></script>
+<!-- DSDA Radio network widget (shared cross-game dial). Track MX has no music of its own:
+     the radio is the soundtrack, and it carries over from the hall and keeps playing through
+     pause, menus and results — only the player's own radio buttons stop it (arcade-wide rule). -->
+<div id="radioBox"></div>
+<script src="../../radio/radio.js?v=21"></script>
+<script>
+  DSDARadio.init({ mount: 'radioBox', manifest: '../../radio/stations.json' });
+  (function(){
+    var box=document.getElementById('radioBox');if(!box)return;
+    box.addEventListener('pointerdown',function(){
+      try{
+        if(DSDARadio._actx){var c=DSDARadio._actx();if(c&&c.state==='suspended')c.resume();}
+        if(DSDARadio.audio&&DSDARadio.audio.paused&&DSDARadio._bcast){DSDARadio.audio.play().catch(function(){});}
+      }catch(e){}
+    },{passive:true});
+  })();
+</script>
 </body>
 </html>
