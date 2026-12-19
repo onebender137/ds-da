@@ -4,7 +4,8 @@ import { clamp, lerp, smooth, fmt, ord, G, TRACKS, trackById, buildTrack } from 
 import { buildWorld, THEMES } from './world.js?v=3';
 import { buildRacerModel, poseModel, crashPose, resetCrashPose, TRICKS } from './models.js?v=4';
 import { createAudio } from './audio.js?v=3';
-import { createGarage, loadProg, saveProg, playerCfg, payout, fmtCr, CATALOG, UNLOCKS } from './garage.js?v=4';
+import { createGarage, loadProg, saveProg, playerCfg, payout, fmtCr, CATALOG, UNLOCKS } from './garage.js?v=5';
+import { createCareer, judge, record, starRow, trackLock, grandfather, nextEvent, CIRCUITS, BOSS_UNLOCK } from './career.js?v=1';
 import { fetchBoard, postTime, postScore, fromPoints, getInits, setInits, cleanInits } from './board.js?v=2';
 
 const $ = id => document.getElementById(id);
@@ -216,6 +217,7 @@ const RIDER_CFG = [
 ];
 const DIFFS = {
   ROOKIE: { drift:0.15, band:0.15, cruise:0.86, pop:0.5,  trick:0.25, line:0.55, risk:0.35, boost:0.4, brake:0.92, mistake:0.16, agg:0.35, flip:0 },
+  AMATEUR:{ drift:0.35, band:0.11, cruise:0.90, pop:0.65, trick:0.4, line:0.7, risk:0.28, boost:0.6, brake:0.945, mistake:0.12, agg:0.55, flip:0 },   // career only: the step between ROOKIE and PRO
   PRO:    { drift:0.55, band:0.08, cruise:0.94, pop:0.78, trick:0.55, line:0.85, risk:0.2,  boost:0.75, brake:0.97, mistake:0.08, agg:0.75, flip:0.08 },
   LEGEND: { drift:0.9, band:0.035, cruise:0.985, pop:0.94, trick:0.8,  line:1.0,  risk:0.1,  boost:1.0, brake:1.0, mistake:0.03, agg:1.0, flip:0.25 }
 };
@@ -227,7 +229,8 @@ const PERS = {
 };
 const PERS0 = { agg:1, trick:1, risk:1, mistake:1, line:1, pass:1 };   // the player / test bot
 const DIFF_ORDER = ['ROOKIE', 'PRO', 'LEGEND'];
-let diff = localStorage.getItem('tracks:diff') || 'ROOKIE'; if (!DIFFS[diff]) diff = 'ROOKIE';
+const savedDiff = () => { const d = localStorage.getItem('tracks:diff'); return DIFF_ORDER.includes(d) ? d : 'ROOKIE'; };
+let diff = savedDiff();
 function nameTag(cfg){
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
   g.fillStyle = 'rgba(6,12,24,.78)'; g.beginPath(); g.roundRect(4, 8, 248, 48, 12); g.fill();
@@ -252,6 +255,7 @@ const player = racers[0];
 /* ---------------- track / world ---------------- */
 let T = null, W = null, trackDef = null;
 let selTrack = localStorage.getItem('tracks:track') || 'pine'; if (!TRACKS.some(t => t.id === selTrack)) selTrack = 'pine';
+grandfather(); if (trackLock(loadProg(), selTrack)) selTrack = 'pine';
 const keyFor = (k) => `tracks:${k}:v4:${trackDef.id}`;
 let bestTT = 0, bestSplits = [], ghostRec = null;
 const bestFS = (id = trackDef.id) => parseInt(localStorage.getItem('tracks:fs:v1:' + id) || '0', 10) || 0;
@@ -260,6 +264,7 @@ const WX = ['auto', 'clear', 'rain'];
 function effWeather(mode = R.mode, def = trackDef){
   if (THEMES[def.theme].indoor) return 'clear';
   if (mode === 'tt' || mode === 'fs') return def.weather || 'clear';
+  if (career && !R.demo) return career.weather || def.weather || 'clear';
   const w = settings.weather || 'auto';
   return w === 'auto' ? (def.weather || 'clear') : w;
 }
@@ -282,12 +287,14 @@ function loadTrack(id, weather){
 
 /* ---------------- state ---------------- */
 const R = { mode:'race', phase:'menu', countT:0, time:0, paused:false, shake:0, rec:[], gateT:-1, demo:true };
+let career = null; // the career event being ridden (career.js), or null
 let champ = null; // { round, points:{i:pts}, results:[] }
 let wins = parseInt(localStorage.getItem('tracks:wins:v4') || '0', 10) || 0;
 const solo = () => R.mode === 'tt' || R.mode === 'fs';   // time trial + freestyle: just you on track
 const FS_TIME = 120;
-const active = () => (solo() && !R.demo) ? [player] : racers;
-const laps = () => R.mode === 'fs' ? 999 : trackDef.laps;
+const riding = r => r.isPlayer || R.demo || (!solo() && (!career || !career.rivals || career.rivals.includes(r.i)));
+const active = () => racers.filter(riding);
+const laps = () => R.mode === 'fs' ? 999 : (career && !R.demo && career.laps) || trackDef.laps;
 
 function newState(lane){
   const s0 = 0.6;
@@ -421,6 +428,7 @@ function land(r, gy){
       if (sig === s.lastSig && !s.jumpTricks.some(t => t.flip)){ mult *= 0.6; tags.push('REPEAT ×0.6'); }
       s.lastSig = sig;
       const total = Math.round(base * mult);
+      (s.kinds ||= new Set()); for (const k of kinds) s.kinds.add(k); s.kindN = s.kinds.size;
       s.tricks += n; s.bestTrick = Math.max(s.bestTrick, total);
       if (s.jumpTricks.some(t => t.flip)) s.flips = (s.flips || 0) + 1;
       if (R.mode === 'fs') s.fsScore = (s.fsScore || 0) + total;
@@ -812,7 +820,7 @@ function startDemo(){
 }
 function resetRun(mode){
   if (mode) R.mode = mode;
-  tiltRecentre(); goFull();
+  tiltRecentre(); goFull(); R.demo = false;
   { const ew = effWeather(R.mode); if (ew !== builtWeather) loadTrack(trackDef.id, ew); }
   R.demo = false;
   Object.assign(R, { phase:'count', countT:3.4, time:0, paused:false, shake:0, rec:[], gateT:-1, cheated:false });
@@ -820,7 +828,7 @@ function resetRun(mode){
   const lanes = solo() ? [0] : [-0.95, -2.85, 0.95, 2.85];
   const D = DIFFS[diff];
   racers.forEach((r, i) => {
-    const on = !solo() || r.isPlayer;
+    const on = riding(r);
     r.mesh.visible = on; if (r.tag) r.tag.visible = false;
     resetCrashPose(r.mesh);
     if (!on){ r.st = null; return; }
@@ -831,6 +839,8 @@ function resetRun(mode){
   ['summary', 'pause', 'menu', 'howto', 'settings'].forEach(id => $(id).classList.add('hidden'));
   for (const id of ['hudL', 'hudR']) $(id).classList.remove('hidden');
   $('posBox').classList.toggle('hidden', solo()); $('board').classList.toggle('hidden', solo());
+  $('posOf').textContent = 'OF ' + active().length;
+  goalsStart();
   $('touch').classList.add('on'); $('pad').classList.add('on'); $('boostBtn').classList.add('on'); $('slideBtn').classList.add('on');
   document.body.classList.add('riding');
   ghostMesh.visible = R.mode === 'tt' && !!ghostRec;
@@ -907,6 +917,7 @@ function finishRun(){
       } else { $('sumNext').classList.remove('hidden'); $('sumRetry').classList.add('hidden'); }
     } else $('sumKicker').textContent = (pos === 1 ? 'WINNER! · ' : ord(pos) + ' PLACE · ') + trackDef.name + ' · ' + diff + (W.wet ? ' · RAIN' : '');
   }
+  if (career) $('sumKicker').textContent = career.name + ' · ' + $('sumKicker').textContent;
   awardRun(s, pos);
   setTimeout(() => { if (R.phase === 'done') $('summary').classList.remove('hidden'); }, 1300);
   hideRideUI();
@@ -914,7 +925,9 @@ function finishRun(){
   if (pos === 1 || solo()) fireworks(4);
 }
 function awardRun(s, pos){
-  $('sumCr').innerHTML = '';
+  $('sumCr').innerHTML = $('sumStars').innerHTML = '';
+  $('sumMenu').textContent = career ? 'CAREER MAP' : 'MENU'; $('sumNext').textContent = 'NEXT ROUND ▶'; $('sumRetry').classList.add('primary');
+  $('summary').classList.toggle('inCareer', !!career);
   if (R.cheated) return;
   const p = loadProg(), unlocked = [], rank = { bronze:1, silver:2, gold:3 };
   let firstMedal = null, champWin = false;
@@ -933,12 +946,45 @@ function awardRun(s, pos){
       }
     }
   }
+  let cr = null;
+  if (career){
+    cr = record(p, career, { s, pos, t:s.finishT, done:true });
+    const key = BOSS_UNLOCK[career.id];
+    if (cr.bossWin && key && !p.ach[key]){ p.ach[key] = 1; unlocked.push(key); }
+  }
   for (const a of unlocked) for (const cat of Object.keys(CATALOG)) for (const it of CATALOG[cat]) if (it.unlock === a && !p.owned.includes(it.id)) p.owned.push(it.id);
-  const pay = payout(s, { mode:R.mode, pos, diff, firstMedal, champWin, fsScore:s.fsScore || 0 });
+  const pay = payout(s, { mode:R.mode, pos, diff, firstMedal, champWin, fsScore:s.fsScore || 0, stars:cr ? cr.gained : 0 });
   p.cr += pay.total; p.earned += pay.total; saveProg(p);
   const unl = unlocked.map(a => { const its = Object.keys(CATALOG).flatMap(c => CATALOG[c].filter(it => it.unlock === a)); return `<div class="unl">🔓 UNLOCKED: ${its.map(i => i.name).join(', ')} <span>(${UNLOCKS[a]})</span></div>`; }).join('');
   $('sumCr').innerHTML = `<div class="crTot">+${fmtCr(pay.total)}<span>  ·  BANK ${fmtCr(p.cr)}</span></div><div class="crLines">${pay.lines.map(([l, v]) => `<span>${l} <b>+${v}</b></span>`).join('')}</div>${unl}`;
+  if (cr){
+    $('sumStars').innerHTML = `<div class="bigStars">${starRow(cr.got)}</div>` + career.goals.map((g, i) => `<div class="goal ${cr.got[i] ? 'on' : ''}"><i>★</i>${g.txt}${cr.fresh[i] ? ' <b>NEW!</b>' : ''}</div>`).join('') +
+      cr.opened.map(t => `<div class="unl">🔓 ${t.name} IS OPEN IN FREE PLAY</div>`).join('') + (cr.bossWin ? '<div class="unl">🏆 CIRCUIT COMPLETE — YOU WON HALE’S BIKE AND KIT</div>' : '');
+    const nx = nextEvent(p), more = !nx.all && nx.c.events[nx.i].id !== career.id;
+    $('sumNext').textContent = 'NEXT EVENT ▶'; $('sumNext').classList.toggle('hidden', !more); $('sumRetry').classList.toggle('primary', !more);
+  }
 }
+/* career goals while riding: a short checklist under the clock */
+let goalsT = 0, goalsMet = [];
+function goalsStart(){ goalsMet = []; goalsT = 0; $('goals').classList.toggle('hidden', !career); $('goals').innerHTML = ''; goalsHUD(1); }
+function goalsHUD(dt){
+  if (!career || R.demo || !player.st || (goalsT -= dt) > 0) return;
+  goalsT = 0.2;
+  const s = player.st, c = { s, t:s.finished ? s.finishT : R.time, done:false, pos:9 };
+  const html = career.goals.map((g, i) => {
+    const j = judge(g, c);
+    if (j.met && !goalsMet[i]){ goalsMet[i] = 1; toast('★ ' + g.txt); if (!botFn) sfx.chime(); }
+    return g.k === 'finish' ? '' : `<div class="goal ${j.met ? 'on' : j.fail ? 'fail' : ''}"><i>${j.fail ? '✕' : '★'}</i>${g.txt}${j.prog && !j.met ? ' <b>' + j.prog + '</b>' : ''}</div>`;
+  }).join('');
+  if (html !== goalsHUD.last || !$('goals').innerHTML){ goalsHUD.last = html; $('goals').innerHTML = html; }
+}
+function rideEvent(ev){
+  audioInit(); champ = null; career = ev; diff = ev.diff;
+  const go = () => resetRun(ev.mode);
+  if (trackDef.id === ev.track) return go();
+  showLoading(true); setTimeout(() => { loadTrack(ev.track, ev.weather || trackById(ev.track).weather || 'clear'); showLoading(false); go(); }, 30);
+}
+function quit(){ const back = !!career; toMenu(); if (back) careerUI.open(); }   // career runs go back to the map
 function hideRideUI(){
   ['touch', 'pad', 'boostBtn', 'slideBtn'].forEach(id => $(id).classList.remove('on'));
   ['jump', 'trickLive', 'coach', 'gauge', 'slideMeter'].forEach(id => $(id).classList.remove('show'));
@@ -952,7 +998,9 @@ function toMenu(){
   ['summary', 'pause', 'howto', 'settings'].forEach(id => $(id).classList.add('hidden'));
   $('menu').classList.remove('hidden');
   hideRideUI(); ghostMesh.visible = false;
-  champ = null;
+  champ = null; career = null; diff = savedDiff();
+  R.demo = true; R.mode = 'race';
+  if (trackDef.id !== selTrack) loadTrack(selTrack);   // a championship or career event can end on another track
   startDemo(); refreshMenu();
 }
 function setPaused(p){
@@ -996,6 +1044,7 @@ function buildMenu(){
   });
 }
 function selectTrack(id){
+  const lk = trackLock(loadProg(), id); if (lk){ toast('🔒 CAREER UNLOCK: ' + lk); return; }
   if (id === selTrack && trackDef && trackDef.id === id) return;
   selTrack = id; localStorage.setItem('tracks:track', id);
   showLoading(true);
@@ -1003,11 +1052,16 @@ function selectTrack(id){
 }
 function showLoading(on){ $('loading').classList.toggle('hidden', !on); }
 function refreshMenu(){
+  const pr = loadProg(), cl = careerUI.label();
+  $('careerBtn').innerHTML = `<span class="cbIco">🏁</span><span class="cbTxt"><b>${cl.big}</b><small>${cl.small}</small></span><span class="cbStars">${cl.stars}</span>`;
+  $('champBtn').classList.toggle('locked', TRACKS.some(t => trackLock(pr, t.id)));
   $('diffBtn').textContent = 'RIVALS: ' + diff;
   $('garBtn').textContent = '🏍 GARAGE · ' + fmtCr(loadProg().cr);
   { const w = settings.weather || 'auto', ew = effWeather('race'); $('wxBtn').textContent = (ew === 'rain' ? '🌧 ' : '☀ ') + 'WEATHER: ' + w.toUpperCase() + (THEMES[trackDef.theme].indoor ? ' (INDOOR)' : w === 'auto' ? ' (' + ew.toUpperCase() + ')' : ''); }
   document.querySelectorAll('.tcard').forEach(b => {
     const def = trackById(b.dataset.id); b.classList.toggle('sel', b.dataset.id === selTrack);
+    const lk = trackLock(pr, def.id); b.classList.toggle('locked', !!lk);
+    if (lk){ b.querySelector('.tmeta').textContent = '🔒 ' + lk; return; }
     const best = parseFloat(localStorage.getItem(`tracks:best:v4:${def.id}`) || '0') || 0;
     const m = def.medals, med = best ? (best <= m.gold ? 'gold' : best <= m.silver ? 'silver' : best <= m.bronze ? 'bronze' : null) : null;
     b.querySelector('.tmeta').innerHTML = `${def.laps} LAPS · ${Math.round(trackThumbs[def.id].L)} M` + (best ? ` · <b>${fmt(best)}</b>` : '') + (med ? ` <i class="dot m-${med}"></i>` : '');
@@ -1035,6 +1089,7 @@ function onKey(e, down){
   if (c === 'KeyR' && inRun && !R.paused) resetRun();
   if (c === 'Escape'){
     if (!$('garage').classList.contains('hidden')){ garage.close(); refreshMenu(); }
+    else if (!$('career').classList.contains('hidden') && $('settings').classList.contains('hidden')) careerUI.close();
     else if (!$('topTimes').classList.contains('hidden')) $('topTimes').classList.add('hidden');
     else if (!$('howto').classList.contains('hidden')) closeHow();
     else if (!$('settings').classList.contains('hidden')) closeSettings();
@@ -1045,7 +1100,8 @@ function onKey(e, down){
   if (c === 'KeyM') toggleMute();
   if (c === 'KeyC' && inRun){ settings.cam = (settings.cam + 1) % 3; saveSettings(); camSnap = true; toast(['CHASE CAM', 'FAR CAM', 'HELMET CAM'][settings.cam]); }
   if ((c === 'Enter') && !e.repeat && document.activeElement === document.body){
-    if (R.demo && !$('menu').classList.contains('hidden')) resetRun('race');
+    if (!$('career').classList.contains('hidden')) $('carGo').click();
+    else if (R.demo && !$('menu').classList.contains('hidden')) $('careerBtn').click();
     else if (R.phase === 'done' && !$('summary').classList.contains('hidden')) ($('sumNext').classList.contains('hidden') ? $('sumRetry') : $('sumNext')).click();
   }
 }
@@ -1089,8 +1145,11 @@ holdZone($('pad'), e => { keys.charge = true; padStart = [e.clientX, e.clientY];
   if (Math.hypot(dx, dy) > 18) padDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : (dy > 0 ? 'd' : 'u');
 });
 const on = (id, fn) => $(id).addEventListener('click', fn);
+const careerUI = createCareer({ $, onRide:rideEvent, thumb:drawThumb });
+on('careerBtn', () => { audioInit(); careerUI.open(); });
+on('carClose', () => careerUI.close());
 on('startBtn', () => { audioInit(); champ = null; resetRun('race'); });
-on('champBtn', () => { audioInit(); startChamp(); });
+on('champBtn', () => { audioInit(); if (TRACKS.some(t => trackLock(loadProg(), t.id))) return toast('🔒 OPEN ALL 5 TRACKS IN CAREER FIRST'); startChamp(); });
 on('ttBtn', () => { audioInit(); champ = null; resetRun('tt'); });
 on('fsBtn', () => { audioInit(); champ = null; resetRun('fs'); });
 on('wxBtn', () => { settings.weather = WX[(WX.indexOf(settings.weather || 'auto') + 1) % 3]; saveSettings(); const ew = effWeather('race'); if (ew !== builtWeather){ showLoading(true); setTimeout(() => { loadTrack(trackDef.id, ew); startDemo(); refreshMenu(); showLoading(false); }, 30); } else refreshMenu(); });
@@ -1106,13 +1165,13 @@ $('sumInits').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preve
 $('sumInits').addEventListener('input', e => { e.target.value = cleanInits(e.target.value); });
 on('setBtn', () => openSettings());
 on('sumRetry', () => { audioInit(); if (R.mode === 'champ' && champ && champ.round >= TRACKS.length - 1) startChamp(); else resetRun(); });
-on('sumNext', () => { audioInit(); champ.round++; showLoading(true); setTimeout(() => { loadTrack(TRACKS[champ.round].id); showLoading(false); resetRun('champ'); }, 30); });
-on('sumMenu', toMenu);
+on('sumNext', () => { audioInit(); if (career) return quit(); champ.round++; showLoading(true); setTimeout(() => { loadTrack(TRACKS[champ.round].id); showLoading(false); resetRun('champ'); }, 30); });
+on('sumMenu', quit);
 on('resumeBtn', () => setPaused(false));
 on('pauseRestart', () => resetRun());
 on('pauseHow', () => openHow());
 on('pauseSet', () => openSettings());
-on('pauseMenu', toMenu);
+on('pauseMenu', quit);
 on('pauseBtn', () => setPaused(true));
 on('muteBtn', toggleMute);
 on('camBtn', () => { settings.cam = (settings.cam + 1) % 3; saveSettings(); camSnap = true; toast(['CHASE CAM', 'FAR CAM', 'HELMET CAM'][settings.cam]); });
@@ -1220,6 +1279,7 @@ function fillHow(){
     <li><b>Tricks:</b> in the air, hold the pad again and <b>swipe</b> ↑ ↓ ← → (or don't swipe for a no-hander). Let go before you land.</li>
     <li><b>Boost:</b> hold the blue <b>BOOST</b> button. Landing lean is automatic on touch.</li>
     <li><b>Power slide:</b> hold the orange <b>SLIDE</b> button while you steer into a corner; let go on the exit for speed + boost. (Auto-slide is in Settings.)</li>
+    <li><b>Career:</b> ride events, earn up to 3 stars in each, and beat the rival at the end of the circuit. Stars also open tracks in free play.</li>
     <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>
     <li><b>Phone extras:</b> Settings → <b>STEER WITH: TILT</b> to steer by tilting the phone like a wheel (it recentres every start; the thumb stick still overrides). Vibration, fullscreen and a 30 fps battery saver live there too.</li>
     <li><b>Backflip:</b> on a big jump, tap the orange <b>SLIDE</b> button in the air and the bike rotates; it has to come all the way round before you land.</li>
@@ -1229,6 +1289,7 @@ function fillHow(){
     <li><b>Tricks:</b> in the air press ${K('pop')} again and hold it with a direction. <b>Let go before you land.</b></li>
     <li><b>Lean:</b> in the air (without ${K('pop')}) ${gamepadSeen ? 'stick ↑ / ↓' : 'W/↑ leans forward, S/↓ leans back'}: match the slope you land on.</li>
     <li><b>Power slide:</b> hold ${K('drift')} while turning: the rear steps out and you carve tighter. Let go out of the turn for a speed kick + boost (longer slide = bigger kick).</li>
+    <li><b>Career:</b> ride events, earn up to 3 stars in each, and beat the rival at the end of the circuit. Stars also open tracks in free play.</li>
     <li><b>Racing:</b> tuck in right behind a rider to <b>draft</b> (less wind = more speed), then pull out and take the inside of the corner to pass. Rivals block, bump and make mistakes: KANE races dirty, ORTIZ goes big on tricks, HALE is smooth.</li>
     <li><b>Backflip:</b> on a big jump, tap ${K('drift')} in the air and the bike rotates; it has to come all the way round before you land.</li>
     <li><b>Style:</b> chain different tricks in one jump, let go right before touchdown (<b>CLUTCH ×1.25</b>) and stick a <b>PERFECT</b> landing (×1.5). Repeating your last trick pays less. <b>FREESTYLE</b> mode = 2 minutes, score as much as you can.</li>
@@ -1535,7 +1596,7 @@ function updateHUD(dt){
     $('lapVal').textContent = 'LAP ' + Math.min(s.lap, laps()) + '/' + laps();
   }
   $('speedVal').firstChild.nodeValue = Math.round(s.v * 3.6);
-  $('bestVal').textContent = R.mode === 'fs' ? (bestFS() ? 'BEST ' + bestFS().toLocaleString('en-US') + ' PTS' : 'BEST —') : R.mode === 'tt' ? (bestTT ? 'BEST ' + fmt(bestTT) : 'BEST —') : (R.mode === 'champ' ? `ROUND ${champ.round + 1}/${TRACKS.length}` : 'RIVALS ' + diff);
+  $('bestVal').textContent = R.mode === 'fs' ? (bestFS() ? 'BEST ' + bestFS().toLocaleString('en-US') + ' PTS' : 'BEST —') : R.mode === 'tt' ? (bestTT ? 'BEST ' + fmt(bestTT) : 'BEST —') : (R.mode === 'champ' ? `ROUND ${champ.round + 1}/${TRACKS.length}` : career ? career.name : 'RIVALS ' + diff);
   $('boostFill').style.width = (s.boost / BOOST_MAX * 100).toFixed(0) + '%';
   $('boostWrap').classList.toggle('ready', s.boost >= 1); $('boostWrap').classList.toggle('on', s.boosting);
   $('boostBtn').classList.toggle('ready', s.boost >= 0.3); $('boostBtn').classList.toggle('active', s.boosting);
@@ -1550,6 +1611,7 @@ function updateHUD(dt){
     sm.style.setProperty('--c', lvl ? SLIDE_TIERS[lvl].col : '#cfe0ff');
     sm.querySelectorAll('i').forEach((el, i) => { el.style.setProperty('--f', i < lvl ? 1 : i === lvl ? clamp((s.driftT - prevT) / (nxt.t - prevT), 0, 1) : 0); });
   } else sm.classList.remove('show');
+  goalsHUD(dt);
   hudT += dt;
   if (!solo() && hudT > 0.12){
     hudT = 0;
@@ -1700,6 +1762,8 @@ window.__track = {
   get audio(){ return { ctx:AU.ctx && AU.ctx.state, ready:AU.ready, eng:eng && { rpm:Math.round(eng.rpm), gear:eng.gear, load:+eng.load.toFixed(2) }, ai:aiEngs.map(e => e && Math.round(e.rpm)) }; },
   get info(){ return { calls:renderer.info.render.calls, tris:renderer.info.render.triangles, geos:renderer.info.memory.geometries, tex:renderer.info.memory.textures, tier:GP.tier, pr:renderer.getPixelRatio(), shadows:renderer.shadowMap.enabled }; },
   LANDLOG, R, racers, keys, DIFFS, TRACKS, settings, resetRun, toMenu, standings, bot, timeToLand, loadTrack, startChamp,
+  rideEvent, setCareer(ev){ career = ev; diff = ev ? ev.diff : savedDiff(); }, CIRCUITS, judge, get career(){ return career; }, get W(){ return W; },
+  endRun(){ const s = player.st; s.finished = true; if (!s.finishT) s.finishT = R.time; R.cheated = false; finishRun(); },
   get T(){ return T; }, get trackDef(){ return trackDef; },
   setDiff(d){ diff = d; },
   setCam(o){ camOverride = o; },

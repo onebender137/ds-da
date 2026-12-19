@@ -13,6 +13,7 @@ export const CATALOG = {
     { id:'grape',   name:'GRAPE SODA',     price:800,  color:'#8a3ffc', color2:'#f2f2f2', plate:'#f2f2f2', plateNum:'#8a3ffc' },
     { id:'stealth', name:'STEALTH',        price:1200, color:'#22252c', color2:'#ffd23f', plate:'#ffd23f', plateNum:'#22252c', spring:0xffd23f },
     { id:'bubble',  name:'BUBBLEGUM',      price:1200, color:'#ff5cb0', color2:'#ffffff', plate:'#ffffff', plateNum:'#ff5cb0' },
+    { id:'hale',    name:'HALE FACTORY',   unlock:'beatHale', color:'#1f6fe0', color2:'#ffffff', plate:'#ffffff', plateNum:'#1f6fe0', spring:0xffffff },
     { id:'champ',   name:'CHAMPION GOLD',  unlock:'champLegend', color:'#e8b400', color2:'#111111', plate:'#111111', plateNum:'#e8b400', spring:0x111111 },
   ],
   gear: [
@@ -22,6 +23,7 @@ export const CATALOG = {
     { id:'retro',   name:'RETRO 85',       price:900,  jersey:'#ff7a1a', jersey2:'#ffd23f', pants:'#1b1d22', numColor:'#1b1d22' },
     { id:'mono',    name:'MONO',           price:900,  jersey:'#16181d', jersey2:'#ffffff', pants:'#16181d', numColor:'#ffffff', boot:0x16181d },
     { id:'toxic',   name:'TOXIC',          price:1500, jersey:'#39ff14', jersey2:'#111111', pants:'#111111', numColor:'#111111', boot:0x39ff14 },
+    { id:'hale',    name:'HALE TEAM KIT',  unlock:'beatHale', jersey:'#1f6fe0', jersey2:'#ffffff', pants:'#1f3a8a', numColor:'#ffffff', boot:0x1f6fe0 },
     { id:'podium',  name:'PODIUM WHITE',   unlock:'champPro', jersey:'#ffffff', jersey2:'#e8b400', pants:'#ffffff', numColor:'#e8b400', boot:0xffffff },
   ],
   helmet: [
@@ -34,11 +36,12 @@ export const CATALOG = {
   ],
 };
 export const UNLOCKS = {
+  beatHale:    'BEAT HALE IN CAREER',
   winLegend:   'WIN A RACE ON LEGEND',
   champPro:    'WIN THE PRO CHAMPIONSHIP',
   champLegend: 'WIN THE LEGEND CHAMPIONSHIP',
 };
-const DIFF_MUL = { ROOKIE:1, PRO:1.5, LEGEND:2.2 };
+const DIFF_MUL = { ROOKIE:1, AMATEUR:1.2, PRO:1.5, LEGEND:2.2 };
 
 export function loadProg(){
   let p = null; try { p = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e){}
@@ -75,6 +78,7 @@ export function payout(s, o){
   if (s.perfect) add('PERFECT POPS ×' + s.perfect, s.perfect * 8);
   if (s.drifts) add('SLIDES ×' + s.drifts, s.drifts * 10);
   if (s.holeshot) add('HOLESHOT', 40);
+  if (o.stars) add('NEW STARS ×' + o.stars, o.stars * 100);
   return { total:lines.reduce((a, l) => a + l[1], 0), lines };
 }
 

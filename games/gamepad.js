@@ -120,12 +120,12 @@
     },
     // TRACK MX: stick steers on the ground, picks the trick / leans in the air (↑ superman, ↓ heel clicker, ←/→ whip); B = power slide
     tracks: {
-      menus: ['#menu', '#summary', '#pause', '#howto', '#settings','#topTimes','#garage'],
+      menus: ['#menu', '#career', '#summary', '#pause', '#howto', '#settings','#topTimes','#garage'],
       stick: 'all',
       A: 'space', RT: 'space', X: 'e', RB: 'e', LT: 'down', Y: 'c',
       B: 'shift',   // power slide in a race; on menus/pause B is still back/resume (handled above); START pauses
       pause: '#pauseBtn',
-      confirm: ['#sumNext', '#sumRetry', '#resumeBtn', '#howClose', '#setClose', '#startBtn']
+      confirm: ['#sumNext', '#sumRetry', '#resumeBtn', '#howClose', '#setClose', '#carGo', '#careerBtn', '#startBtn']
     },
     'angry-nerds': {
       menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
