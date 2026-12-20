@@ -132,7 +132,8 @@
 //       RB oil (gamepad.js v45 everywhere).
 // v113: shoutbox champ posts read as board name + lap time (arcade-social v35
 //       prettyShout/fmtScore, shoutbox v5, guide-overlay v9 via gamepad v46).
-const CACHE = 'dsda-arcade-v113';
+// v114: ⚔ BEAT IT on hall champ posts (arcade-social v36 beatLink, shoutbox v6).
+const CACHE = 'dsda-arcade-v114';
 const CORE = [
   './',
   './manifest.webmanifest',

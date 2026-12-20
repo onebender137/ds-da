@@ -601,6 +601,35 @@
   // ("★ bender set a new record in neon-circuit-lap7 — 29704"); show them the way
   // the boards do ("… in 🏁 Neon Circuit · Rug Run hot lap — 0:33.67"). Daily
   // banners ("in today's myco-merge daily — 9443") get the cabinet name.
+  // ⚔ BEAT IT (Dec 20 2026): a champ/record post in the hall -> a ?vs= challenge
+  // link onto the same board (the arrival card + "YOU BEAT …" verdict already
+  // work on every cabinet). null = no button: not a champ post, your own post,
+  // yesterday's daily, or a time board (Neon Circuit hot laps / TRACK MX Time
+  // Trial — those need an in-game lap target first; phase 2).
+  var PLAY_PATH = { popper: '/games/popper/machine-elves.html' };
+  function beatLink(post) {
+    try {
+      if (!post || !post.is_system) return null;
+      var m = /^★ ([A-Za-z0-9_-]{1,16}) (?:took #1|set a new record) in (today's )?(\S+?)( daily)? — (\d{1,9})$/.exec(String(post.text || ''));
+      if (!m) return null;
+      var who = m[1], key = m[3], score = m[5], me = member();
+      if (me && me.toLowerCase() === who.toLowerCase()) return null;
+      if (/^tracks_(?!fs_)/.test(key) || /^neon-circuit-lap\d+$/.test(key)) return null;
+      var q = 'vs=' + encodeURIComponent(who + '-' + score);
+      if (m[2] && m[4]) {                                  // daily banner: today's only
+        if (!CABINETS[key]) return null;
+        var day = dayKey(new Date(Number(post.created_at) || Date.now()));
+        if (day !== dayKey()) return null;
+        return (PLAY_PATH[key] || '/games/' + key + '/') + '?daily=1&d=' + day + '&' + q;
+      }
+      if (m[2] || m[4]) return null;
+      var i = key.indexOf('_'), base = i < 0 ? key : key.slice(0, i);
+      if (!CABINETS[base]) return null;
+      var name = boardName(key), dot = name.indexOf(' · ');
+      if (dot >= 0) q += '&cl=' + encodeURIComponent(name.slice(dot + 3).replace(/[<>&"]/g, '').slice(0, 48));
+      return (PLAY_PATH[base] || '/games/' + base + '/') + '?' + q;
+    } catch (e) { return null; }
+  }
   function prettyShout(text) {
     text = String(text || '');
     var m = /^(★ .+? (?:took #1|set a new record) in )(today's )?(\S+?)( daily)? — (\d+(?:\.\d+)?)$/.exec(text);
@@ -668,7 +697,7 @@
   }
   var champs = {
     skip: CHAMP_SKIP, // SHARED skip list — the leaderboards page and the champ watch read the same object
-    poll: champPoll, last: function () { return champLast; }, boardName: boardName, boardEmoji: boardEmoji, fmtScore: fmtScore, prettyShout: prettyShout, isMe: isMe,
+    poll: champPoll, last: function () { return champLast; }, boardName: boardName, boardEmoji: boardEmoji, fmtScore: fmtScore, prettyShout: prettyShout, beatLink: beatLink, isMe: isMe,
     skipped: function (id) { return !!CHAMP_SKIP[id]; }, // legacy / hidden boards — the hall ticker skips them too
     muted: champMuted,
     mute: function (on) { try { on ? localStorage.setItem(CHAMP_MUTE, '1') : localStorage.removeItem(CHAMP_MUTE); } catch (e) {} return champMuted(); }

@@ -58,6 +58,9 @@
       '#dsda-shout .po:hover{background:rgba(255,255,255,.03)}' +
       '#dsda-shout .po .nm{font-weight:800;color:#9fe9ff;text-decoration:none;margin-right:6px}#dsda-shout .po .nm:hover{text-decoration:underline}' +
       '#dsda-shout .po .tm{font-size:11px;color:#62748c;margin-left:6px}' +
+      '#dsda-shout .po .beat{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;border:1px solid rgba(255,210,63,.6);color:#ffd23f;font:800 10px/1.5 ui-monospace,monospace;letter-spacing:1px;text-decoration:none;white-space:nowrap;vertical-align:1px}' +
+      '#dsda-shout .po .beat:hover,#dsda-shout .po .beat:focus-visible{background:#ffd23f;color:#1a1200;outline:none}' +
+      'html:not(.dark) #dsda-shout .po .beat{color:#7a5a00;border-color:rgba(122,90,0,.5)}' +
       '#dsda-shout .po.sys{background:linear-gradient(90deg,rgba(255,210,63,.10),rgba(255,61,242,.06));border:1px solid rgba(255,210,63,.22);color:#ffe9a8;font-weight:600;margin:3px 0}' +
       '#dsda-shout .po.mine .nm{color:#ff9ef8}' +
       '#dsda-shout .po a.ln{color:#35e0ff}' +
@@ -172,6 +175,8 @@
     var txt = String(p.text || '');
     if (p.is_system) try { txt = DSDA.champs.prettyShout(txt); } catch (e) {}   // raw board id + score -> board name + time
     var tx = el('span'); fillText(tx, txt); row.appendChild(tx);
+    var bl = null; if (p.is_system) try { bl = DSDA.champs.beatLink(p); } catch (e) {}
+    if (bl) { var bt = el('a', 'beat', '⚔ BEAT IT'); bt.href = bl; bt.title = 'Take them on — same game, same board'; row.appendChild(bt); }
     row.appendChild(el('span', 'tm', ago(p.created_at)));
     // ⋯ menu: report (signed in, not your own, not system) + admin tools
     var canReport = !!(me && !mine && !p.is_system), admin = !!(me && me.is_admin);
