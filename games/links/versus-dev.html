@@ -56,12 +56,14 @@
 </div>
 <div id="panel">
   <table>
-    <tr><th>bot skill (σ)</th><th>aim m</th><th>power</th><th>timing</th><th>match</th><th>holes</th><th>determinism</th></tr>
+    <tr><th>bot skill (σ)</th><th>aim m</th><th>power</th><th>timing</th><th>hazard %</th><th>penalties</th><th>match</th><th>holes</th><th>determinism</th></tr>
     <tr>
       <td>shared</td>
       <td><input id="sAim" type="number" step="0.5" value="8"></td>
       <td><input id="sPow" type="number" step="0.01" value="0.05"></td>
       <td><input id="sAcc" type="number" step="0.02" value="0.15"></td>
+      <td><input id="sHaz" type="number" step="10" min="0" max="100" value="0" title="share of shots hit flat out in a random direction (water / OB)"></td>
+      <td id="mpen" class="dim">0</td>
       <td id="mscore" class="gold">—</td>
       <td id="mholes" class="dim">0/9</td>
       <td id="mdet" class="ok">0 mismatches</td>
@@ -74,7 +76,9 @@
    Two independent game clients (iframes), same match seed. The parent:
    · runs the bots (one per seat, per turn)
    · relays each shot input to the other client (type-C relay)
-   · checks that both sims settle bit-identical (determinism)
+   · checks that both sims settle bit-identical (determinism), that both seats
+     count the same strokes, and that the precompute's restPenaltyN (what the
+     striker sends the DO) equals what the live flight charged
    · owns the match scorecard (9 holes, most holes won)
    Friendly only — client-trusted, no points (tappycat precedent). */
 const A=document.getElementById('fa'),B=document.getElementById('fb');
@@ -116,6 +120,7 @@ function setStatus(txt,cls){const s=$('status');s.textContent=txt;s.className=cl
 
 function botStrike(f){
   const v=vs(f),s=v.state();
+  f.contentWindow.__lk.G.vs.myTurn=true;   // no DO here: the driver owns the turn
   const sAim=+$('sAim').value,sPow=+$('sPow').value,sAcc=+$('sAcc').value;
   const b=s.ball,d=Math.max(s.dist,4);
   let aim=Math.atan2(s.green.x-b.x,s.green.z-b.z)+gauss()*sAim/d;
@@ -128,9 +133,32 @@ function botStrike(f){
     power=clamp(s.dist*1.04/240+gauss()*sPow,.3,1);
     acc=gauss()*sAcc;
   }
-  return v.botShot(aim,power,clamp(acc,-.32,1));
+  if(Math.random()*100<+$('sHaz').value){v.setClub(0);aim=(Math.random()*2-1)*Math.PI;power=1;}
+  const shot=v.botShot(aim,power,clamp(acc,-.32,1));
+  // the relayed input also carries the shot number + the strike's wind
+  return shot&&{...shot,shotN:f.contentWindow.__lk.G.vs.shotN,wind:v.wind()};
 }
 
+function mismatch(msg){
+  match.mismatches++;
+  log('MISMATCH '+msg,'m');
+  $('mdet').textContent=match.mismatches+' mismatches';
+  $('mdet').className='bad';
+}
+/* one shot, flown live on both clients: a = striker's ball, b = its replay */
+function checkShot(who,a,b){
+  const same=(p,q)=>p.x===q.x&&p.y===q.y&&p.z===q.z;
+  for(const [seat,f] of [['striker',a],['replay',b]]){
+    if(!f){mismatch(`${who} ${seat}: ball never launched`);continue;}
+    if(f.penalty!==f.restPenaltyN)mismatch(`${who} ${seat}: live charged ${f.penalty}, precompute said ${f.restPenaltyN}`);
+    if(f.steps!==f.restSteps||!(f.restInHole||same(f.pos,f.restPos)))mismatch(`${who} ${seat}: live flight (${f.steps} steps) != precompute (${f.restSteps})`);
+  }
+  if(!a||!b)return;
+  if(!same(a.restPos,b.restPos))mismatch(`${who}: restPos differs between seats`);
+  if(a.restPenaltyN!==b.restPenaltyN)mismatch(`${who}: penalty ${a.restPenaltyN} vs ${b.restPenaltyN}`);
+  match.shots++;match.penalties[a.restPenaltyN]=(match.penalties[a.restPenaltyN]||0)+1;
+  $('mpen').textContent=JSON.stringify(match.penalties);
+}
 function checkDet(){
   if(!match)return;
   const ra=vs(A).rest('me'),rb=vs(B).rest('me');
@@ -139,11 +167,9 @@ function checkDet(){
   const pairs=[[ra,ob],[rb,oa]];
   for(const [p,q] of pairs){
     if(p.settled&&q.settled&&!(p.pos.x===q.pos.x&&p.pos.y===q.pos.y&&p.pos.z===q.pos.z)){
-      match.mismatches++;
-      log(`MISMATCH A(${p.pos.x},${p.pos.y},${p.pos.z}) vs B(${q.pos.x},${q.pos.y},${q.pos.z})`,'m');
-      $('mdet').textContent=match.mismatches+' mismatches';
-      $('mdet').className='bad';
+      mismatch(`A(${p.pos.x},${p.pos.y},${p.pos.z}) vs B(${q.pos.x},${q.pos.y},${q.pos.z})`);
     }
+    if(p.strokes!==q.strokes)mismatch(`strokes ${p.strokes} on the player's client, ${q.strokes} on the other`);
   }
 }
 
@@ -168,16 +194,15 @@ function tick(){
       return;
     }
     // turn order: farther from the pin plays first (tie → A)
-    const strikerA=vs(A).state().dist>=vs(B).state().dist;
+    // a seat that holed out or was picked up is done: the other plays on
+    const strikerA=bDone||(!aDone&&vs(A).state().dist>=vs(B).state().dist);
     const f=strikerA?A:B,other=strikerA?B:A,who=strikerA?'A':'B';
     const inp=botStrike(f);
     if(!inp){log('bot strike returned null (phase not AIM?) — retrying','m');return;}
-    const st=vs(f).rest('me').strokes;
-    log(`${who} shot ${st}: club ${inp.club} aim ${inp.aim.toFixed(4)} pow ${inp.power.toFixed(3)} acc ${inp.acc.toFixed(3)} wind (${inp.wind.x.toFixed(2)},${inp.wind.z.toFixed(2)})`);
-    setTimeout(()=>{
-      if(!match||!match.running)return;
-      vs(other).replayShot(inp);
-    },120);
+    const fa=vs(f).fly('me'),st=vs(f).rest('me').strokes;
+    log(`${who} shot ${st}: club ${inp.club} aim ${inp.aim.toFixed(4)} pow ${inp.power.toFixed(3)} acc ${inp.acc.toFixed(3)} wind (${inp.wind.x.toFixed(2)},${inp.wind.z.toFixed(2)})${fa&&fa.penalty?' PENALTY +'+fa.penalty:''}`);
+    vs(other).replayShot(inp);
+    checkShot(who,fa,vs(other).fly('opp'));
   }catch(e){
     log('driver error: '+e.message,'m');
   }
@@ -201,7 +226,7 @@ async function startMatch(){
   stopMatch();
   const courseIdx=+$('course').value;
   const seed=+$('seed').value||Math.floor(Math.random()*1e9);
-  match={courseIdx,seed,hole:0,scores:[0,0],holes:[],mismatches:0,running:true};
+  match={courseIdx,seed,hole:0,scores:[0,0],holes:[],mismatches:0,shots:0,penalties:{},running:true};
   $('log').innerHTML='';$('mscore').textContent='0 - 0';$('mholes').textContent='0/9';
   $('mdet').textContent='0 mismatches';$('mdet').className='ok';
   setStatus('RUNNING','st-run');

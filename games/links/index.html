@@ -2952,6 +2952,7 @@ function strike(){
       shotN:G.vs.shotN||0,wind:__lkVs.wind(),
       restPos:rp?{x:rp.x,y:rp.y,z:rp.z}:null,
       inHole:!!G.ball.restInHole,
+      penalty:G.ball.restPenaltyN|0,   /* water/OB strokes: the DO adds 1 + penalty */
       lie:G.lie||null,
       pinPos:{x:pin.x,z:pin.z},
       teePos:{x:G.shotStart.x,y:G.shotStart.y,z:G.shotStart.z},
@@ -3062,7 +3063,7 @@ function launchShot(b,mine,perfect,acc,power,windOverride,shotN,club,aim){
       rest:b.rest,splash:b.splash,inHole:b.inHole,landed:b.landed,reported:b.reported,
       penaltyPending:b.penaltyPending,pickedUp:b.pickedUp,lipped:b.lipped,treeHits:b.treeHits,
       dry:[b.dry.x,b.dry.z],flightT:ft0.flightT,restT:ft0.restT};
-    b._precomputing=true;b.restSnapped=false;b._penHit=false;
+    b._precomputing=true;b.restSnapped=false;b._penN=0;
     /* VERSUS: record the ball's path during precompute (sample every 4
        steps = 30 Hz at 120 Hz physics). Both screens play back this
        recorded path in real time — rendering never drives physics. */
@@ -3074,8 +3075,9 @@ function launchShot(b,mine,perfect,acc,power,windOverride,shotN,club,aim){
       if(G.vs.on&&b._path&&(b._pathSample++%4===0))b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});}
     console.error('[precompute] done steps='+_s+' rest='+b.rest+' p=('+b.p.x.toFixed(2)+','+b.p.y.toFixed(2)+','+b.p.z.toFixed(2)+') pathLen='+(b._path?b._path.length:0));
     if(G.vs.on&&b._path)b._path.push({x:b.p.x,y:b.p.y,z:b.p.z});
-    b.restPos={x:b.p.x,y:b.p.y,z:b.p.z};b.restSteps=_s;b.restInHole=!!b.inHole;b.restPenalty=!!b._penHit;
-    b._precomputing=false;
+    b.restPos={x:b.p.x,y:b.p.y,z:b.p.z};b.restSteps=_s;b.restInHole=!!b.inHole;
+    b.restPenaltyN=b._penN;   /* penalty strokes this shot costs (0-3): what the live flight adds through doPenalty */
+    b._precomputing=false;b._penDepth=0;
     b.p.set(sp.p[0],sp.p[1],sp.p[2]);b.v.set(sp.v[0],sp.v[1],sp.v[2]);b.w.set(sp.w[0],sp.w[1],sp.w[2]);
     b.rest=sp.rest;b.splash=sp.splash;b.inHole=sp.inHole;b.landed=sp.landed;b.reported=sp.reported;
     b.penaltyPending=sp.penaltyPending;b.pickedUp=sp.pickedUp;b.lipped=sp.lipped;b.treeHits=sp.treeHits;
@@ -3171,16 +3173,16 @@ function physStepB(b,dt){
     p.x+=v.x*dt;p.z+=v.z*dt;
     p.y=H.height(p.x,p.z)+BALL_R;
     if(restNow){ft.restT+=dt;if(ft.restT>.25){
-      b.rest=true;   /* set rest even during precompute (onRest is suppressed,
-                         so nothing else would set it — the precompute's
-                         while(!b.rest) loop needs it to terminate) */
+      b.rest=true;
       if(!b._precomputing){
         /* snap to the precomputed authoritative rest position (both seats
            agree on where the ball comes to rest, regardless of the
-           animation's frame timing), then fire onRest once */
-        if(b.restPos&&!b.restSnapped){b.p.set(b.restPos.x,b.restPos.y,b.restPos.z);b.restSnapped=true;}
-        onRest(false,b);
+           animation's frame timing), then fire onRest once. Not when the
+           precompute took a penalty: restPos is then the DROP spot, and
+           snapping there would skip the live penalty. */
+        if(b.restPos&&!b.restSnapped&&!b.restPenaltyN){b.p.set(b.restPos.x,b.restPos.y,b.restPos.z);b.restSnapped=true;}
       }
+      onRest(false,b);   /* precompute: only charges a ball that stopped in water */
       return;}}
     else ft.restT=0;
     const spN=Math.hypot(v.x,v.z);
@@ -3208,12 +3210,13 @@ function doSplash(b){
   b=b||G.ball;
   /* precompute (launchShot's run-to-rest): no sound/particles/penalty UI.
      Versus: the rest position IS the drop spot (waterDrop is pure), so the
-     relayed restPos already includes the drop. Solo: just stop the loop — the
-     live flight hits the water again and runs the real penalty. */
+     relayed restPos already includes the drop, and doPenalty counts the
+     strokes. Solo: just stop the loop — the live flight hits the water again
+     and runs the real penalty (nothing reads the solo count). */
   if(b._precomputing){
-    b._penHit=true;
     b.splash=true;b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0);
-    if(G.vs.on){const d=waterDrop(b);b.p.copy(d);b.splash=false;b.landed=true;b.reported=true;}
+    if(G.vs.on)doPenalty('Penalty area',waterDrop(b),b);
+    else b._penN++;
     return;
   }
   b.splash=true;b.rest=true;b.v.set(0,0,0);
@@ -3255,21 +3258,23 @@ function waterDrop(b){
 function doPenalty(label,dropAt,b){
   b=b||G.ball;
   b.penaltyPending=false;
-  if(b._precomputing){   /* precompute: position only — no stroke, toast or onRest */
-    b._penHit=true;
-    b.p.copy(dropAt||(b===G.ball?G.lastShot:b.lastShot));b.v.set(0,0,0);b.w.set(0,0,0);
-    b.rest=true;b.landed=true;b.reported=true;b.splash=false;return;
-  }
-  if(b===G.ball){G.strokes++;G.scores[G.holeIdx].strokes=G.strokes;}
+  /* The precompute runs this same chain (drop → onRest → maybe another drop),
+     so its count always equals what the live flight charges. It only counts:
+     no scorecard, no toast. */
+  const pre=!!b._precomputing;
+  if(pre)b._penN++;
+  else if(b===G.ball){G.strokes++;G.scores[G.holeIdx].strokes=G.strokes;}
   else b.strokes++;
-  if(b===G.ball)toast(label+' · +1 · '+(dropAt?'drop':'replay'),'bad');
+  if(!pre&&b===G.ball)toast(label+' · +1 · '+(dropAt?'drop':'replay'),'bad');
   b.p.copy(dropAt||(b===G.ball?G.lastShot:b.lastShot));b.v.set(0,0,0);b.w.set(0,0,0);b.rest=true;b.landed=true;b.reported=true;b.splash=false;
   // Recursion guard: if the drop spot is also a penalty surface, cap at 3
   // and settle in place rather than looping doPenalty→onRest→doPenalty.
+  // 3 is also the most the DO accepts per shot (versus.js LINKS_MAX_PENALTY).
   b._penDepth=(b._penDepth||0)+1;
-  if(b._penDepth>3){
+  if(b._penDepth>=3){
     console.error('[penalty] depth cap reached at ('+b.p.x.toFixed(1)+','+b.p.z.toFixed(1)+') surface='+H.surface(b.p.x,b.p.z));
     b._penDepth=0;
+    if(pre)return;
     b.lie=H.surface(b.p.x,b.p.z);
     if(b===G.ball){G.lie=b.lie;G.phase='AIM';}
     return;
@@ -3280,7 +3285,10 @@ function onRest(fromPenalty,b){
   b=b||G.ball;
   b.rest=true;b.v.set(0,0,0);b.w.set(0,0,0);b.lipped=false;
   b.p.y=H.height(b.p.x,b.p.z)+BALL_R;
-  if(b._precomputing)return;   /* precompute (flight timeout): just stop — no UI/turn side effects */
+  if(b._precomputing){   /* precompute: no UI/turn side effects, but a ball resting in water is a penalty here too */
+    if(G.vs.on&&H.surface(b.p.x,b.p.z)==='water')doPenalty('Penalty area',waterDrop(b),b);
+    return;
+  }
   if(b!==G.ball){
     /* opponent's ball at rest (versus): just settle it. Water → penalty drop,
        10 strokes → picked up (hole over for that seat). No local UI. */
@@ -4242,6 +4250,19 @@ window.__lkVs={
     G.vs.shotN=Math.max(G.vs.shotN||0,s.shotN);
     launchShot(b,!!mine,Math.abs(acc)<=.07,acc,power,s.wind,s.shotN,s.club,s.aim);
     return true;
+  },
+  /* dev (versus-dev.html): fly a launched ball to rest with the LIVE physics
+     (a real match never does: it plays back the path and settles on the DO's
+     word). Returns what the live flight did next to what the precompute said. */
+  fly:who=>{
+    const b=who==='opp'?G.opp:G.ball;
+    if(!G.vs.on||!b||b.rest)return null;
+    vsStopPlayback(who);
+    const s0=who==='opp'?b.strokes:G.strokes,n0=b.stepCount;
+    for(let i=0;i<6000&&!b.rest;i++)physStepB(b,FIXED);
+    return{steps:b.stepCount-n0,restSteps:b.restSteps,penalty:(who==='opp'?b.strokes:G.strokes)-s0,
+      restPenaltyN:b.restPenaltyN,restPos:{...b.restPos},restInHole:b.restInHole,
+      pos:{x:b.p.x,y:b.p.y,z:b.p.z}};
   },
   rest:seat=>{
     const b=seat==='opp'?G.opp:G.ball;

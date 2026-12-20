@@ -142,7 +142,9 @@
 // v119: 137 end card — "← Back to DSDA Arcade" link under the Practice/Close
 //       row (pad-focusable like the start card's), so a locked daily can't
 //       strand you in the cabinet (gamepad.js v57, arcade-social.js v38).
-const CACHE = 'dsda-arcade-v119';
+// v120: Links VERSUS — water/OB penalty strokes ride the shot record, so the
+//       match scorecard counts them (gamepad.js v57, arcade-social.js v38).
+const CACHE = 'dsda-arcade-v120';
 const CORE = [
   './',
   './manifest.webmanifest',
