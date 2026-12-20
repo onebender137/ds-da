@@ -137,7 +137,9 @@
 //       Trial judged in-cabinet (arcade-social v37, tracks game.js v18).
 // v116: arcade-account.js v20 — member gate also blocks a 2nd post of a score already in flight (double board rows).
 // v117: Neon Circuit hall card + og image re-shot after the realism overhaul (Backyard Boulevard).
-const CACHE = 'dsda-arcade-v117';
+// v118: 137 cabinet — daily numbers (gamepad.js v57: 137 CABS, arcade-social.js
+//       v38: 137 name + emoji, hub/hall cards, featured slot, sitemap entry).
+const CACHE = 'dsda-arcade-v118';
 const CORE = [
   './',
   './manifest.webmanifest',
