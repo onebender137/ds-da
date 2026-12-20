@@ -101,12 +101,15 @@
          the boards past the card's edge). Cabinets whose boards are "Mode · Track"
          (TRACK MX) get two rows: a mode switch, then that mode's tracks. */
       .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
-      .tab[hidden] { display: none; }
+      .tab[hidden], .tabs[hidden] { display: none; }
       .tabs-grp { gap: 0; padding-bottom: 8px; }
       .tabs-grp .tab { border-radius: 0; margin-left: -1px; padding: 6px 14px; letter-spacing: 0.5px; text-transform: uppercase; font-size: 11px; }
       .tabs-grp .tab:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
       .tabs-grp .tab:last-child { border-radius: 0 999px 999px 0; }
       .tabs-grp + .tabs { padding-top: 0; }
+      /* 4+ modes (Neon Circuit: score + 4 cups) wrap, so they're separate pills, not one joined bar */
+      .tabs-grp.many { gap: 6px; }
+      .tabs-grp.many .tab, .tabs-grp.many .tab:first-child, .tabs-grp.many .tab:last-child { border-radius: 999px; margin-left: 0; }
       .tab { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--line, #e2ddd2); border-radius: 999px;
         background: transparent; color: var(--muted, #6b7280); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
       html.dark .tab { border-color: #1e3050; color: #93a0b4; }
@@ -257,8 +260,25 @@
   // hall's 📅 sheet makes. No Worker change. Board key: <cabinet>-dYYYYMMDD.
   var BASE_LABEL = { 'myco-merge': 'Arcade' };
   // name of the "no · prefix" group when a cabinet's boards split into Mode · Track
-  var GROUP_LABEL = { tracks: 'Time Trial' };
+  var GROUP_LABEL = { tracks: 'Time Trial', 'neon-circuit': 'Race Score' };
+  // ---- Neon Circuit hot laps: one board per circuit (neon-circuit-lap0..15, posted as
+  //      round(1e6 / seconds), shown as a lap time). Names + cups MUST match TRACKS/CUPS
+  //      in games/neon-circuit/index.html. They stay out of the champ strip + toasts. ----
+  var NC_CUPS = [
+    { name: 'Neon Cup', tracks: ['Backyard Boulevard', 'Poolside Eight', 'Garden Serpentine', 'Midnight Finale'] },
+    { name: 'Chrome Cup', tracks: ['Couch Climb', 'Kitchen Jump', 'Garage Drop', 'Rug Run'] },
+    { name: 'Void Cup', tracks: ['Halo Loop', 'Night Market', 'The Gauntlet', 'Void Jump'] },
+    { name: 'Sun Cup', tracks: ['Skate Bowl', 'Halfpipe Hustle', 'Boardwalk', 'Sunset Pier'] }
+  ];
+  var NC_LAP = /^neon-circuit-lap(\d+)$/;
+  function ncLap(k) { var m = NC_LAP.exec(k || ''); return m ? +m[1] : -1; }
+  function lapFmt(s) {
+    var t = 1e6 / Math.max(1, Number(s)), m = Math.floor(t / 60), x = t - m * 60;
+    return m + ':' + (x < 10 ? '0' : '') + x.toFixed(2);
+  }
   function tabParts(k, base) {
+    var li = ncLap(k);
+    if (li >= 0) { var cup = NC_CUPS[li >> 2]; return cup ? { g: cup.name, s: cup.tracks[li & 3] } : { g: 'Hot Laps', s: 'Circuit ' + (li + 1) }; }
     var l = tabLabel(k, base), i = l.indexOf(' · ');
     return i < 0 ? { g: '', s: l } : { g: l.slice(0, i), s: l.slice(i + 3) };
   }
@@ -271,6 +291,7 @@
   function fmtFor(k) {
     if (k && DAILY_META[k] && DAILY_META[k].fmt) return DAILY_META[k].fmt;
     if (/^tracks_(?!fs_)/.test(k || '')) return timeFmt;
+    if (ncLap(k) >= 0) return lapFmt;
     return DSDA.fmt;
   }   // the main board's tab name where "Classic" is wrong
   var DAILY = {};       // board key -> /api/board/leaderboard body
@@ -405,7 +426,8 @@
     st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active], st.active);
     var stats = (ALL[st.active] && ALL[st.active].stats) || {};
     var sv = stats.saves || 0, pl = stats.players || 0;
-    st.el.querySelector('.cab-f').textContent = sv + (sv === 1 ? ' save' : ' saves') + ' · ' + pl + (pl === 1 ? ' player' : ' players') +
+    st.el.querySelector('.cab-f').textContent = (ncLap(st.active) >= 0 ? 'best single lap · ' : '') +
+      sv + (sv === 1 ? ' save' : ' saves') + ' · ' + pl + (pl === 1 ? ' player' : ' players') +
       (DAILY_META[st.active] ? ' today' : '');
     refreshMore(base);
   }
@@ -424,6 +446,10 @@
     for (i = 0; i < tabs.length; i++) {
       tabs[i].classList.toggle('active', tabs[i].getAttribute('data-board') === k);
       if (st.grouped) tabs[i].hidden = tabs[i].getAttribute('data-grp') !== g;
+    }
+    if (st.grouped) {
+      var navs = st.el.querySelectorAll('.tabs[role="tablist"]');
+      for (i = 0; i < navs.length; i++) navs[i].hidden = navs[i].querySelectorAll('.tab[data-board]:not([hidden])').length < 2;
     }
     var gs = st.el.querySelectorAll('.tab[data-group]');
     for (i = 0; i < gs.length; i++) gs[i].classList.toggle('active', gs[i].getAttribute('data-group') === g);
@@ -453,7 +479,7 @@
     if (!st || !st.boards.length) return base;
     var best = null, bestN = -1;
     for (var i = 0; i < st.boards.length; i++) {
-      if (DAILY_META[st.boards[i]]) continue;          // today's Daily is never the all-time champ board
+      if (DAILY_META[st.boards[i]] || ncLap(st.boards[i]) >= 0) continue;   // today's Daily / a hot-lap board is never the champ board
       var n = (ALL[st.boards[i]] && ALL[st.boards[i]].stats && ALL[st.boards[i]].stats.saves) || 0;
       if (n > bestN) { bestN = n; best = st.boards[i]; }
     }
@@ -506,7 +532,13 @@
     // Group /api/board/all keys by base, skipping the SHARED skip list
     // (DSDA.champs.skip — the same object the champ watch reads).
     var groups = {};
+    // Neon Circuit: all 16 hot-lap boards, even ones nobody has set a lap on yet
+    if (DSDA.CABINETS['neon-circuit']) {
+      groups['neon-circuit'] = [];
+      for (var li = 0; li < NC_CUPS.length * 4; li++) groups['neon-circuit'].push('neon-circuit-lap' + li);
+    }
     Object.keys(ALL).forEach(function (k) {
+      if (ncLap(k) >= 0) return;                         // seeded above
       if (DSDA.champs.skip[k] || DAILY_META[k]) return;
       var i = k.indexOf('_');
       var base = i < 0 ? k : k.slice(0, i);
@@ -516,6 +548,8 @@
       groups[b].sort(function (x, y) {
         if (x === b) return -1;
         if (y === b) return 1;
+        var lx = ncLap(x), ly = ncLap(y);
+        if (lx >= 0 || ly >= 0) return lx < 0 ? -1 : ly < 0 ? 1 : lx - ly;   // hot laps in circuit order, after the score boards
         return x < y ? -1 : 1;
       });
     });
@@ -612,7 +646,7 @@
         state[c.id].grouped = grouped;
         if (grouped) {
           glist.sort(function (a, b) { return a === '' ? -1 : b === '' ? 1 : 0; });   // un-prefixed group first
-          html += '<nav class="tabs tabs-grp" aria-label="Mode">';
+          html += '<nav class="tabs tabs-grp' + (glist.length > 3 ? ' many' : '') + '" aria-label="Mode">';
           glist.forEach(function (g) {
             html += '<button class="tab" type="button" data-group="' + esc(g) + '">' + esc(g || GROUP_LABEL[c.id] || 'Main') + '</button>';
           });
