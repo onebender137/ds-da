@@ -518,6 +518,7 @@
         window.DSDA.toast('\u23f3', 'BOARD LIMIT HIT', 'Too many posts this hour \u2014 try again in ~' + mins + ' min', true, 5200);
     } catch (e) {}
   }
+  var INFLIGHT = {};   // board id -> score currently being posted (v20)
   (function () {
     var orig = window.fetch;
     if (typeof orig !== 'function' || orig.__dsdaBoard) return;
@@ -529,14 +530,16 @@
           var body = init && init.body;
           var tries = init && typeof init.__dsdaRetry === 'number' ? init.__dsdaRetry + 1 : 0;
           var gateBoard = '', gateScore = 0;
+          var settle = function () { if (gateBoard && INFLIGHT[gateBoard] === gateScore) delete INFLIGHT[gateBoard]; };
           var watch = function (r) {
+            settle();
             if (r && r.status === 429) { rateToast(r); stashPending(url, body, r, tries); }
             else if (r && (r.status >= 500 || r.status === 403)) { offlineToast(); stashPending(url, body, null, tries); }
             // v17: the PB only moves once the board has really taken the round
             else if (r && r.ok && gateBoard) liftBoardBest(gateBoard, gateScore);
             return r;
           };
-          var fail = function (e) { offlineToast(); stashPending(url, body, null, tries); throw e; };
+          var fail = function (e) { settle(); offlineToast(); stashPending(url, body, null, tries); throw e; };
           var t = tok();
           if (t) {
             // Member board gate: a round that doesn't beat the personal best
@@ -546,7 +549,7 @@
               var s = j ? Math.trunc(+j.score || 0) : 0;
               var g = j && typeof j.game === 'string' ? j.game : '';
               if (g && s > 0) {
-                if (s <= boardBest(g)) {
+                if (s <= boardBest(g) || s <= (INFLIGHT[g] || 0)) {
                   // Honest dedupe: the round is NOT posted, but the cabinet must
                   // say so — read `deduped` from the body (or the X-DSDA-Dedup
                   // header) and show "Personal best stands", not "on the board ✓".
@@ -556,6 +559,7 @@
                   ));
                 }
                 gateBoard = g; gateScore = s;   // lifted in watch() on a real 200 (v17)
+                INFLIGHT[g] = Math.max(INFLIGHT[g] || 0, s);   // v20: same round twice in flight -> one post
               }
             } catch (e) {}
           }

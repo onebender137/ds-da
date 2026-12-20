@@ -135,7 +135,8 @@
 // v114: ⚔ BEAT IT on hall champ posts (arcade-social v36 beatLink, shoutbox v6).
 // v115: ⚔ BEAT IT lap-time challenges (lt=1) — Neon Circuit hot laps + TRACK MX Time
 //       Trial judged in-cabinet (arcade-social v37, tracks game.js v18).
-const CACHE = 'dsda-arcade-v115';
+// v116: arcade-account.js v20 — member gate also blocks a 2nd post of a score already in flight (double board rows).
+const CACHE = 'dsda-arcade-v116';
 const CORE = [
   './',
   './manifest.webmanifest',

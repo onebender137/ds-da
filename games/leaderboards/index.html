@@ -379,8 +379,18 @@
     var m = k.slice(base.length + 1);
     return m.charAt(0).toUpperCase() + m.slice(1);
   }
+  // Exact double posts (same player, same score — two posts that raced the
+  // Worker before the Dec 20 2026 in-flight guards) show once.
+  function uniqTop(top) {
+    var seen = {}, out = [];
+    for (var i = 0; i < (top || []).length; i++) {
+      var r = top[i], key = (r.a || r.h || r.n || '?') + '|' + r.s;
+      if (seen[key]) continue; seen[key] = 1; out.push(r);
+    }
+    return out;
+  }
   function rowsHtml(board, k) {
-    var top = (board && board.top) || [];
+    var top = uniqTop(board && board.top);
     var f = fmtFor(k);
     if (!top.length) return '<li class="empty">No scores yet. Be the first!</li>';
     var html = '';
@@ -401,7 +411,7 @@
     var st = state[base];
     var board = ALL[st.active];
     if (SCOPE === 'friends') { var fc = FCACHE[st.active]; board = fc && fc.data; }
-    var top = (board && board.top) || [];
+    var top = uniqTop(board && board.top);
     var more = st.el.querySelector('.more');
     if (!top.length) { more.hidden = true; return; }
     var visible = st.el.classList.contains('expanded') ? top.length : (isMobile() ? 3 : 5);
