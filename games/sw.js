@@ -130,7 +130,9 @@
 //       (arcade-social.js v33 everywhere).
 // v111: Neon Circuit pad layout v2 — RT gas, A missile, X turbo, Y camera, B drift,
 //       RB oil (gamepad.js v45 everywhere).
-const CACHE = 'dsda-arcade-v112';
+// v113: shoutbox champ posts read as board name + lap time (arcade-social v35
+//       prettyShout/fmtScore, shoutbox v5, guide-overlay v9 via gamepad v46).
+const CACHE = 'dsda-arcade-v113';
 const CORE = [
   './',
   './manifest.webmanifest',

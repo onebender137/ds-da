@@ -169,7 +169,9 @@
       var nm = el('a', 'nm', p.handle || 'player'); nm.href = '/account/?player=' + encodeURIComponent(p.account_id || '');
       row.appendChild(nm);
     }
-    var tx = el('span'); fillText(tx, String(p.text || '')); row.appendChild(tx);
+    var txt = String(p.text || '');
+    if (p.is_system) try { txt = DSDA.champs.prettyShout(txt); } catch (e) {}   // raw board id + score -> board name + time
+    var tx = el('span'); fillText(tx, txt); row.appendChild(tx);
     row.appendChild(el('span', 'tm', ago(p.created_at)));
     // ⋯ menu: report (signed in, not your own, not system) + admin tools
     var canReport = !!(me && !mine && !p.is_system), admin = !!(me && me.is_admin);

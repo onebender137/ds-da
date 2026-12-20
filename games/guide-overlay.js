@@ -256,7 +256,9 @@
       d.shout.slice(0, HALL_N).reverse().forEach(function (p) {
         var row = el('div', 'gd-sh' + (p.is_system ? ' sys' : ''));
         if (!p.is_system) row.appendChild(el('span', 'nm', p.handle || 'player'));
-        row.appendChild(document.createTextNode(String(p.text || '')));
+        var txt = String(p.text || '');
+        if (p.is_system) try { txt = DSDA.champs.prettyShout(txt); } catch (e) {}
+        row.appendChild(document.createTextNode(txt));
         row.appendChild(el('span', 'tm', ago(p.created_at)));
         box.appendChild(row);
       });

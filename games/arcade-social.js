@@ -575,13 +575,40 @@
     overpressure: 'Overpressure', breeze: 'Breeze', storm: 'Storm', journey: '' };
   // TRACK MX (2026-12-18): per-track board names (Time Trial + freestyle).
   Object.assign(MODE_LABEL, { pine:'Pine Valley', canyon:'Red Canyon', stadium:'Night Stadium', hollow:'Muddy Hollow', coast:'Surf Sands', fs_pine:'Freestyle · Pine Valley', fs_canyon:'Freestyle · Red Canyon', fs_stadium:'Freestyle · Night Stadium', fs_hollow:'Freestyle · Muddy Hollow', fs_coast:'Freestyle · Surf Sands' });
+  // Neon Circuit hot-lap boards (neon-circuit-lap0..15) — names MUST match TRACKS in games/neon-circuit
+  var NC_LAP_NAMES = ['Backyard Boulevard', 'Poolside Eight', 'Garden Serpentine', 'Midnight Finale', 'Couch Climb', 'Kitchen Jump', 'Garage Drop', 'Rug Run',
+    'Halo Loop', 'Night Market', 'The Gauntlet', 'Void Jump', 'Skate Bowl', 'Halfpipe Hustle', 'Boardwalk', 'Sunset Pier'];
   function boardName(id) {
+    var lm = /^neon-circuit-lap(\d+)$/.exec(String(id));
+    if (lm) return 'Neon Circuit · ' + (NC_LAP_NAMES[+lm[1]] || 'Circuit ' + (+lm[1] + 1)) + ' hot lap';
     var i = String(id).indexOf('_'), base = i < 0 ? id : id.slice(0, i), mode = i < 0 ? '' : id.slice(i + 1);
     var name = CABINETS[base] || base;
     var lbl = mode ? (MODE_LABEL[mode] !== undefined ? MODE_LABEL[mode] : mode.charAt(0).toUpperCase() + mode.slice(1)) : '';
     return lbl ? name + ' · ' + lbl : name;
   }
-  function boardEmoji(id) { var i = String(id).indexOf('_'); return EMOJI[i < 0 ? id : id.slice(0, i)] || '🕹️'; }
+  function boardEmoji(id) { if (/^neon-circuit-lap\d+$/.test(String(id))) return EMOJI['neon-circuit']; var i = String(id).indexOf('_'); return EMOJI[i < 0 ? id : id.slice(0, i)] || '🕹️'; }
+  // Score as the cabinet shows it: boards that store a time encoded as points
+  // (TRACK MX Time Trial = 600000 - ms; Neon Circuit hot laps = 1e6 / seconds)
+  // come back as a lap time, everything else as a plain number.
+  function clock(t) { var m = Math.floor(t / 60), x = t - m * 60; return m + ':' + (x < 10 ? '0' : '') + x.toFixed(2); }
+  function fmtScore(id, s) {
+    id = String(id); s = Number(s);
+    if (/^tracks_(?!fs_)/.test(id) && s > 0 && s <= 600000) return clock((600000 - s) / 1000);
+    if (/^neon-circuit-lap\d+$/.test(id) && s > 0) return clock(1e6 / s);
+    return fmt(s);
+  }
+  // Hall Shoutbox system posts carry the raw board id + raw score
+  // ("★ bender set a new record in neon-circuit-lap7 — 29704"); show them the way
+  // the boards do ("… in 🏁 Neon Circuit · Rug Run hot lap — 0:33.67"). Daily
+  // banners ("in today's myco-merge daily — 9443") get the cabinet name.
+  function prettyShout(text) {
+    text = String(text || '');
+    var m = /^(★ .+? (?:took #1|set a new record) in )(today's )?(\S+?)( daily)? — (\d+(?:\.\d+)?)$/.exec(text);
+    if (!m) return text;
+    if (m[2] && m[4]) return m[1] + "today's " + boardEmoji(m[3]) + ' ' + (CABINETS[m[3]] || m[3]) + ' daily — ' + fmt(m[5]);
+    if (m[2] || m[4]) return text;
+    return m[1] + boardEmoji(m[3]) + ' ' + boardName(m[3]) + ' — ' + fmtScore(m[3], m[5]);
+  }
   function champMuted() { try { return localStorage.getItem(CHAMP_MUTE) === '1'; } catch (e) { return false; } }
   function isMe(e) {
     try {
@@ -641,7 +668,7 @@
   }
   var champs = {
     skip: CHAMP_SKIP, // SHARED skip list — the leaderboards page and the champ watch read the same object
-    poll: champPoll, last: function () { return champLast; }, boardName: boardName, boardEmoji: boardEmoji, isMe: isMe,
+    poll: champPoll, last: function () { return champLast; }, boardName: boardName, boardEmoji: boardEmoji, fmtScore: fmtScore, prettyShout: prettyShout, isMe: isMe,
     skipped: function (id) { return !!CHAMP_SKIP[id]; }, // legacy / hidden boards — the hall ticker skips them too
     muted: champMuted,
     mute: function (on) { try { on ? localStorage.setItem(CHAMP_MUTE, '1') : localStorage.removeItem(CHAMP_MUTE); } catch (e) {} return champMuted(); }
