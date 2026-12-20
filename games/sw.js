@@ -133,7 +133,9 @@
 // v113: shoutbox champ posts read as board name + lap time (arcade-social v35
 //       prettyShout/fmtScore, shoutbox v5, guide-overlay v9 via gamepad v46).
 // v114: ⚔ BEAT IT on hall champ posts (arcade-social v36 beatLink, shoutbox v6).
-const CACHE = 'dsda-arcade-v114';
+// v115: ⚔ BEAT IT lap-time challenges (lt=1) — Neon Circuit hot laps + TRACK MX Time
+//       Trial judged in-cabinet (arcade-social v37, tracks game.js v18).
+const CACHE = 'dsda-arcade-v115';
 const CORE = [
   './',
   './manifest.webmanifest',

@@ -3044,7 +3044,12 @@ function showResults(){if(NET.racing){netShowResults();return}
  if(cars[0].best)postLap(Game.track,cars[0].best);
  const member=memberHandle();$("initsInput").parentElement.style.display=member?"none":"";
  if(member){if(sc)postScore(sc)}else if(sc&&pb&&getInits())postScore(sc);
- const CH=Game.challenge;if(CH){const won=sc>CH.s;$("resultMsg").textContent="🎯 "+(won?"YOU BEAT "+CH.n+"! ":CH.n+" STILL LEADS · ")+sc.toLocaleString()+" vs "+CH.s.toLocaleString()+(won?" — send it back":" — run it back");
+ const CH=Game.challenge;
+ if(CH&&CH.lap){const b=cars[0].best,won=b>1&&b<CH.lap-.0005;
+  $("resultMsg").textContent="🎯 "+(won?"YOU BEAT "+CH.n+"'S HOT LAP! "+timef(b)+" vs "+timef(CH.lap)+" — the hall will hear about it":b>1?CH.n+" STILL HOLDS IT · "+timef(b)+" vs "+timef(CH.lap)+" — short by "+(b-CH.lap).toFixed(2)+"s":"NO CLEAN LAP — run it back");
+  $("resultMsg").style.color=won?"var(--green)":"var(--amber)";$("retryBtn").style.display="";$("retryBtn").textContent="↻ Run it back";
+  if(won)try{DSDA.badge('giant-slayer')}catch(e){}}
+ else if(CH){const won=sc>CH.s;$("resultMsg").textContent="🎯 "+(won?"YOU BEAT "+CH.n+"! ":CH.n+" STILL LEADS · ")+sc.toLocaleString()+" vs "+CH.s.toLocaleString()+(won?" — send it back":" — run it back");
   $("resultMsg").style.color=won?"var(--green)":"var(--amber)";$("retryBtn").style.display="";$("retryBtn").textContent="↻ Run it back"}else $("resultMsg").style.color="";
 }
 /* results screen: NEXT RACE goes straight to the grid, GARAGE stops to shop first */
@@ -3474,13 +3479,19 @@ const STYLE_NAME={buggy:"BUGGY",truck:"STADIUM TRUCK",touring:"TOURING"};
 function statBarsHTML(){const st=stats(),bar=(n,v)=>`<div class="bar"><span>${n}</span><i><b style="width:${Math.round(clamp(v,0,1)*100)}%"></b></i></div>`;
  return bar("TOP SPEED",(st.max-24)/15)+bar("ACCEL",(st.accel-14)/14)+bar("GRIP",(st.lat-17)/10)+bar("HANDLING",(st.turn*st.grip-20)/16)+bar("BOOST",(st.turboDur-1.2)/1.2)}
 /* ---- friend challenges: ?vs=CJR-5663&t=9&df=1 lands you on that exact race ---- */
+/* ---- ⚔ BEAT IT hot laps (Dec 20 2026): ?vs=ANG-29704&t=7&lt=1 = beat that player's best
+   lap on circuit 7. Your difficulty stays yours (a lap is a lap, like the hot-lap board);
+   judged on your best lap of the race. arcade-social leaves lt=1 challenges to us. ---- */
 function incomingChallenge(){const C=window.DSDA&&window.DSDA.challenge;if(!C||!C.q)return null;const t=+C.q.t,df=+C.q.df;
- if(!(t>=0&&t<TRACKS.length))return null;return{n:C.n,s:C.s,t,df:df>=0&&df<=2?df:1}}
+ if(!(t>=0&&t<TRACKS.length))return null;
+ if(C.q.lt){const lap=lapSec(C.s);return lap>1?{n:C.n,s:C.s,t,df:save.diff,lap}:null}
+ return{n:C.n,s:C.s,t,df:df>=0&&df<=2?df:1}}
+const chalTxt=C=>C.lap?"🎯 BEAT "+C.n+"'S HOT LAP · "+timef(C.lap):"🎯 BEAT "+C.n+" · "+C.s.toLocaleString();
 function startChallenge(){const C=incomingChallenge();if(!C)return;
  if(Game.chPrevDiff==null)Game.chPrevDiff=save.diff;save.diff=C.df;Game.challenge=C;
  Game.quick=true;Game.track=C.t;Game.round=1;resetRace(C.t);setState("countdown");$("cdNum").textContent="3";
- document.querySelectorAll("#lights i").forEach(i=>i.className="");toast("🎯 BEAT "+C.n+" · "+C.s.toLocaleString(),"gold");
- track('game_start',{mode:'challenge',track:TRACKS[C.t].name});focusCanvas()}
+ document.querySelectorAll("#lights i").forEach(i=>i.className="");toast(chalTxt(C),"gold");
+ track('game_start',{mode:C.lap?'beat_lap':'challenge',track:TRACKS[C.t].name});focusCanvas()}
 // a challenge borrows the friend's difficulty for that race only
 function endChallenge(){if(Game.chPrevDiff!=null){save.diff=Game.chPrevDiff;Game.chPrevDiff=null;persist()}Game.challenge=null}
 function renderTitle(){
@@ -3497,7 +3508,7 @@ function renderTitle(){
  cupArm=-1;$("cupHint").textContent=CUPS.filter((_,i)=>cupUnlocked(i)).length>1?"tap a cup to switch":"win a cup to open the next";
  wipeArm=false;
  const C=incomingChallenge(),cb=$("chalBtn");
- if(C){cb.style.display="";cb.innerHTML="🎯 BEAT "+C.n+" · "+C.s.toLocaleString()+"<small>"+TRACKS[C.t].name+" · "+DIFFS[C.df]+"</small>"}else cb.style.display="none";
+ if(C){cb.style.display="";cb.innerHTML=chalTxt(C)+"<small>"+TRACKS[C.t].name+(C.lap?" · best lap of the race":" · "+DIFFS[C.df])+"</small>"}else cb.style.display="none";
  const nt=TRACKS[globalTrack()];
  $("contLbl").textContent=run?"▶ CONTINUE":"▶ START CHAMPIONSHIP";
  $("contTag").innerHTML=run?CUPS[cu].name+" · RACE "+((save.track|0)+1)+" OF 4 · "+nt.name+"<br><i>"+money(save.money)+"</i> BANK · CHASSIS "+("◆".repeat(Math.max(0,save.lives))||"—")
@@ -3763,7 +3774,7 @@ if(/[?&]test=1/.test(location.search))window.__G={
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=36"></script>
+  <script src="../arcade-social.js?v=37"></script>
   <script src="../../radio/radio.js?v=21"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;

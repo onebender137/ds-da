@@ -257,6 +257,17 @@ const player = racers[0];
 let T = null, W = null, trackDef = null;
 let selTrack = localStorage.getItem('tracks:track') || 'pine'; if (!TRACKS.some(t => t.id === selTrack)) selTrack = 'pine';
 grandfather(); if (trackLock(loadProg(), selTrack)) selTrack = 'pine';
+// ⚔ BEAT IT (Dec 20 2026): ?vs=ANG-439992&trk=pine&lt=1 from a hall champ post = beat that
+// player's Time Trial time on that track. Board points are 600000 - ms, so the target is
+// fromPoints(s). arcade-social leaves lt=1 challenges to the cabinet (no score card/verdict).
+const BEAT = (() => {
+  try {
+    const C = window.DSDA && DSDA.challenge;
+    if (!C || !C.q || !C.q.lt || !TRACKS.some(t => t.id === C.q.trk)) return null;
+    const t = fromPoints(C.s); return t > 1 && t < 600 ? { n:C.n, track:C.q.trk, t } : null;
+  } catch (e){ return null; }
+})();
+if (BEAT){ if (trackLock(loadProg(), BEAT.track)) BEAT.locked = true; else selTrack = BEAT.track; }
 const keyFor = (k) => `tracks:${k}:v4:${trackDef.id}`;
 let bestTT = 0, bestSplits = [], ghostRec = null;
 const bestFS = (id = trackDef.id) => parseInt(localStorage.getItem('tracks:fs:v1:' + id) || '0', 10) || 0;
@@ -935,6 +946,11 @@ function finishRun(){
   } else if (R.mode === 'tt' && !career){
     const M = trackDef.medals, nx = t > M.bronze ? 'bronze' : t > M.silver ? 'silver' : t > M.gold ? 'gold' : null;
     if (nx) tk.innerHTML = `<b>${(t - M[nx]).toFixed(2)}s</b> OFF ${nx.toUpperCase()}`;
+    if (BEAT && !R.cheated && trackDef.id === BEAT.track){
+      const won = t < BEAT.t - 0.0005;
+      tk.innerHTML = won ? `🎯 <b>YOU BEAT ${BEAT.n}!</b> ${fmt(t)} vs ${fmt(BEAT.t)}` : `🎯 <b>${BEAT.n}</b> STILL HOLDS IT · ${fmt(BEAT.t)} — <b>${(t - BEAT.t).toFixed(2)}s</b> SHORT`;
+      if (won) try { DSDA.badge('giant-slayer'); } catch (e){}
+    }
   }
   $('sumHead').textContent = h.big;
   fin = { t:0, tier:h.tier, shown:false };
@@ -1087,6 +1103,7 @@ function refreshMenu(){
   $('careerBtn').innerHTML = `<span class="cbIco">🏁</span><span class="cbTxt"><b>${cl.big}</b><small>${cl.small}</small></span><span class="cbStars">${cl.stars}</span>`;
   $('champBtn').classList.toggle('locked', TRACKS.some(t => trackLock(pr, t.id)));
   $('diffBtn').textContent = 'RIVALS: ' + diff;
+  { const on = BEAT && !BEAT.locked && selTrack === BEAT.track; $('ttBtn').textContent = on ? '🎯 BEAT ' + BEAT.n + ' · ' + fmt(BEAT.t) : '⏱ TIME TRIAL'; $('ttBtn').classList.toggle('primary', !!on); }
   $('garBtn').textContent = '🏍 GARAGE · ' + fmtCr(loadProg().cr);
   { const w = settings.weather || 'auto', ew = effWeather('race'); $('wxBtn').textContent = (ew === 'rain' ? '🌧 ' : '☀ ') + 'WEATHER: ' + w.toUpperCase() + (THEMES[trackDef.theme].indoor ? ' (INDOOR)' : w === 'auto' ? ' (' + ew.toUpperCase() + ')' : ''); }
   document.querySelectorAll('.tcard').forEach(b => {
@@ -1838,6 +1855,7 @@ window.__track = {
 applyLook();
 buildMenu();
 loadTrack(selTrack);
+if (BEAT) setTimeout(() => toast(BEAT.locked ? '🔒 ' + BEAT.n + "'S TRACK IS STILL LOCKED IN CAREER" : '🎯 ' + BEAT.n + ' CHALLENGED YOU · BEAT ' + fmt(BEAT.t) + ' IN TIME TRIAL'), 1200);
 startDemo();
 refreshMenu(); refreshKeyLabels();
 showLoading(false);

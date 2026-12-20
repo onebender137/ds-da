@@ -360,7 +360,7 @@
     try { cabinetBadges(game, score || 0, lvl, params || {}); } catch (e) {}
     // challenge verdict
     var sameQ = !(CH && CH.q && params.challenge_q) || Object.keys(CH.q).every(function (k) { return String(params.challenge_q[k]) === String(CH.q[k]); });
-    if (CH && score != null && game === gameIdFromPath() && sameQ) {
+    if (CH && !(CH.q && CH.q.lt) && score != null && game === gameIdFromPath() && sameQ) {
       if (score > CH.s) { toast('🗡️', 'YOU BEAT ' + CH.n + '!', fmt(score) + ' vs ' + fmt(CH.s) + ' — send it back to them', false, 5200); badge('giant-slayer'); }
       else toast('🎯', CH.n + ' STILL LEADS', 'Short by ' + fmt(CH.s - score) + ' — run it back', true, 4200);
     }
@@ -528,7 +528,7 @@
 
   /* ---------------- challenge card on arrival ---------------- */
   function showChallengeCard() {
-    if (!CH) return;
+    if (!CH || (CH.q && CH.q.lt)) return;   // lap-time challenge: the cabinet shows its own card (a lap, not a score)
     var game = gameIdFromPath(); if (!CABINETS[game]) return;
     setTimeout(function () { toast('🎯', CH.n + ' CHALLENGED YOU', 'Beat ' + fmt(CH.s) + ' on ' + CABINETS[game] + (CH.label ? ' — ' + CH.label : '') + (CH.day ? ' — Daily #' + dayNumber(CH.day) : ''), true, 6500); }, 900);
   }
@@ -604,8 +604,8 @@
   // ⚔ BEAT IT (Dec 20 2026): a champ/record post in the hall -> a ?vs= challenge
   // link onto the same board (the arrival card + "YOU BEAT …" verdict already
   // work on every cabinet). null = no button: not a champ post, your own post,
-  // yesterday's daily, or a time board (Neon Circuit hot laps / TRACK MX Time
-  // Trial — those need an in-game lap target first; phase 2).
+  // yesterday's daily. Time boards (Neon Circuit hot laps / TRACK MX Time
+  // Trial get a lap-time challenge, lt=1, that the cabinet judges on your best lap).
   var PLAY_PATH = { popper: '/games/popper/machine-elves.html' };
   function beatLink(post) {
     try {
@@ -614,8 +614,12 @@
       if (!m) return null;
       var who = m[1], key = m[3], score = m[5], me = member();
       if (me && me.toLowerCase() === who.toLowerCase()) return null;
-      if (/^tracks_(?!fs_)/.test(key) || /^neon-circuit-lap\d+$/.test(key)) return null;
       var q = 'vs=' + encodeURIComponent(who + '-' + score);
+      // time boards: a lap-time challenge (lt=1) the cabinet judges itself on your best lap
+      var lm = /^neon-circuit-lap(\d+)$/.exec(key);
+      if (lm) return '/games/neon-circuit/?' + q + '&t=' + lm[1] + '&lt=1';
+      var tm = /^tracks_(?!fs_)([a-z]{1,12})$/.exec(key);
+      if (tm) return '/games/tracks/?' + q + '&trk=' + tm[1] + '&lt=1';
       if (m[2] && m[4]) {                                  // daily banner: today's only
         if (!CABINETS[key]) return null;
         var day = dayKey(new Date(Number(post.created_at) || Date.now()));
