@@ -139,7 +139,10 @@
 // v117: Neon Circuit hall card + og image re-shot after the realism overhaul (Backyard Boulevard).
 // v118: 137 cabinet — daily numbers (gamepad.js v57: 137 CABS, arcade-social.js
 //       v38: 137 name + emoji, hub/hall cards, featured slot, sitemap entry).
-const CACHE = 'dsda-arcade-v118';
+// v119: 137 end card — "← Back to DSDA Arcade" link under the Practice/Close
+//       row (pad-focusable like the start card's), so a locked daily can't
+//       strand you in the cabinet (gamepad.js v57, arcade-social.js v38).
+const CACHE = 'dsda-arcade-v119';
 const CORE = [
   './',
   './manifest.webmanifest',
