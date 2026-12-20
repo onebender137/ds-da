@@ -97,8 +97,16 @@
       html.dark .play { color: #d4a937; border-color: #d4a937; }
       .play:hover { background: rgba(184, 134, 11, 0.12); }
 
-      .tabs { display: flex; gap: 6px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; }
-      .tabs::-webkit-scrollbar { display: none; }
+      /* tabs WRAP (no hidden sideways scroll — on desktop there was no way to reach
+         the boards past the card's edge). Cabinets whose boards are "Mode · Track"
+         (TRACK MX) get two rows: a mode switch, then that mode's tracks. */
+      .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+      .tab[hidden] { display: none; }
+      .tabs-grp { gap: 0; padding-bottom: 8px; }
+      .tabs-grp .tab { border-radius: 0; margin-left: -1px; padding: 6px 14px; letter-spacing: 0.5px; text-transform: uppercase; font-size: 11px; }
+      .tabs-grp .tab:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
+      .tabs-grp .tab:last-child { border-radius: 0 999px 999px 0; }
+      .tabs-grp + .tabs { padding-top: 0; }
       .tab { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--line, #e2ddd2); border-radius: 999px;
         background: transparent; color: var(--muted, #6b7280); font: 600 12px 'Inter', sans-serif; cursor: pointer; }
       html.dark .tab { border-color: #1e3050; color: #93a0b4; }
@@ -247,7 +255,24 @@
   // Each cabinet with a public Daily (DSDADailies.list, board: true) gets a
   // "Daily #N" tab read from the public per-board endpoint — the same read the
   // hall's 📅 sheet makes. No Worker change. Board key: <cabinet>-dYYYYMMDD.
-  var BASE_LABEL = { 'myco-merge': 'Arcade' };   // the main board's tab name where "Classic" is wrong
+  var BASE_LABEL = { 'myco-merge': 'Arcade' };
+  // name of the "no · prefix" group when a cabinet's boards split into Mode · Track
+  var GROUP_LABEL = { tracks: 'Time Trial' };
+  function tabParts(k, base) {
+    var l = tabLabel(k, base), i = l.indexOf(' · ');
+    return i < 0 ? { g: '', s: l } : { g: l.slice(0, i), s: l.slice(i + 3) };
+  }
+  // per-board score format: TRACK MX Time Trial boards store POINTS_MAX(600000) - ms,
+  // so the raw number (e.g. 439,992) is really a lap time (2:40.01)
+  function timeFmt(s) {
+    var t = (600000 - Number(s)) / 1000; if (!(t >= 0)) return DSDA.fmt(s);
+    return t >= 60 ? Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0') : t.toFixed(2);
+  }
+  function fmtFor(k) {
+    if (k && DAILY_META[k] && DAILY_META[k].fmt) return DAILY_META[k].fmt;
+    if (/^tracks_(?!fs_)/.test(k || '')) return timeFmt;
+    return DSDA.fmt;
+  }   // the main board's tab name where "Classic" is wrong
   var DAILY = {};       // board key -> /api/board/leaderboard body
   var DAILY_META = {};  // board key -> DSDADailies entry (live cabinets with a board only)
   var DAILY_DAY = '', DAILY_AT = 0;
@@ -315,7 +340,7 @@
   }
   function rowsHtml(board, k) {
     var top = (board && board.top) || [];
-    var f = (k && DAILY_META[k] && DAILY_META[k].fmt) || DSDA.fmt;
+    var f = fmtFor(k);
     if (!top.length) return '<li class="empty">No scores yet. Be the first!</li>';
     var html = '';
     for (var i = 0; i < top.length; i++) {
@@ -388,9 +413,33 @@
     var st = state[base];
     if (st.boards.indexOf(k) < 0) return;
     st.active = k;
-    var tabs = st.el.querySelectorAll('.tab');
-    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-board') === k);
+    markTabs(base);
     renderBoard(base);
+  }
+  // active tab + (grouped cabinets) the active mode and only that mode's tracks
+  function markTabs(base) {
+    var st = state[base], k = st.active, g = null;
+    var tabs = st.el.querySelectorAll('.tab[data-board]');
+    for (var i = 0; i < tabs.length; i++) if (tabs[i].getAttribute('data-board') === k) g = tabs[i].getAttribute('data-grp');
+    for (i = 0; i < tabs.length; i++) {
+      tabs[i].classList.toggle('active', tabs[i].getAttribute('data-board') === k);
+      if (st.grouped) tabs[i].hidden = tabs[i].getAttribute('data-grp') !== g;
+    }
+    var gs = st.el.querySelectorAll('.tab[data-group]');
+    for (i = 0; i < gs.length; i++) gs[i].classList.toggle('active', gs[i].getAttribute('data-group') === g);
+    if (st.grouped && g !== null) (st.lastIn = st.lastIn || {})[g] = k;
+  }
+  // mode click: back to the track you last viewed in that mode, else its busiest board
+  function pickInGroup(base, g) {
+    var st = state[base];
+    if (st.lastIn && st.lastIn[g]) return st.lastIn[g];
+    var best = null, bestN = -1;
+    st.boards.forEach(function (k) {
+      if (tabParts(k, base).g !== g) return;
+      var n = (ALL[k] && ALL[k].stats && ALL[k].stats.saves) || 0;
+      if (n > bestN) { bestN = n; best = k; }
+    });
+    return best;
   }
   function mainBoardOf(base) {
     var st = state[base];
@@ -420,10 +469,10 @@
   // Shared chip content: build() and the DSDA:boards in-place refresh both write
   // through this, so the two can't drift (the refresh used to put name+score in
   // .chip-s, wiping the champ name link ~60s after load).
-  function chipInner(t) {
+  function chipInner(t, k) {
     return {
       c: t ? ((t.a) ? '<a class="chip-a" href="/account/?player=' + encodeURIComponent(t.a) + '">' + esc(t.h || t.n) + '</a>' : esc(t.h || t.n)) : '—',
-      s: t ? DSDA.fmt(t.s) : ''
+      s: t ? fmtFor(k)(t.s) : ''
     };
   }
   function layoutChips() {
@@ -452,7 +501,7 @@
     // refresh / new cabinet) doesn't reset them.
     var prev = {};
     Object.keys(state).forEach(function (b) {
-      prev[b] = { active: state[b].active, expanded: !!(state[b].el && state[b].el.classList.contains('expanded')) };
+      prev[b] = { active: state[b].active, lastIn: state[b].lastIn, expanded: !!(state[b].el && state[b].el.classList.contains('expanded')) };
     });
     // Group /api/board/all keys by base, skipping the SHARED skip list
     // (DSDA.champs.skip — the same object the champ watch reads).
@@ -500,7 +549,7 @@
       chip.setAttribute('data-base', esc(c.id));
       // chip-ic (👑 + board emoji) · chip-n (cabinet) · chip-c (champ name link) · chip-s (score)
       // desktop = one inline row; phone (≤700px) = chip-n hidden, chip-c on line 1, chip-s line 2
-      var inner = chipInner(t);
+      var inner = chipInner(t, main);
       chip.innerHTML = '<span class="chip-ic" aria-hidden="true">👑 ' + DSDA.champs.boardEmoji(c.id) + '</span>' +
         '<span class="chip-n">' + esc(DSDA.CABINETS[c.id] || c.id) + '</span>' +
         '<span class="chip-c">' + inner.c + '</span>' +
@@ -557,9 +606,22 @@
       var html = '<header class="cab-h"><span class="cab-name">' + DSDA.champs.boardEmoji(c.id) + ' ' +
         esc(DSDA.CABINETS[c.id] || c.id) + '</span><a class="play" href="' + c.url + '">▶ PLAY</a></header>';
       if (boards.length > 1) {
+        var parts = {}, glist = [];
+        boards.forEach(function (k) { parts[k] = tabParts(k, c.id); if (glist.indexOf(parts[k].g) < 0) glist.push(parts[k].g); });
+        var grouped = glist.length > 1;
+        state[c.id].grouped = grouped;
+        if (grouped) {
+          glist.sort(function (a, b) { return a === '' ? -1 : b === '' ? 1 : 0; });   // un-prefixed group first
+          html += '<nav class="tabs tabs-grp" aria-label="Mode">';
+          glist.forEach(function (g) {
+            html += '<button class="tab" type="button" data-group="' + esc(g) + '">' + esc(g || GROUP_LABEL[c.id] || 'Main') + '</button>';
+          });
+          html += '</nav>';
+        }
         html += '<nav class="tabs" role="tablist">';
         boards.forEach(function (k) {
-          html += '<button class="tab" role="tab" type="button" data-board="' + esc(k) + '">' + esc(tabLabel(k, c.id)) + '</button>';
+          html += '<button class="tab" role="tab" type="button" data-board="' + esc(k) + '" data-grp="' + esc(parts[k].g) + '">' +
+            esc(grouped ? parts[k].s : tabLabel(k, c.id)) + '</button>';
         });
         html += '</nav>';
       }
@@ -568,9 +630,8 @@
       cardsEl.appendChild(el);
       state[c.id].el = el;
       if (state[c.id]._expanded) el.classList.add('expanded');
-      // mark the active tab
-      var tabs = el.querySelectorAll('.tab');
-      for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-board') === state[c.id].active);
+      if (prev[c.id] && prev[c.id].lastIn) state[c.id].lastIn = prev[c.id].lastIn;
+      markTabs(c.id);
       renderBoard(c.id);
     });
   }
@@ -578,6 +639,13 @@
   // ---- listeners: registered ONCE (outside build()) so a retry can't double them ----
   // card / tab clicks (delegated)
   cardsEl.addEventListener('click', function (e) {
+    var grp = e.target.closest('.tab[data-group]');
+    if (grp) {
+      var gb = grp.closest('.cab').getAttribute('data-base');
+      var pick = pickInGroup(gb, grp.getAttribute('data-group'));
+      if (pick) setActive(gb, pick);
+      return;
+    }
     var tab = e.target.closest('.tab');
     if (tab) {
       var card = tab.closest('.cab');
@@ -638,7 +706,7 @@
       if (chip) {
         // same markup as build(), via the shared helper — the old textContent
         // write put name+score in .chip-s and wiped the champ name link
-        var inner = chipInner(t);
+        var inner = chipInner(t, main);
         var c = chip.querySelector('.chip-c');
         var s = chip.querySelector('.chip-s');
         if (c) c.innerHTML = inner.c;
