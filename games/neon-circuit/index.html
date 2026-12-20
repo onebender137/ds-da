@@ -3354,7 +3354,8 @@ async function fetchLapBoard(i,fresh){const c=LAPC[i];if(c&&!fresh&&Date.now()-c
  let b=null;try{const r=await fetchT(BOARD_API+"/leaderboard?game="+encodeURIComponent(LAP_ID(i)),{cache:"no-store"});if(r.ok)b=await r.json()}catch(e){}
  LAPC[i]={t:Date.now(),b};return b}
 const lapWho=e=>e.h?String(e.h).replace(/[^a-z0-9_-]/gi,'')+'<span class="member-badge">◆</span>':cleanInits(e.n).padEnd(3,"?");
-function renderLapTop(el,b,n){if(!el)return;const top=b&&b.top;if(!b){el.innerHTML='<li class="empty">BOARD OFFLINE</li>';return}
+const uniqTop=t=>{const seen=new Set();return(t||[]).filter(e=>{const k=(e.a||e.h||e.n||"?")+"|"+e.s;if(seen.has(k))return false;seen.add(k);return true})};
+function renderLapTop(el,b,n){if(!el)return;const top=uniqTop(b&&b.top);if(!b){el.innerHTML='<li class="empty">BOARD OFFLINE</li>';return}
  if(!top||!top.length){el.innerHTML='<li class="empty">NO HOT LAPS YET — SET THE FIRST ONE</li>';return}
  const me=getInits();el.innerHTML=top.slice(0,n||10).map((e,i)=>`<li class="${me&&e.n===me?"you":""}"><span class="r">${i+1}.</span><span>${lapWho(e)}</span><span class="p">${timef(lapSec(e.s))}</span></li>`).join("")}
 async function showLapRec(i){const el=$("lapRec");if(!el)return;el.textContent="";const b=await fetchLapBoard(i);if(globalTrack()!==i||!b||!b.top||!b.top.length)return;
