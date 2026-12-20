@@ -276,6 +276,26 @@
     var t = 1e6 / Math.max(1, Number(s)), m = Math.floor(t / 60), x = t - m * 60;
     return m + ':' + (x < 10 ? '0' : '') + x.toFixed(2);
   }
+  // /api/board/all doesn't carry the hot-lap boards (not in the Worker's GAMES
+  // list), so each one is read from the public per-board endpoint when its tab
+  // is shown, cached 60 s, and folded back into ALL like the Daily boards.
+  var LAPS = {};   // board key -> { at, busy, done, data }
+  function mergeLaps() { if (!ALL) return; Object.keys(LAPS).forEach(function (k) { if (LAPS[k].data) ALL[k] = LAPS[k].data; }); }
+  function ensureLap(base, k) {
+    var c = LAPS[k];
+    if (c && (c.busy || Date.now() - c.at < 60000)) return;
+    LAPS[k] = { at: Date.now(), busy: true, done: !!(c && c.done), data: c ? c.data : null };
+    fetch('/api/board/leaderboard?game=' + encodeURIComponent(k), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (b) {
+        var ok = b && Array.isArray(b.top);
+        LAPS[k] = { at: Date.now(), busy: false, done: true, data: ok ? b : LAPS[k].data };
+        mergeLaps();
+        var st = state[base];
+        if (st && st.el && st.active === k && SCOPE !== 'friends') renderAll(base);
+      });
+  }
   function tabParts(k, base) {
     var li = ncLap(k);
     if (li >= 0) { var cup = NC_CUPS[li >> 2]; return cup ? { g: cup.name, s: cup.tracks[li & 3] } : { g: 'Hot Laps', s: 'Circuit ' + (li + 1) }; }
@@ -423,6 +443,15 @@
   // 60 s live refresh all come through here)
   function renderAll(base) {
     var st = state[base];
+    if (ncLap(st.active) >= 0) {
+      ensureLap(base, st.active);
+      if (!(LAPS[st.active] && LAPS[st.active].done)) {
+        st.el.querySelector('.rows').innerHTML = '<li class="empty">Loading hot laps…</li>';
+        st.el.querySelector('.cab-f').textContent = 'best single lap';
+        refreshMore(base);
+        return;
+      }
+    }
     st.el.querySelector('.rows').innerHTML = rowsHtml(ALL[st.active], st.active);
     var stats = (ALL[st.active] && ALL[st.active].stats) || {};
     var sv = stats.saves || 0, pl = stats.players || 0;
@@ -722,7 +751,7 @@
   window.addEventListener('DSDA:boards', function (e) {
     if (!e.detail || typeof e.detail !== 'object') return;
     ALL = Object.assign({}, e.detail);   // a copy: the Daily keys must not leak into arcade-social's champ watch object
-    mergeDaily();
+    mergeDaily(); mergeLaps();
     // new arcade day: the Daily tab changes board -> reload and rebuild;
     // otherwise re-read today's boards at most once a minute
     if (DAILY_DAY && DAILY_DAY !== DSDA.daily.key()) { loadDailies(build); return; }
@@ -759,7 +788,7 @@
       .then(function (data) { return dailies.then(function () { return data; }); })
       .then(function (data) {
         ALL = data || {};
-        mergeDaily();
+        mergeDaily(); mergeLaps();
         state = {};
         champEl.innerHTML = '';
         build();

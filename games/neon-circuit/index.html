@@ -3344,7 +3344,7 @@ function ghostPose(){const c=cars[0],g=GH.cur,st=Game.state;
    lap is posted as round(1e6 / seconds): 44.58 s -> 22,432. Shown back as a time. The
    arcade leaderboards page and champ toasts skip these keys (arcade-social.js CHAMP_SKIP). */
 const LAP_ID=i=>GAME_ID+"-lap"+i,lapPts=sec=>Math.round(1e6/sec),lapSec=pts=>1e6/Math.max(1,pts);
-const LAPC={};
+const LAPC={},LAP_BUSY={};
 async function fetchLapBoard(i,fresh){const c=LAPC[i];if(c&&!fresh&&Date.now()-c.t<60000)return c.b;
  let b=null;try{const r=await fetchT(BOARD_API+"/leaderboard?game="+encodeURIComponent(LAP_ID(i)),{cache:"no-store"});if(r.ok)b=await r.json()}catch(e){}
  LAPC[i]={t:Date.now(),b};return b}
@@ -3358,11 +3358,14 @@ async function showLapRec(i){const el=$("lapRec");if(!el)return;el.textContent="
    that circuit (any difficulty: a lap is a lap). Members post under their handle. */
 async function postLap(i,sec){
  if(!(sec>1)||!(i>=0&&i<TRACKS.length))return;const prev=save.lapPosted[i];if(prev&&sec>=prev-.0005)return;
+ // one post per circuit in flight: the results screen and postScore() both call this,
+ // and two posts racing the Worker fired the shoutbox record twice (Dec 20 2026)
  const inits=memberHandle()?DSDA.memberInits():getInits();if(!inits)return;
+ if(LAP_BUSY[i]&&sec>=LAP_BUSY[i]-.0005)return;LAP_BUSY[i]=sec;
  try{const r=await fetchT(BOARD_API+"/score",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initials:inits,score:lapPts(sec),secret:SCORE_SECRET,game:LAP_ID(i)})},6000);
   if(!r.ok)return;save.lapPosted[i]=sec;persist();uploadGhost(i,sec,inits);track('score_submit',{type:"HOTLAP",track:TRACKS[i].name});
   const b=await fetchLapBoard(i,true),top=(b&&b.top)||[],rk=top.findIndex(e=>Math.abs(lapSec(e.s)-sec)<.006&&(e.n===inits||memberHandle()));
-  if(rk>=0)toast("🔥 HOT LAP #"+(rk+1)+" · "+TRACKS[i].name,"gold")}catch(e){}}
+  if(rk>=0)toast("🔥 HOT LAP #"+(rk+1)+" · "+TRACKS[i].name,"gold")}catch(e){}finally{if(LAP_BUSY[i]===sec)delete LAP_BUSY[i]}}
 let boardTab="score",lapSel=0;
 function renderBoardLeft(){
  document.querySelectorAll("#boardTabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===boardTab));
