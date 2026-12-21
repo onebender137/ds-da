@@ -432,7 +432,7 @@ function setStatus(t){const el=$('runStatus');if(el)el.textContent=t;}
 
 /* ============================== CONSTANTS ============================== */
 const GRAV=-20,POWER=9.5,MAX_STRETCH=2.7,ANCHOR=new THREE.Vector3(-10,2.55,0);
-const SLING_X=-10,FIXED=1/60;
+const SLING_X=-10,FIXED=1/120;
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isTouch=('ontouchstart'in window)||navigator.maxTouchPoints>0;
 const NERD_TYPES={
@@ -676,6 +676,27 @@ const groundBody=new CANNON.Body({mass:0,shape:new CANNON.Plane(),material:pmGro
 groundBody.quaternion.setFromEuler(-Math.PI/2,0,0);groundBody.g={kind:'ground'};world.addBody(groundBody);
 function body2D(b){b.linearFactor.set(1,1,0);b.angularFactor.set(0,0,1);b.allowSleep=true;b.sleepSpeedLimit=.4;b.sleepTimeLimit=.55;return b;}
 
+/* --- world wake/sleep ---
+   cannon puts settled bodies to sleep one at a time and never wakes them when the
+   thing they rest on is REMOVED (or creeps out slowly), so smashing a computer used
+   to leave whoever sat on it hanging in mid-air. We sleep the battlefield as a whole
+   instead: any hit, blast or breakage thaws every body, and it only freezes again once
+   everything has been still for a while — which nothing in free fall ever is. */
+let thawed=false,calmT=0;
+function thaw(){
+  calmT=0;if(thawed)return;thawed=true;
+  for(const e of[...blocks,...bullies]){e.body.allowSleep=false;e.body.wakeUp();}
+}
+function freeze(){
+  thawed=false;calmT=0;
+  for(const e of[...blocks,...bullies]){const b=e.body;b.allowSleep=true;b.velocity.setZero();b.angularVelocity.setZero();b.sleep();}
+}
+function settleStep(){
+  if(!thawed)return;let still=true;
+  for(const e of[...blocks,...bullies])if(e.body.velocity.length()+Math.abs(e.body.angularVelocity.z)*.5>.14){still=false;break;}
+  if(!still)calmT=0;else if((calmT+=FIXED)>.7)freeze();
+}
+
 /* ============================== ENTITY BUILDERS ============================== */
 /* Geometry/material bookkeeping. Three.js never frees GPU resources on scene.remove(),
    so every retry used to leak a few hundred materials + geometries. cachedGeo marks the
@@ -893,7 +914,7 @@ let levelStartScore=0,bullyScore=0,nerdBonus=0,oneShot=false;
 const COMBO_WINDOW=1.8,COMBO_MULT=[1,1.5,2,3,4,5,6];
 let combo=0,comboT=0,comboBest=0;
 let dragPos=new THREE.Vector3(),lastStretchSfx=0;
-let settleT=0,flightT=0,winTimer=-1,loseTimer=-1,introTimer=-1,loadTimer=-1,slowTimer=-1,fuseTimer=-1;
+let settleT=0,flightT=0,winTimer=-1,loseTimer=-1,introTimer=-1,loadTimer=-1,slowTimer=-1,fuseTimer=-1,loseGrace=0;
 let timeScale=1,tsTarget=1,shakeAmp=0,physAcc=0;
 const deathQueue=[];
 const cam={x:-8.6,y:3.2,dist:15},camGoal={x:-8.6,y:3.2,dist:15};
@@ -947,7 +968,7 @@ function clearLevel(){
   bullyScore=0;nerdBonus=0;oneShot=false;levelStartScore=0;
   combo=0;comboT=0;comboBest=0;updateComboHud();
   winTimer=loseTimer=introTimer=loadTimer=slowTimer=fuseTimer=-1;
-  timeScale=tsTarget=1;shakeAmp=0;physAcc=0;
+  timeScale=tsTarget=1;shakeAmp=0;physAcc=0;thawed=false;calmT=0;
   $('scoreVal').textContent='0';
 }
 function spawnBlock(type,x,y){
@@ -974,8 +995,8 @@ function spawnLevel(L){
   levelMaxY=Math.max(...L.blocks.map(b=>b[2]+MATS[b[0]].h/2),...L.bullies.map(b=>b[1]+(b[2]?.8:.52)));
   for(const b of L.blocks)spawnBlock(b[0],b[1],b[2]);
   for(const b of L.bullies)spawnBully(b[0],b[1],b[2]);
-  for(let s=0;s<35;s++)world.step(FIXED);
-  for(const e of[...blocks,...bullies]){if(e.body.velocity.length()<.6)e.body.sleep();syncMesh(e);}
+  for(let s=0;s<70;s++)world.step(FIXED);
+  freeze();for(const e of[...blocks,...bullies])syncMesh(e);
 }
 function beginLevel(L,pill){
   clearLevel();curLevel=L;
@@ -1074,6 +1095,7 @@ function updateHint(){
 
 /* ============================== DAMAGE / DEATH ============================== */
 function onCollide(ent,e){
+  if(e.body.g&&e.body.g.kind==='nerd')thaw();
   const v=Math.abs(e.contact.getImpactVelocityAlongNormal());if(v<1.6)return;
   const mult=e.body.g&&e.body.g.kind==='nerd'?1.6:1;
   const k=ent.kind==='block'?MATS[ent.type].k:(ent.boss?3.2:9);
@@ -1119,6 +1141,7 @@ function killBully(ent,pos,out){
   if(bullies.length===0&&state!=='won'&&state!=='lost')beginWin(pos);
 }
 function processDeaths(){
+  if(deathQueue.length)thaw();
   while(deathQueue.length){
     const ent=deathQueue.shift(),pos=new THREE.Vector3(ent.body.position.x,ent.body.position.y,0);
     if(ent.kind==='block'){
@@ -1173,6 +1196,7 @@ function triggerAbility(){
 function explodeAt(pos){
   S.boom();shake(.55);boomLight.position.set(pos.x,pos.y,2);boomLight.intensity=70;
   burst(pos,0xffa040,18,10,.2,.8);burst(pos,0x555b6e,12,7,.24,.6);starBurst(pos,4);
+  thaw();
   const R=3.4,pv=new CANNON.Vec3(pos.x,pos.y,0);
   for(const ent of[...blocks,...bullies]){
     const d=ent.body.position.distanceTo(pv);
@@ -1192,7 +1216,7 @@ function endShot(fromBlast=false){
      *next* nerd and detonate a non-bomb in mid-air. */
   fuseTimer=-1;
   if(!fromBlast)poofCur();if(bullies.length===0)return;
-  if(queue.length>0)loadTimer=.45;else loseTimer=2.2;
+  if(queue.length>0)loadTimer=.45;else{loseTimer=2.2;loseGrace=5;}
 }
 function beginWin(pos){
   state='won';tsTarget=.3;slowTimer=.7;winTimer=1.6;loseTimer=-1;loadTimer=-1;fuseTimer=-1;
@@ -1537,11 +1561,11 @@ function update(dt){
        swallowed by an overlay, lost capture, a browser gesture stealing the
        touch — not just the two-finger case above. */
     if(state==='drag'&&pointers.size===0)abortDrag();
-    if(loseTimer>0){loseTimer-=dt;if(loseTimer<=0&&bullies.length>0)showLose();else if(bullies.length===0)loseTimer=-1;}
+    if(loseTimer>0){loseTimer-=dt;if(loseTimer<=0&&bullies.length>0){if(thawed&&loseGrace>0){loseGrace-=.25;loseTimer=.25;}else showLose();}else if(bullies.length===0)loseTimer=-1;}
     if(fuseTimer>0){fuseTimer-=dt;if(Math.floor(fuseTimer*8)!==Math.floor((fuseTimer+dt)*8))S.fuse();if(cur&&cur.mesh.userData.led)cur.mesh.userData.led.material.emissiveIntensity=2+Math.sin(t*40)*2;if(fuseTimer<=0&&cur&&cur.body){abilityUsed=true;const p=new THREE.Vector3(cur.body.position.x,cur.body.position.y,0);explodeAt(p);poofCur(false);endShot(true);}}
   }
   sfxBudget=6;
-  if(sdt>0){physAcc+=sdt;let n=0;while(physAcc>=FIXED&&n<4){world.step(FIXED);physAcc-=FIXED;n++;}if(n===4)physAcc=0;for(const e of blocks)syncMesh(e);for(const e of bullies)syncMesh(e);processDeaths();}
+  if(sdt>0){physAcc+=sdt;let n=0;while(physAcc>=FIXED&&n<8){world.step(FIXED);settleStep();physAcc-=FIXED;n++;}if(n===8)physAcc=0;for(const e of blocks)syncMesh(e);for(const e of bullies)syncMesh(e);processDeaths();}
   if(cur){
     if(cur.body){
       syncMesh(cur);flightT+=sdt;trailAcc+=sdt;
