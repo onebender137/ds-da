@@ -156,7 +156,8 @@
 // v128: never cache a failed reply (it stuck and killed cabinet menus); new Machine Elves cabinet shot.
 // v129: DAILY DONE card — every finished Daily shows its score, place so far and today's checklist
 //       (arcade-social.js v41, dailies.js v5).
-const CACHE = 'dsda-arcade-v129';
+// v130: DropBlock look v2 (dropblock/look.js) — new cabinet screenshot and share card.
+const CACHE = 'dsda-arcade-v130';
 const CORE = [
   './',
   './manifest.webmanifest',
