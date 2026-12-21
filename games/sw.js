@@ -158,7 +158,8 @@
 //       (arcade-social.js v41, dailies.js v5).
 // v130: DropBlock look v2 (dropblock/look.js) — new cabinet screenshot and share card.
 // v131: hall shoutbox reactions (shoutbox.js v7).
-const CACHE = 'dsda-arcade-v131';
+// v132: ShatterBlock look v2 (shatterblock/look.js) — new cabinet screenshot and share card.
+const CACHE = 'dsda-arcade-v132';
 const CORE = [
   './',
   './manifest.webmanifest',
