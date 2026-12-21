@@ -625,7 +625,7 @@
     } catch (x) { return false; }
   }
   function modeLabel(id) {
-    var i = id.indexOf('_'); if (i < 0) return 'All-time';
+    var i = id.indexOf('_'); if (i < 0) return id === '137' ? 'Free Play' : 'All-time';
     var m = id.slice(i + 1); return m.charAt(0).toUpperCase() + m.slice(1);
   }
   function boardCss() {
@@ -693,7 +693,7 @@
       return '<div class="tab' + (i === board.tab ? ' on' : '') + '">' + esc(modeLabel(id)) + '</div>'; }).join('') + '</div>';
     html += '<div class="bd">';
     if (!board.all) html += '<div class="empty">Loading the boards…</div>';
-    else html += rowsHtml(cur && board.all[cur] ? board.all[cur].top : [], 10);
+    else html += (tabs.length === 1 && cur === '137' ? '<div class="sec">♾️ FREE PLAY</div>' : '') + rowsHtml(cur && board.all[cur] ? board.all[cur].top : [], 10);
     if (board.daily && board.daily.top && board.daily.top.length) {
       html += '<div class="sec">📅 TODAY’S DAILY' + (board.daily.n ? ' · #' + board.daily.n : '') + '</div>' + rowsHtml(board.daily.top, 5);
     }

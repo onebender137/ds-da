@@ -144,7 +144,10 @@
 //       strand you in the cabinet (gamepad.js v57, arcade-social.js v38).
 // v120: Links VERSUS — water/OB penalty strokes ride the shot record, so the
 //       match scorecard counts them (gamepad.js v57, arcade-social.js v38).
-const CACHE = 'dsda-arcade-v120';
+// v121: 137 — Practice is now "Free Play", and its board says so everywhere (shoutbox,
+//       ticker, champ toasts, boards); BEAT IT / challenge links open the right mode
+//       (gamepad.js v58 in 137, arcade-social.js v39 everywhere).
+const CACHE = 'dsda-arcade-v121';
 const CORE = [
   './',
   './manifest.webmanifest',

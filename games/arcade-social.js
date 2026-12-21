@@ -360,7 +360,7 @@
     try { cabinetBadges(game, score || 0, lvl, params || {}); } catch (e) {}
     // challenge verdict
     var sameQ = !(CH && CH.q && params.challenge_q) || Object.keys(CH.q).every(function (k) { return String(params.challenge_q[k]) === String(CH.q[k]); });
-    if (CH && !(CH.q && CH.q.lt) && score != null && game === gameIdFromPath() && sameQ) {
+    if (CH && !(CH.q && CH.q.lt) && score != null && game === gameIdFromPath() && sameQ && !params.vs_skip) {   // vs_skip: the cabinet says this run was in another mode
       if (score > CH.s) { toast('🗡️', 'YOU BEAT ' + CH.n + '!', fmt(score) + ' vs ' + fmt(CH.s) + ' — send it back to them', false, 5200); badge('giant-slayer'); }
       else toast('🎯', CH.n + ' STILL LEADS', 'Short by ' + fmt(CH.s - score) + ' — run it back', true, 4200);
     }
@@ -578,12 +578,15 @@
   // Neon Circuit hot-lap boards (neon-circuit-lap0..15) — names MUST match TRACKS in games/neon-circuit
   var NC_LAP_NAMES = ['Backyard Boulevard', 'Poolside Eight', 'Garden Serpentine', 'Midnight Finale', 'Couch Climb', 'Kitchen Jump', 'Garage Drop', 'Rug Run',
     'Halo Loop', 'Night Market', 'The Gauntlet', 'Void Jump', 'Skate Bowl', 'Halfpipe Hustle', 'Boardwalk', 'Sunset Pier'];
+  // Cabinets whose bare board id is a MODE, not the main event: 137's is unlimited
+  // Free Play (its one-go-a-day board is 137-dYYYYMMDD, "today's 137 daily").
+  var BASE_MODE = { '137': 'Free Play' };
   function boardName(id) {
     var lm = /^neon-circuit-lap(\d+)$/.exec(String(id));
     if (lm) return 'Neon Circuit · ' + (NC_LAP_NAMES[+lm[1]] || 'Circuit ' + (+lm[1] + 1)) + ' hot lap';
     var i = String(id).indexOf('_'), base = i < 0 ? id : id.slice(0, i), mode = i < 0 ? '' : id.slice(i + 1);
     var name = CABINETS[base] || base;
-    var lbl = mode ? (MODE_LABEL[mode] !== undefined ? MODE_LABEL[mode] : mode.charAt(0).toUpperCase() + mode.slice(1)) : '';
+    var lbl = mode ? (MODE_LABEL[mode] !== undefined ? MODE_LABEL[mode] : mode.charAt(0).toUpperCase() + mode.slice(1)) : (BASE_MODE[base] || '');
     return lbl ? name + ' · ' + lbl : name;
   }
   function boardEmoji(id) { if (/^neon-circuit-lap\d+$/.test(String(id))) return EMOJI['neon-circuit']; var i = String(id).indexOf('_'); return EMOJI[i < 0 ? id : id.slice(0, i)] || '🕹️'; }
@@ -631,6 +634,7 @@
       if (!CABINETS[base]) return null;
       var name = boardName(key), dot = name.indexOf(' · ');
       if (dot >= 0) q += '&cl=' + encodeURIComponent(name.slice(dot + 3).replace(/[<>&"]/g, '').slice(0, 48));
+      if (BASE_MODE[key]) q += '&free=1';                  // open the cabinet in Free Play, not on today's daily
       return (PLAY_PATH[base] || '/games/' + base + '/') + '?' + q;
     } catch (e) { return null; }
   }
