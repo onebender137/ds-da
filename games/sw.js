@@ -154,7 +154,9 @@
 // v126: Angry Nerds gets a real controller scheme — stick = slingshot (gamepad.js v60 there, 'analog' layouts).
 // v127: Angry Nerds cabinet shot retaken, versioned URL (?v=3) so browser/CDN caches can't serve the old one.
 // v128: never cache a failed reply (it stuck and killed cabinet menus); new Machine Elves cabinet shot.
-const CACHE = 'dsda-arcade-v128';
+// v129: DAILY DONE card — every finished Daily shows its score, place so far and today's checklist
+//       (arcade-social.js v41, dailies.js v5).
+const CACHE = 'dsda-arcade-v129';
 const CORE = [
   './',
   './manifest.webmanifest',
