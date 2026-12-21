@@ -96,14 +96,29 @@
     if (champ && Date.now() - champAt < 60e3) { done(champ); return; }
     fetch((window.DSDA_API_BASE || '') + '/api/board/daily-champ', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) { if (j && j.ok) { champ = j; champAt = Date.now(); done(j); } })
+      .then(function (j) {
+        if (!j || !j.ok) return;
+        champ = j; champAt = Date.now(); done(j);
+        // reigning champ: 2+ crowns on days in a row, counted from their crown list
+        var c = j.champ; if (!c || !(c.wins > 1)) return;
+        fetch((window.DSDA_API_BASE || '') + '/api/board/daily-champ?player=' + encodeURIComponent(c.a), { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (p) { if (p && p.crowns) { c.streak = crownRun(p.crowns, c.day); if (c.streak > 1) done(j); } })
+          .catch(function () {});
+      })
       .catch(function () {});
+  }
+  // crowns: newest first. How many days in a row, ending on `day`?
+  function dayN(k) { return Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)) / 864e5; }
+  function crownRun(crowns, day) {
+    var n = 0; while (n < crowns.length && dayN(String(crowns[n].day)) === dayN(String(day)) - n) n++;
+    return n;
   }
   function card(a) { return '/account/?player=' + encodeURIComponent(a); }
   function paintChamp(j) {
     var box = panel && panel.querySelector('#dlyChamp'); if (!box) return;
     var h = '', c = j.champ, t = j.today || {}, top = t.day === D.daily.key() ? (t.top || []) : [];
-    if (c) h += '<a class="dly-crown" href="' + esc(card(c.a)) + '"><span class="i">👑</span><span class="t"><small>YESTERDAY’S DAILY CHAMP</small><b>' + esc(c.h || 'player') + '</b>' +
+    if (c) h += '<a class="dly-crown" href="' + esc(card(c.a)) + '"><span class="i">👑</span><span class="t"><small>' + (c.streak > 1 ? '🔥 REIGNING CHAMP · ' + fmt(c.streak) + ' DAYS STRAIGHT' : 'YESTERDAY’S DAILY CHAMP') + '</small><b>' + esc(c.h || 'player') + '</b>' +
       '<small>' + fmt(c.points) + ' pts · ' + fmt(c.games) + (c.games === 1 ? ' daily' : ' dailies') + (c.wins > 1 ? ' · ' + fmt(c.wins) + ' crowns' : '') + '</small></span></a>';
     if (top.length) h += '<div class="dly-race"><small>TODAY’S RACE</small>' + top.map(function (p, i) {
       return '<a href="' + esc(card(p.a)) + '"><i>' + (i + 1) + '</i><b>' + esc(p.h || 'player') + '</b><span>' + fmt(p.points) + ' pts · ' + fmt(p.games) + '/' + live().length + '</span></a>'; }).join('') + '</div>';
