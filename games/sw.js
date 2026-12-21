@@ -160,7 +160,8 @@
 // v131: hall shoutbox reactions (shoutbox.js v7).
 // v132: ShatterBlock look v2 (shatterblock/look.js) — new cabinet screenshot and share card.
 // v133: Dragon Slalom look overhaul (dragon-slalom/look.js) — new cabinet screenshot.
-const CACHE = 'dsda-arcade-v133';
+// v134: hall shoutbox — mouse wheel/drag stay in the room, controller can react (Y) (shoutbox.js v8).
+const CACHE = 'dsda-arcade-v134';
 const CORE = [
   './',
   './manifest.webmanifest',

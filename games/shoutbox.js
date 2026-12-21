@@ -11,6 +11,7 @@
  * Pad:    the hall's own controller code routes to DSDAShout.pad(name) while the room is open
  *         (X opens it). Up/Down scroll, Left/Right move between chips/input/POST,
  *         A = press (the input opens the on-screen keyboard), B = close.
+ *         Y = react: Up/Down pick a post, Left/Right pick an emoji, A = on/off, B or Y = done.
  */
 (function () {
   'use strict';
@@ -20,7 +21,7 @@
   var QUICK = ['GG 🤝', 'Nice run! 🔥', 'Rematch? ⚔', 'LOL 😂', 'Who’s on? 🎮'];
   // Reactions: the Worker takes only these keys (src/shoutbox.js REACTIONS).
   var RX = [['fire', '🔥'], ['crown', '👑'], ['lol', '😂'], ['skull', '💀'], ['shroom', '🍄'], ['heart', '❤️']];
-  var S = { rxFor: null, rxWant: {}, open: false, posts: [], me: null, meAt: 0, timer: null, busy: false, focus: -1, menuFor: null, lastTop: 0 };
+  var S = { padRx: false, padE: 0, rxFor: null, rxWant: {}, open: false, posts: [], me: null, meAt: 0, timer: null, busy: false, focus: -1, menuFor: null, lastTop: 0 };
 
   function tok() { try { return localStorage.getItem('dsda-token') || ''; } catch (e) { return ''; } }
   function seen() { try { return +localStorage.getItem(SEEN_KEY) || 0; } catch (e) { return 0; } }
@@ -57,7 +58,7 @@
       '#dsda-shout .tt{font-weight:800;letter-spacing:.12em;font-size:14px;background:linear-gradient(90deg,#ffd23f,#ff3df2,#00e5ff);-webkit-background-clip:text;background-clip:text;color:transparent}' +
       '#dsda-shout .sub{font-size:11px;color:#7f93ad;letter-spacing:.06em}' +
       '#dsda-shout .x{margin-left:auto;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.04);color:#cfe;font-size:15px;cursor:pointer}' +
-      '#dsda-shout .ls{flex:1;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin}' +
+      '#dsda-shout .ls{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin}' +
       '#dsda-shout .po{position:relative;padding:7px 34px 7px 10px;border-radius:10px;font-size:14px;line-height:1.35;overflow-wrap:anywhere}' +
       '#dsda-shout .po:hover{background:rgba(255,255,255,.03)}' +
       '#dsda-shout .po .nm{font-weight:800;color:#9fe9ff;text-decoration:none;margin-right:6px}#dsda-shout .po .nm:hover{text-decoration:underline}' +
@@ -94,6 +95,8 @@
       '#dsda-shout .go:disabled{opacity:.5;cursor:default}' +
       '#dsda-shout .nt{font-size:12.5px;color:#7f93ad;padding:4px 2px 0;min-height:16px}#dsda-shout .nt.err{color:#ff8a8a}' +
       '#dsda-shout .gate{font-size:13.5px;color:#a9b8cc;text-align:center;padding:6px}#dsda-shout .gate a{color:#35e0ff}' +
+      '#dsda-shout .po.padrow{background:rgba(255,210,63,.08);box-shadow:inset 3px 0 0 #ffd23f}' +
+      '#dsda-shout .ph{display:none;font-size:12px;color:#8fa2ba;text-align:center;padding-top:6px}body.pad-on #dsda-shout .ph{display:block}html:not(.dark) #dsda-shout .ph{color:#6b6455}' +
       '#dsda-shout .padsel{outline:2px solid #ffd23f !important;outline-offset:2px}' +
       'html:not(.dark) #dsda-shout .pn{background:#fbfaf6;color:#1f1a10;border-color:rgba(154,123,26,.3)}' +
       'html:not(.dark) #dsda-shout .po .nm{color:#0b6b86}html:not(.dark) #dsda-shout .po.sys{color:#6b4e00;background:rgba(201,162,39,.12)}' +
@@ -150,11 +153,23 @@
     pn.appendChild(hd); pn.appendChild(R.ls); pn.appendChild(R.ft);
     root.appendChild(bg); root.appendChild(pn);
     document.body.appendChild(root);
+    // the 3D hall listens on window for drag + wheel (and preventDefaults the wheel): keep the room's to itself
+    ['pointerdown', 'pointermove', 'pointerup'].forEach(function (t) { root.addEventListener(t, function (e) { e.stopPropagation(); }, { passive: true }); });
+    root.addEventListener('wheel', function (e) {
+      e.stopPropagation();
+      var over = R.ls.contains(e.target) && R.ls.scrollHeight > R.ls.clientHeight, chips = e.target.closest && e.target.closest('.ch');
+      if (!over && !chips && !e.ctrlKey) e.preventDefault();   // nothing to scroll here: don't move the page behind (grid view)
+    }, { passive: false });
     R.root = root;
     document.addEventListener('keydown', function (e) { if (S.open && e.key === 'Escape' && !(window.OSK && OSK.isOpen && OSK.isOpen())) { e.preventDefault(); close(); } });
   }
 
-  function footer() {
+  function hint() {
+    if (!R.ph) return;
+    R.ph.textContent = S.padRx ? '↕ post  ·  ↔ emoji  ·  Ⓐ react  ·  Ⓑ done' : (S.me ? 'Ⓨ react  ·  ' : '') + '↕ scroll  ·  Ⓑ close';
+  }
+  function footer() { footerBody(); R.ph = el('div', 'ph'); R.ft.appendChild(R.ph); hint(); }
+  function footerBody() {
     var ft = R.ft; ft.innerHTML = '';
     var me = S.me;
     if (!tok() || !me) {
@@ -218,7 +233,7 @@
     if (live) {
       b.type = 'button'; b.dataset.rk = p.id + (tray ? ':t:' : ':c:') + r[0];
       b.setAttribute('aria-pressed', String(mine)); b.setAttribute('aria-label', r[0] + (tray ? '' : ', ' + list.length));
-      b.onclick = function () { if (tray) S.rxFor = null; react(p, r[0]); };
+      b.onclick = function () { if (tray) { S.rxFor = null; S.padRx = false; } react(p, r[0]); };
     }
     return b;
   }
@@ -228,7 +243,7 @@
       add = el('button', 'ra' + (used.length ? '' : ' solo'), '☺+'); add.type = 'button'; add.dataset.rk = p.id + ':add';
       add.setAttribute('aria-label', 'Add a reaction'); add.setAttribute('aria-expanded', String(S.rxFor === p.id));
       add.onclick = function () {
-        S.rxFor = S.rxFor === p.id ? null : p.id; S.menuFor = null; render(false);
+        S.rxFor = S.rxFor === p.id ? null : p.id; S.menuFor = null; S.padRx = false; render(false);
         var t = S.rxFor && R.ls.querySelector('.rt'); if (t) try { t.parentNode.scrollIntoView({ block: 'nearest' }); } catch (e) {}
       };
     }
@@ -261,7 +276,7 @@
     var canReport = !!(me && !mine && !p.is_system), admin = !!(me && me.is_admin);
     if (canReport || admin) {
       var mb = el('button', 'mb', '⋯'); mb.type = 'button'; mb.setAttribute('aria-label', 'Post options');
-      mb.onclick = function () { S.menuFor = S.menuFor === p.id ? null : p.id; S.rxFor = null; render(false); };
+      mb.onclick = function () { S.menuFor = S.menuFor === p.id ? null : p.id; S.rxFor = null; S.padRx = false; render(false); };
       row.appendChild(mb);
       if (S.menuFor === p.id) {
         var mn = el('div', 'mn');
@@ -293,6 +308,16 @@
     if (!list.length) R.ls.appendChild(el('div', 'em', 'Nobody’s shouted yet. Be the first 📣'));
     list.forEach(function (p) { R.ls.appendChild(postRow(p)); });
     if (stick || atBottom) R.ls.scrollTop = R.ls.scrollHeight;
+    if (S.padRx) {
+      var pr = R.ls.querySelector('.po[data-id="' + S.rxFor + '"]');
+      if (!pr) { S.padRx = false; S.rxFor = null; }   // that post was removed
+      else {
+        pr.classList.add('padrow');
+        var pb = pr.querySelectorAll('.rt .rc')[S.padE]; if (pb) pb.classList.add('padsel');
+        pr.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    hint();
     if (fk) {   // the rebuild dropped keyboard focus: put it back (a used tray button hands over to ☺+)
       var f = R.ls.querySelector('[data-rk="' + fk + '"]') || R.ls.querySelector('[data-rk="' + fk.split(':')[0] + ':add"]');
       if (f) f.focus({ preventScroll: true });
@@ -388,7 +413,7 @@
   function close() {
     if (!R.root) return;
     if (window.OSK && OSK.isOpen && OSK.isOpen()) { try { OSK.close(); } catch (e) {} }
-    S.open = false; S.menuFor = null; S.rxFor = null;
+    S.open = false; S.menuFor = null; S.rxFor = null; S.padRx = false;
     R.root.classList.remove('on');
     padClear(); schedule(); dot();
   }
@@ -405,9 +430,31 @@
     padClear(); t[S.focus].classList.add('padsel');
     try { t[S.focus].scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
   }
+  // react mode: the post is held by id (S.rxFor), so new shouts arriving can't move the cursor
+  function padReact(on) {
+    S.menuFor = null; S.padRx = false; S.rxFor = null;
+    if (on && S.me && S.posts.length) {
+      var box = R.ls.getBoundingClientRect(), pick = null;   // start on the newest post in view
+      Array.prototype.forEach.call(R.ls.querySelectorAll('.po'), function (r) { if (!pick || r.getBoundingClientRect().bottom <= box.bottom + 2) pick = r; });
+      if (pick) { S.padRx = true; S.padE = 0; S.rxFor = +pick.dataset.id; padClear(); S.focus = -1; }
+    }
+    render(false);
+  }
+  function padReactKey(name) {
+    var ids = S.posts.map(function (p) { return p.id; }).sort(function (a, b) { return a - b; }), i = ids.indexOf(S.rxFor);
+    if (name === 'B' || name === 'Y') { padReact(false); return; }
+    if (name === 'UP' || name === 'DOWN') {
+      var n = Math.max(0, Math.min(ids.length - 1, i + (name === 'UP' ? -1 : 1)));
+      S.rxFor = ids[n]; render(false); if (n === 0) older(); return;
+    }
+    if (name === 'LEFT' || name === 'RIGHT') { S.padE = (S.padE + (name === 'RIGHT' ? 1 : RX.length - 1)) % RX.length; render(false); return; }
+    if (name === 'A' || name === 'START') { var p = S.posts.filter(function (q) { return q.id === S.rxFor; })[0]; if (p) react(p, RX[S.padE][0]); }
+  }
   function pad(name) {
     if (!S.open) return false;
     if (window.OSK && OSK.isOpen && OSK.isOpen()) { return OSK.pad(String(name).toLowerCase()); }
+    if (S.padRx) { padReactKey(name); return true; }
+    if (name === 'Y') { padReact(true); return true; }
     var t = targets();
     if (name === 'B') { close(); return true; }
     if (name === 'UP') { R.ls.scrollBy({ top: -120, behavior: 'smooth' }); return true; }
