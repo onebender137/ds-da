@@ -150,7 +150,7 @@
 // v122: every Daily is ONE shot a day (arcade-social.js v40 DSDA.daily.watch/used/locked):
 //       Cookie Frog, Chicken, MYCO MERGE, Angry Nerds join Links + 137 (dailies.js v2).
 // v123: 👑 Daily Champ — hall hero, reigning-champ streak, dailies sheet (dailies.js v4), card trophy; Angry Nerds Daily board.
-const CACHE = 'dsda-arcade-v123';
+const CACHE = 'dsda-arcade-v124';
 const CORE = [
   './',
   './manifest.webmanifest',
