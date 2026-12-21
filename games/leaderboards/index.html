@@ -152,6 +152,26 @@
       .more:hover { color: var(--gold, #b8860b); }
       .more[hidden] { display: none; }
 
+      /* ---- overall season board (the profile card's Global Leaderboard, in full) ---- */
+      .overall { cursor: default; margin: 0 0 16px; scroll-margin-top: 80px; border-color: rgba(201,162,39,.45); }
+      html.dark .overall { border-color: rgba(212,169,55,.4); }
+      .overall .cab-h { flex-wrap: wrap; padding-bottom: 4px; }
+      .overall .cab-name { font-size: 22px; }
+      .overall .ov-tag { color: var(--gold, #b8860b); font: 700 11px/1 ui-monospace, monospace; letter-spacing: 1.5px; }
+      html.dark .overall .ov-tag { color: #d4a937; }
+      .overall .ov-how { margin: 0; padding: 0 16px 8px; color: var(--muted, #6b7280); font-size: 13px; line-height: 1.45; }
+      html.dark .overall .ov-how { color: #93a0b4; }
+      .overall .rows { columns: 2; column-gap: 28px; }
+      .overall .rows li { grid-template-columns: 2.4em 1fr auto; break-inside: avoid; }
+      .overall .rows li.empty { display: block; column-span: all; }
+      .overall .rows li:nth-child(n+4) { display: grid; }   /* undo the cabinet cards' top 3 / top 5 fold */
+      .overall:not(.expanded) .rows li:nth-child(n+11) { display: none; }
+      @media (max-width: 760px) {
+        .overall .rows { columns: 1; }
+        .overall .rows li:nth-child(n+4) { display: grid; }
+        .overall:not(.expanded) .rows li:nth-child(n+6) { display: none; }
+      }
+
       .cab-f { padding: 8px 16px 12px; color: var(--muted, #6b7280); font-size: 12px; }
       html.dark .cab-f { color: #93a0b4; }
 
@@ -210,6 +230,15 @@
         <span class="lb-scope" id="lb-scope" role="tablist" aria-label="Board scope" hidden><button type="button" class="on" data-s="all" role="tab" aria-selected="true">ALL PLAYERS</button><button type="button" data-s="friends" role="tab" aria-selected="false">👥 FRIENDS</button></span>
         <a class="lb-back" href="/games/">◀ ARCADE</a>
     </div>
+
+    <!-- the whole arcade: season points across every cabinet (same board as the profile card) -->
+    <section id="overall" class="cab overall" aria-label="Overall leaderboard" hidden>
+        <header class="cab-h"><span class="cab-name">🌍 Overall</span><span class="ov-tag">SEASON POINTS</span></header>
+        <p class="ov-how">Every board counts. 1st place is worth 20 points, 2nd is 19, down to 11 for 10th, all added up.</p>
+        <ol class="rows" id="ov-rows"></ol>
+        <button class="more" id="ov-more" type="button" aria-expanded="false" hidden></button>
+        <footer class="cab-f" id="ov-foot"></footer>
+    </section>
 
     <!-- champions strip: 20 chips, one per cabinet, its main board's #1 -->
     <section id="champions" class="champ-strip" aria-label="Cabinet champions"></section>
@@ -525,6 +554,63 @@
     return best || base;
   }
 
+  // ---- OVERALL: season points across every cabinet (GET /api/account/leaderboard, the profile
+  //      card's Global Leaderboard; up to 200 players). That read ranks every board, so it runs
+  //      once per visit and then at most every 5 min, never on the 60 s board poll. FRIENDS
+  //      filters it to you + your friends and keeps everyone's real arcade-wide rank. ----
+  var OV = { data: null, at: 0, busy: false, friends: null };
+  var ovEl = document.getElementById('overall'), ovMore = document.getElementById('ov-more');
+  function myId() { if (!token()) return ''; try { return (JSON.parse(localStorage.getItem('dsda-account') || 'null') || {}).id || ''; } catch (e) { return ''; } }
+  function loadOverall() {
+    if (OV.busy || (OV.data && Date.now() - OV.at < 300000)) return;
+    OV.busy = true;
+    fetch('/api/account/leaderboard', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (j) {
+        OV.busy = false; OV.at = Date.now();
+        if (j && j.ok && Array.isArray(j.top)) OV.data = j;
+        renderOverall();
+      });
+  }
+  function renderOverall() {
+    if (!OV.data) return;                       // failed first read: the section just stays out of the way
+    ovEl.hidden = false;
+    var me = myId(), top = OV.data.top, fr = SCOPE === 'friends', foot = document.getElementById('ov-foot');
+    if (fr) {
+      if (OV.friends === null) loadFriendIds();
+      if (!OV.friends) top = [];
+      else top = top.filter(function (p) { return p.id === me || OV.friends[p.id]; });
+    }
+    document.getElementById('ov-rows').innerHTML = top.length ? top.map(function (p) {
+      var mine = !!me && p.id === me;
+      return '<li class="row' + (mine ? ' me' : '') + '"><span class="rk r' + p.rank + '">' + p.rank + '</span>' +
+        '<span class="nm"><a class="nm-a" href="/account/' + (mine ? '' : '?player=' + encodeURIComponent(p.id)) + '">' + esc(p.handle || String(p.id).slice(0, 8)) + '</a>' + (mine ? '<span class="you">you</span>' : '') + '</span>' +
+        '<span class="sc">' + esc(DSDA.fmt(p.points)) + ' pts</span></li>';
+    }).join('') : '<li class="empty">' + (fr ? (OV.friends === false ? 'Couldn\'t load your friends.' : OV.friends ? 'None of your friends are on the board yet.' : 'Loading your friends…') : 'No players yet. Be the first!') + '</li>';
+    var mineRow = me && OV.data.top.filter(function (p) { return p.id === me; })[0], n = OV.data.total || OV.data.top.length;
+    foot.textContent = (fr ? 'you + friends · ranks are arcade-wide' : n + (n === 1 ? ' player' : ' players')) + (mineRow ? ' · you\'re #' + mineRow.rank : '');
+    var open = ovEl.classList.contains('expanded'), hid = top.length - (isMobile() ? 5 : 10);
+    ovMore.hidden = hid <= 0;
+    ovMore.setAttribute('aria-expanded', String(open));
+    ovMore.textContent = open ? 'Show less ▴' : '⋯ ' + hid + ' more';
+  }
+  function loadFriendIds() {
+    if (OV.frBusy) return; OV.frBusy = true;
+    fetch('/api/friends', { cache: 'no-store', headers: { 'Authorization': 'Bearer ' + token() } })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      .then(function (j) {
+        OV.frBusy = false;
+        if (j && Array.isArray(j.accepted)) { OV.friends = {}; j.accepted.forEach(function (f) { OV.friends[f.id] = 1; }); }
+        else { OV.friends = false; }
+        if (SCOPE === 'friends') renderOverall();
+      });
+  }
+  ovMore.addEventListener('click', function () {
+    var open = ovEl.classList.toggle('expanded'); renderOverall();
+    if (!open) ovEl.scrollIntoView({ block: 'nearest' });
+  });
+
   // ---- champ strip: shared state (build() recomputes, the viewport listener
   //      registers ONCE here — it must not live inside build(), which re-runs
   //      on every DSDA:boards rebuild) ----
@@ -737,7 +823,7 @@
   window.addEventListener('resize', function () {
     clearTimeout(onResize);
     onResize = setTimeout(function () {
-      Object.keys(state).forEach(refreshMore);
+      Object.keys(state).forEach(refreshMore); renderOverall();
     }, 150);
   });
   // Phase 4 scope switch: only shown when signed in (friends boards need a session)
@@ -750,7 +836,7 @@
         Array.prototype.forEach.call(sw.querySelectorAll('button'), function (x) {
           var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on ? 'true' : 'false');
         });
-        Object.keys(state).forEach(renderBoard);
+        Object.keys(state).forEach(renderBoard); renderOverall();
       });
     });
   })();
@@ -760,6 +846,7 @@
   // rows/footers/chips in place, keeping each card's active tab + expansion.
   window.addEventListener('DSDA:boards', function (e) {
     if (!e.detail || typeof e.detail !== 'object') return;
+    loadOverall();                       // no-op unless 5 min old
     ALL = Object.assign({}, e.detail);   // a copy: the Daily keys must not leak into arcade-social's champ watch object
     mergeDaily(); mergeLaps();
     // new arcade day: the Daily tab changes board -> reload and rebuild;
@@ -808,6 +895,7 @@
 
   document.getElementById('lb-retry').addEventListener('click', load);
   load();
+  loadOverall();
 })();
 </script>
 <div id="radioBox"></div>
