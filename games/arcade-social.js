@@ -208,7 +208,27 @@
     '@keyframes dsdaBarFuse{from{transform:scaleX(1)}to{transform:scaleX(0)}}' +
     '@media (max-width:380px){.dsda-x-bar .s{display:none}}' +
     '.dsda-x-toast.champ{pointer-events:none;font-size:12px;padding:7px 13px;border-radius:999px;gap:8px;max-width:100%;color:#1d1200;background:linear-gradient(90deg,#ffe27a,#ffb02e);box-shadow:0 6px 20px rgba(0,0,0,.4),0 0 18px rgba(255,200,60,.35)}' +
-    '.dsda-x-toast.champ .i{font-size:17px}.dsda-x-toast.champ small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
+    '.dsda-x-toast.champ .i{font-size:17px}.dsda-x-toast.champ small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    // DAILY DONE card: score, place so far, today's checklist as pips
+    '.dsda-x-day{position:relative;width:100%;box-sizing:border-box;overflow:hidden;border-radius:16px;padding:12px 14px 13px;color:#fafaf8;background:linear-gradient(135deg,#14233c,#0a1322 60%,#1c1430);border:1px solid rgba(255,213,74,.6);box-shadow:0 12px 36px rgba(0,0,0,.6),0 0 26px rgba(255,200,60,.28);font:600 12px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;opacity:0;transform:translateY(-26px) scale(.94);transition:opacity .25s,transform .45s cubic-bezier(.2,1.3,.4,1);pointer-events:none;cursor:pointer}' +
+    '.dsda-x-day.on{opacity:1;transform:none;pointer-events:auto}' +
+    '.dsda-x-day:after{content:"";position:absolute;top:-20%;bottom:-20%;left:0;width:34%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.22),transparent);transform:translateX(-140%) skewX(-14deg);pointer-events:none}' +
+    '.dsda-x-day.on:after{animation:dsdaDaySheen 1s .35s ease-out}' +
+    '@keyframes dsdaDaySheen{to{transform:translateX(420%) skewX(-14deg)}}' +
+    '.dsda-x-day .r{display:flex;align-items:center;gap:12px}' +
+    '.dsda-x-day .i{position:relative;flex:none;width:44px;height:44px;display:grid;place-items:center;font-size:25px;border-radius:12px;background:rgba(255,213,74,.13);border:1px solid rgba(255,213,74,.4)}' +
+    '.dsda-x-day .i:after{content:"✓";position:absolute;right:-6px;bottom:-6px;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;background:#2fd6a0;color:#04201a;font:900 12px/1 system-ui,sans-serif;box-shadow:0 0 0 2px #0f1a2d}' +
+    '.dsda-x-day .m{flex:1;min-width:0}.dsda-x-day .m b{display:block;color:#ffd54a;font-size:11px;letter-spacing:.12em}' +
+    '.dsda-x-day .m span{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.dsda-x-day .n{flex:none;font-weight:800;font-size:25px;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#fff;text-shadow:0 0 18px rgba(255,213,74,.65)}' +
+    '.dsda-x-day .n.w{font-size:16px;letter-spacing:0}' +
+    '.dsda-x-day .p{margin-top:9px;color:#7ff0c4;min-height:1.35em}' +
+    '.dsda-x-day .f{display:flex;align-items:center;gap:5px;margin-top:6px;color:#a9b8cb;font-size:11px}' +
+    '.dsda-x-day .f i{flex:1;max-width:30px;height:5px;border-radius:9px;background:rgba(255,255,255,.14)}.dsda-x-day .f i.y{background:linear-gradient(90deg,#ffd54a,#ffb02e)}' +
+    '.dsda-x-day .f i.me{animation:dsdaDayPip .9s .5s 2}.dsda-x-day .f em{font-style:normal;margin-left:5px;white-space:nowrap}' +
+    '@keyframes dsdaDayPip{50%{box-shadow:0 0 0 3px rgba(255,213,74,.35);background:#fff}}' +
+    '.dsda-x-day.all{border-color:#ffd54a;box-shadow:0 12px 36px rgba(0,0,0,.6),0 0 38px rgba(255,200,60,.6)}' +
+    '@media (prefers-reduced-motion:reduce){.dsda-x-day{transform:none;transition:opacity .2s}.dsda-x-day.on:after,.dsda-x-day .f i.me{animation:none}}';
   function injectCSS() {
     if (document.getElementById('dsda-x-css')) return;
     var st = document.createElement('style'); st.id = 'dsda-x-css'; st.textContent = css;
@@ -484,6 +504,9 @@
   window.addEventListener('dsda-theme-change', barTheme);
   window.addEventListener('storage', function (e) { if (e.key === 'dsda-theme') barTheme(); });
   function showBar(game, score, params) {
+    clearTimeout(barWait);
+    // a DAILY DONE card is up: the pill takes its turn after it (one thing at a time over the end screen)
+    if (dayUntil > Date.now()) { barWait = setTimeout(function () { showBar(game, score, params); }, dayUntil - Date.now() + 350); return; }
     try {
       injectCSS();
       if (!toastBox) { toastBox = document.createElement('div'); toastBox.className = 'dsda-x-toasts'; document.body.appendChild(toastBox); }
@@ -556,13 +579,87 @@
   }
   function shotGet(game, k) { var a = shots(); return (a[k] && a[k][game]) || null; }
 
+  /* ---------------- DAILY DONE card ----------------
+     Every finished Daily drops one card in the top toast lane: the score, where it
+     stands on today's board and how many of today's dailies are done. daily.finish()
+     fires it, so a cabinet gets it for free. Names, score formats and the checklist
+     come from dailies.js (the hall's list), loaded here the first time it's needed.
+     Tap to dismiss; a new game_start clears it. */
+  var dayCard = null, dayTimer = 0, dayUntil = 0, dayTok = 0, barWait = 0, DAY_MS = 7500;
+  function hideDay() {
+    clearTimeout(dayTimer); dayTok++; dayUntil = 0;
+    var c = dayCard; dayCard = null; if (!c) return;
+    c.classList.remove('on'); setTimeout(function () { c.remove(); }, 450);
+  }
+  window.addEventListener('DSDA:game-start', function () { clearTimeout(barWait); hideDay(); });
+  function withDailies(cb) {
+    var once = false, go = function () { if (!once) { once = true; cb(window.DSDADailies || null); } };
+    if (window.DSDADailies) { go(); return; }
+    var s = document.createElement('script'); s.src = '/games/dailies.js?v=5'; s.onload = s.onerror = go;
+    (document.head || document.documentElement).appendChild(s); setTimeout(go, 1500);   // offline: a plainer card
+  }
+  function nth(n) { var t = n % 100, u = n % 10; return n + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
+  // Where this score lands, from the board as it stands, so it doesn't matter whether our own
+  // post has landed yet. Signed in: accounts only, same rule and points as the Worker's Daily
+  // Champ tally (dsda-board src/daily.js). The board reply is a top 10, so below it we don't guess.
+  function dayPlace(top, score) {
+    var mem = !!member(), above = {}, n = 0;
+    top.forEach(function (t, i) { if (isMe(t) || !(t.s > score) || (mem && !t.a)) return; var id = mem ? t.a : i; if (!above[id]) { above[id] = 1; n++; } });
+    if (top.length >= 10 && top.every(function (t) { return t.s > score && !isMe(t); })) return 'Outside today’s top 10' + (mem && n >= 4 ? ' · +1 Daily Champ pt' : '');
+    var pts = [10, 7, 5, 3][n] || 1;
+    return (n ? nth(n + 1) + ' place so far today' : '👑 Top of today’s board so far') +
+      (mem ? ' · +' + pts + ' Daily Champ pt' + (pts === 1 ? '' : 's') : '');
+  }
+  function showDay(game, score, k, streak, cut) {
+    hideDay(); var tok = dayTok; dayUntil = Date.now() + DAY_MS;
+    withDailies(function (L) {
+      if (tok !== dayTok) return;
+      try {
+        injectCSS();
+        if (!toastBox) { toastBox = document.createElement('div'); toastBox.className = 'dsda-x-toasts'; document.body.appendChild(toastBox); }
+        var e = L && L.list.filter(function (x) { return x.id === game; })[0] || {}, f = e.fmt || fmt;
+        var st = L && k === dayKey() ? L.status() : null, all = !!(st && st.total && st.done === st.total);
+        var c = dayCard = document.createElement('div'); c.className = 'dsda-x-day' + (all ? ' all' : ''); c.setAttribute('role', 'status');
+        c.innerHTML = '<div class="r"><span class="i"></span><span class="m"><b></b><span></span></span><span class="n"></span></div><div class="p"></div><div class="f"></div>';
+        c.querySelector('.i').textContent = EMOJI[game] || '📅';
+        c.querySelector('.m b').textContent = all ? 'ALL ' + st.total + ' DAILIES DONE' : cut ? 'DAILY COUNTED' : 'DAILY DONE';
+        c.querySelector('.m span').textContent = (e.title || (CABINETS[game] || game) + ' Daily') + ' #' + dayNumber(k);
+        var n = c.querySelector('.n'), end = score > 0 ? f(score) : (e.zero || '0');
+        n.textContent = end; if (!/^[\d,]+$/.test(end)) n.classList.add('w');
+        var p = c.querySelector('.p'); p.textContent = cut ? 'Left mid-run, so this score counts' : score > 0 ? ' ' : 'Nothing for the board today';
+        var ft = c.querySelector('.f');
+        if (st) st.rows.forEach(function (r) { var i = document.createElement('i'); i.className = (r.done ? 'y' : '') + (r.e.id === game ? ' me' : ''); ft.appendChild(i); });
+        var em = document.createElement('em');
+        em.textContent = (st ? st.done + '/' + st.total + ' today' : '') + (streak > 1 ? (st ? ' · ' : '') + '🔥 ' + streak + '-day streak' : '');
+        ft.appendChild(em);
+        c.onclick = function (ev) { ev.stopPropagation(); hideDay(); };
+        ['pointerdown', 'touchstart', 'mousedown'].forEach(function (ev) { c.addEventListener(ev, function (x) { x.stopPropagation(); }, { passive: true }); });
+        toastBox.insertBefore(c, toastBox.firstChild);
+        void c.offsetWidth; setTimeout(function () { c.classList.add('on'); }, 20);
+        dayUntil = Date.now() + DAY_MS; dayTimer = setTimeout(hideDay, DAY_MS);
+        // plain numbers roll up to the score
+        var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (score > 0 && !e.fmt && !calm) {
+          var t0 = Date.now(), roll = setInterval(function () {
+            var q = Math.min(1, (Date.now() - t0) / 800); n.textContent = q < 1 ? fmt(Math.round(score * (1 - Math.pow(1 - q, 3)))) : end; if (q >= 1) clearInterval(roll);
+          }, 33);
+        }
+        if (score > 0 && !cut) fetch('/api/board/leaderboard?game=' + encodeURIComponent(daily.board(game, k)), { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (b) { if (b && Array.isArray(b.top)) p.textContent = dayPlace(b.top, score); })
+          .catch(function () {});
+      } catch (err) { dayUntil = 0; }
+    });
+  }
+
   /* ---------------- daily helpers ---------------- */
   var daily = {
     key: dayKey, number: dayNumber, rng: rng, msToNext: msToNextDay,
     requested: function () { try { return new URLSearchParams(location.search).get('daily') === '1'; } catch (e) { return false; } },
     board: function (game, k) { return game + '-d' + (k || dayKey()); },
-    // call when a Daily run ends; returns the streak
-    finish: function (game, score, k) {
+    // call when a Daily run ends; shows the DAILY DONE card, returns the streak
+    // (cut: a run the player left mid-way, settled on their next visit)
+    finish: function (game, score, k, cut) {
       k = k || dayKey(); var p = load(), d = p.daily;
       shotSet(game, k, { s: Math.round(score || 0), done: 1 });
       var day = d.days[k] = d.days[k] || {};
@@ -571,6 +668,7 @@
       // keep 60 days
       var ks = Object.keys(d.days).sort(); while (ks.length > 60) delete d.days[ks.shift()];
       save(p);
+      try { showDay(game, Math.round(score || 0), k, d.streak, cut === true); } catch (e) {}
       badge('daily-1'); if (d.streak >= 3) badge('streak-3'); if (d.streak >= 7) badge('streak-7');
       return d.streak;
     },
@@ -599,7 +697,7 @@
       var a = shots();
       Object.keys(a).forEach(function (k) {
         var o = a[k][game]; if (!o || o.done || !(o.left || Date.now() - o.t > 600000)) return;
-        daily.finish(game, o.s, k);
+        daily.finish(game, o.s, k, true);
         if (o.s > 0 && post) try { post(o.s, k); } catch (e) {}
       });
     },

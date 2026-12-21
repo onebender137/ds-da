@@ -38,6 +38,7 @@
      play   link from /games/ that lands on the Daily
      board  true when the Daily has a public board (today's #1)
      fmt    optional score formatter
+     zero   what a 0 is called on the DAILY DONE card (arcade-social.js), if not "0"
      local  optional extra "done" check: function (dayKey) -> {score} | null
      clock  'utc' when the cabinet's Daily flips at UTC midnight instead of
             the arcade day                                                  */
@@ -45,7 +46,7 @@
     { id: 'cookie-frog', title: 'Daily Pond', goal: 'One shot · same pond for everyone', play: 'cookie-frog/?daily=1', board: true },
     { id: 'chicken', title: 'Daily Road', goal: 'One shot · same road for everyone', play: 'chicken/?daily=1', board: true },
     { id: 'myco-merge', title: 'Daily Jar', goal: 'One shot · same jar for everyone', play: 'myco-merge/?daily=1', board: true },
-    { id: 'links', title: 'Daily Pin', goal: 'One shot · closest to the cup', play: 'links/?daily=1', board: true, fmt: pinFmt,
+    { id: 'links', title: 'Daily Pin', goal: 'One shot · closest to the cup', play: 'links/?daily=1', board: true, fmt: pinFmt, zero: 'No card',
       local: function (k) { var v = ls('links_pin_' + k); return v ? { score: +v.s || 0 } : null; } },
     { id: 'angry-nerds', title: 'Daily Challenge', goal: 'One shot · clear today’s lab', play: 'angry-nerds/?daily=1', board: true },
     { id: '137', title: 'Daily 137', goal: 'One shot · same numbers for everyone', play: '137/?daily=1', board: true }
