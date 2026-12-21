@@ -154,7 +154,8 @@
 // v126: Angry Nerds gets a real controller scheme — stick = slingshot (gamepad.js v60 there, 'analog' layouts).
 // v127: Angry Nerds cabinet shot retaken, versioned URL (?v=3) so browser/CDN caches can't serve the old one.
 // v128: never cache a failed reply (it stuck and killed cabinet menus); new Machine Elves cabinet shot.
-const CACHE = 'dsda-arcade-v128';
+// v129: DropBlock look v2 (dropblock/look.js) — new cabinet screenshot and share card.
+const CACHE = 'dsda-arcade-v129';
 const CORE = [
   './',
   './manifest.webmanifest',
