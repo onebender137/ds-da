@@ -157,8 +157,9 @@
 // v129: DAILY DONE card — every finished Daily shows its score, place so far and today's checklist
 //       (arcade-social.js v41, dailies.js v5).
 // v130: DropBlock look v2 (dropblock/look.js) — new cabinet screenshot and share card.
-// v131: ShatterBlock look v2 (shatterblock/look.js) — new cabinet screenshot and share card.
-const CACHE = 'dsda-arcade-v131';
+// v131: hall shoutbox reactions (shoutbox.js v7).
+// v132: ShatterBlock look v2 (shatterblock/look.js) — new cabinet screenshot and share card.
+const CACHE = 'dsda-arcade-v132';
 const CORE = [
   './',
   './manifest.webmanifest',
