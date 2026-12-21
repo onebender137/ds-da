@@ -159,7 +159,8 @@
 // v130: DropBlock look v2 (dropblock/look.js) — new cabinet screenshot and share card.
 // v131: hall shoutbox reactions (shoutbox.js v7).
 // v132: ShatterBlock look v2 (shatterblock/look.js) — new cabinet screenshot and share card.
-const CACHE = 'dsda-arcade-v132';
+// v133: Dragon Slalom look overhaul (dragon-slalom/look.js) — new cabinet screenshot.
+const CACHE = 'dsda-arcade-v133';
 const CORE = [
   './',
   './manifest.webmanifest',
