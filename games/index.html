@@ -1315,6 +1315,14 @@
               }
               prev = p;
             }
+            // the mouse wheel takes over: let go of the pick, or the glide below drags the hall back to it.
+            // With a pad in use the highlight follows the middle cabinet (the one A would start).
+            if (state.wheeled) {
+              state.wheeled = false;
+              if (document.body.classList.contains('pad-on')) { const m = nearest(); state.hover = m ? cabinets.indexOf(m) : -1; }
+              else if (target) state.hover = -1;
+              target = null;
+            }
             // glide toward the chosen cabinet (the hall wraps; c.x follows the shift)
             if (target && state.phase === 'hall' && !state.dragging && cabinets.indexOf(target) >= 0) {
               const dx = target.x - state.camX;
@@ -1890,6 +1898,7 @@
         const raw = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
         const delta = Math.max(-140, Math.min(140, raw));
         state.camX -= delta * unitsPerPx();
+        state.wheeled = true;         // hallPad(): drop the highlighted pick
         state.dragVel = 0;            // cancel any coasting
         state.lastInteract = state.time;
         hideDragHint();
