@@ -1017,13 +1017,22 @@ function loadWave(){
   score=runScore;shownScore=runScore;levelStartScore=runScore;$('scoreVal').textContent=runScore.toLocaleString();
 }
 /* ---------- DAILY ---------- */
+const AN='angry-nerds';
+function dailyApi(){return window.DSDA&&DSDA.daily&&DSDA.daily.used?DSDA.daily:null;}
+let dailyShot=false;   // a nerd has flown in this Daily: the one shot is spent
+// a started Daily that's restarted or quit is over: it counts with what it has
+function endDaily(){if(mode!==MODE.DAILY||!dailyShot||state==='title'||state==='lost'||state==='won')return false;paused=false;showLose();return true;}
+function refreshDaily(){const D=dailyApi(),b=$('dailyBtn');if(!D||!b)return;const u=D.used(AN),s=D.best(AN);b.innerHTML='<span>📅</span>'+(u?'DAILY ✓'+(s?' '+s.toLocaleString():''):'DAILY');if(u)b.classList.remove('dlyGlow');}
 function startDaily(){
+  const D=dailyApi();if(D&&D.used(AN)){D.locked(AN);if(state!=='title')gotoTitle();return;}   // one shot a day
+  dailyShot=false;
   mode=MODE.DAILY;hpScale=1;dailyDate=arcadeDayStamp();
   nerdTrack('game_start',{mode:'daily'});
   dailySeed=hashStr('angrynerds-daily-'+dailyDate);
   beginLevel(genLevel(dailySeed,7),`DAILY · <span class="lvname">${dailyDate}</span>`);
 }
 function replayCurrent(){
+  if(endDaily())return;
   if(mode===MODE.ENDLESS)startEndless();
   else if(mode===MODE.DAILY)startDaily();
   else loadLevel(levelIdx,true);
@@ -1125,6 +1134,7 @@ function buzz(ms){try{if(navigator.vibrate&&!save.muted)navigator.vibrate(ms);}c
 
 /* ============================== SHOT FLOW ============================== */
 function launch(){
+  if(mode===MODE.DAILY)dailyShot=true;
   const d=NERD_TYPES[cur.type],v=new THREE.Vector3().copy(ANCHOR).sub(dragPos).multiplyScalar(POWER);
   const body=body2D(new CANNON.Body({mass:d.mass,shape:new CANNON.Sphere(d.r),material:pmNerd,linearDamping:0,angularDamping:.15}));
   body.position.set(dragPos.x,Math.max(dragPos.y,d.r*.7),0);body.velocity.set(v.x,v.y,0);body.angularVelocity.set(0,0,-5);body.g={kind:'nerd'};
@@ -1217,6 +1227,7 @@ function showWin(){
   const daily=mode===MODE.DAILY;
   nerdTrack('game_over',{mode:daily?'daily':'campaign',result:'win',final_score:score,level_reached:daily?undefined:levelIdx+1});
   if(daily&&window.DSDA&&DSDA.daily)DSDA.daily.finish('angry-nerds',score,dailyDate.replace(/-/g,''));
+  $('winRetryBtn').style.display=daily?'none':'';
   const L=LEVELS[levelIdx],stars=daily?0:(score>=L.stars[1]?3:score>=L.stars[0]?2:1);
   const isBest=daily?(!save.daily||save.daily.date!==dailyDate||score>(save.daily.score||0)):score>=(save.best[levelIdx]||0);
   $('winTitle').textContent=daily?'DAILY CLEARED! 📅':(levelIdx===LEVELS.length-1?'YOU GRADUATED! 🎓':['LEVEL CLEARED!','BULLIES DELETED!','LAB LIBERATED!'][levelIdx%3]);
@@ -1245,6 +1256,9 @@ function showWin(){
 }
 function showLose(){
   state='lost';S.lose();
+  const dl=mode===MODE.DAILY;
+  if(dl&&dailyApi())DSDA.daily.finish(AN,score,dailyDate.replace(/-/g,''));   // one shot: a loss counts too
+  $('loseRetryBtn').style.display=dl?'none':'';
   if(mode!==MODE.ENDLESS)nerdTrack('game_over',{mode:mode===MODE.DAILY?'daily':'campaign',result:'loss',final_score:score,level_reached:mode===MODE.DAILY?undefined:levelIdx+1,no_share:true});
   if(mode===MODE.ENDLESS){endRun();return;}
   $('loseTitle').textContent=mode===MODE.DAILY?'DAILY FAILED!':'STUFFED IN A LOCKER!';
@@ -1306,6 +1320,8 @@ function buildLevelGrid(){
   let tot=0;for(const k in save.stars)tot+=save.stars[k];$('totalStars').textContent=`★ ${tot} / ${LEVELS.length*3}`;
 }
 function gotoTitle(){
+  if(endDaily())return;
+  dailyShot=false;refreshDaily();
   state='title';paused=false;mode=MODE.CAMPAIGN;hpScale=1;clearLevel();
   levelIdx=Math.min(save.unlocked-1,LEVELS.length-1);
   spawnLevel(LEVELS[levelIdx]);
@@ -1316,6 +1332,10 @@ $('playBtn').addEventListener('click',()=>{wake();loadLevel(Math.min(save.unlock
 $('levelsBtn').addEventListener('click',()=>{wake();buildLevelGrid();showScreen('levelScr');});
 $('endlessBtn').addEventListener('click',()=>{wake();startEndless();});
 $('dailyBtn').addEventListener('click',()=>{wake();startDaily();});
+function wireDaily(){const D=dailyApi();if(!D)return;
+  D.watch(AN,()=>mode===MODE.DAILY&&dailyShot&&state!=='title'&&state!=='lost'&&state!=='won'?{k:dailyDate.replace(/-/g,''),s:score,on:true}:null);
+  refreshDaily();addEventListener('DSDA:passport-synced',refreshDaily);}
+if(document.readyState==='complete')wireDaily();else addEventListener('load',wireDaily);   // this module can finish booting after load
 /* arrived from the hall's dailies list (?daily=1): the DAILY button glows and takes focus */
 try{if(new URLSearchParams(location.search).get('daily')==='1'){const b=$('dailyBtn');b.classList.add('dlyGlow');b.focus({preventScroll:true});}}catch(e){}
 $('boardBtn').addEventListener('click',()=>{wake();openBoard();});
@@ -1637,7 +1657,7 @@ setTimeout(()=>loaderEl.classList.add('hidden'),350);
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=39"></script>
+  <script src="../arcade-social.js?v=40"></script>
   <script src="../../radio/radio.js?v=21"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;

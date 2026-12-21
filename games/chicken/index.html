@@ -418,7 +418,7 @@ body.touch #dpad.on{display:grid}
       <div class="how-grid">
         <div class="how-card"><h3 id="how-move-ic">MOVE</h3><p id="how-move-txt"></p></div>
         <div class="how-card"><h3>THE LONG ROAD</h3>
-          <p>The main event. <b>One life</b>, endless farmland. Every row forward is <b>+10</b>, every 40 rows a new <b>zone</b> (+250) and the farm gets meaner: faster traffic, more trains, foxes, then night and storms. Your best row is marked with a <b>gold line</b> — beat it. The <b>DAILY ROAD</b> is the same road for everyone until midnight; best run of the day counts and keeps your streak alive.</p></div>
+          <p>The main event. <b>One life</b>, endless farmland. Every row forward is <b>+10</b>, every 40 rows a new <b>zone</b> (+250) and the farm gets meaner: faster traffic, more trains, foxes, then night and storms. Your best row is marked with a <b>gold line</b> — beat it. The <b>DAILY ROAD</b> is the same road for everyone until midnight: <b>one shot a day</b>, and it keeps your streak alive.</p></div>
         <div class="how-card"><h3>CORN &amp; THE COOP</h3>
           <p>Every corn you grab is banked when the run ends. Spend it in the <b>COOP</b> on new birds — rooster, duck, penguin, turkey, Robo-Hen and the Golden Hen. Looks only: every bird hops the same, so the board stays fair.</p></div>
         <div class="how-card"><h3 id="how-lives-ic">STORY: THREE LIVES</h3>
@@ -1778,9 +1778,15 @@ function radioStop(){radioWasPlaying=false;}  // radio keeps playing (Dec 12): o
 
 /* ---------------- level lifecycle ---------------- */
 function startLevel(idx,menu=false){startRun('story',idx,menu);}
-function restartRun(){startRun(MODE,currentLevel);}
+function restartRun(){if(endDaily())return;startRun(MODE==='daily'&&SOCd().daily.used(GAME_ID)?'road':MODE,currentLevel);}
+// a scored Daily run that's restarted or quit is over: it posts what it has (one shot a day)
+function endDaily(){
+  if(MODE!=='daily'||!(score>0)||!['playing','paused','dying'].includes(state))return false;
+  showOver();return true;
+}
 function startRun(mode,idx=0,menu=false){
   if(mode==='daily'&&!SOCd())mode='road';
+  if(mode==='daily'&&!menu&&SOCd().daily.used(GAME_ID)){SOCd().daily.locked(GAME_ID);mode='road';}   // one shot a day: this run is the Long Road
   MODE=mode;currentLevel=mode==='story'?idx:0;clearWorld();hideShareBar();
   dailyKey=mode==='daily'?SOCd().daily.key():null;
   const seed=mode==='story'?LEVELS[idx].seed*1000+7:mode==='daily'?hashStr('chicken-road-'+dailyKey):(Math.random()*4294967296)>>>0;
@@ -1822,7 +1828,7 @@ function startRun(mode,idx=0,menu=false){
     $('intro-lives').textContent='3 LIVES THIS ROUND · EVERY HIT IS A KILL';
   }else{
     $('intro-name').textContent=mode==='daily'?'DAILY ROAD #'+SOCd().daily.number(dailyKey):'THE LONG ROAD';
-    $('intro-flav').textContent=mode==='daily'?'Same road for everyone today. Your best run counts.':'Endless farmland. It only gets meaner.';
+    $('intro-flav').textContent=mode==='daily'?'Same road for everyone today. One shot.':'Endless farmland. It only gets meaner.';
     $('intro-lives').textContent=gen.bestRow>8?'ONE LIFE · YOUR BEST: ROW '+gen.bestRow:'ONE LIFE · HOW FAR CAN YOU GO?';
   }
   const intro=$('intro');intro.classList.remove('on');void intro.offsetWidth;intro.classList.add('on');
@@ -1878,14 +1884,14 @@ function renderTitle(){
     const h=Math.max(1,Math.round(S.daily.msToNext()/3600e3));
     db.hidden=false;
     $('daily-label').textContent='DAILY ROAD #'+n;
-    $('daily-sub').textContent=(best?'today '+best+' pts':'not run yet today')+(st>1?' · 🔥'+st+'-day streak':'')+' · new road in '+h+'h';
-    db.classList.toggle('pulse',!best);
+    $('daily-sub').textContent=(S.daily.used('chicken',k)?(best?'✓ your run '+best+' pts':'✓ run today'):'one shot · not run yet')+(st>1?' · 🔥'+st+'-day streak':'')+' · new road in '+h+'h';
+    db.classList.toggle('pulse',!S.daily.used('chicken',k));
   }else db.hidden=true;
   const top=lbSorted(LB.filter(e=>e.mode==='road')).slice(0,3);
   $('title-lb').innerHTML=top.map((e,i)=>`<span class="lbmini">${ic('MEDAL',['gold','silver','bronze'][i],12)}<b>${esc(e.name)}</b> ${e.score}</span>`).join('');
 }
 /* arrived through a daily share link (?daily=1) or a daily challenge → PLAY runs the daily */
-function dailyFirst(){const S=SOCd();if(!S)return false;const ch=S.challenge;return S.daily.requested()||!!(ch&&ch.day===S.daily.key());}
+function dailyFirst(){const S=SOCd();if(!S||S.daily.used('chicken'))return false;const ch=S.challenge;return S.daily.requested()||!!(ch&&ch.day===S.daily.key());}
 function openTitle(){radioStop();renderTitle();setState('menu','scr-title');}
 function openBoard(){
   const t=MODE==='story'?'story':MODE==='daily'?'daily':'road';
@@ -2072,6 +2078,8 @@ function showOver(){
     :newBest&&score>0?'★ NEW BEST! ★ The road remembers.'
     :maxRow<gen.bestRow&&gen.bestRow>8?(gen.bestRow-maxRow)+' rows short of your gold line.'
     :'One life. One more try?';
+  if(MODE==='daily')$('over-flav').textContent='That was today\'s one shot. New road at midnight (Atlantic).';
+  $('btn-retry').textContent=MODE==='daily'?'LONG ROAD':'TRY AGAIN';
   $('btn-over-map').textContent=road?'MENU':'MAP';
   $('btn-over-coop').style.display=road?'':'none';
   $('btn-over-coop').innerHTML='COOP'+(affordableBird()?'<span class="newdot"></span>':'');
@@ -2536,7 +2544,7 @@ $('btn-how-back').addEventListener('click',()=>{Audio.click();openTitle();});
 $('btn-levels-back').addEventListener('click',()=>{Audio.click();openTitle();});
 $('btn-resume').addEventListener('click',()=>{Audio.click();resumeGame();});
 $('btn-restart').addEventListener('click',()=>{Audio.click();restartRun();});
-$('btn-pause-map').addEventListener('click',()=>{Audio.click();if(MODE==='story'){renderLevels();setState('levels','scr-levels');}else{openTitle();startRun(MODE,0,true);}});
+$('btn-pause-map').addEventListener('click',()=>{Audio.click();if(endDaily())return;if(MODE==='story'){renderLevels();setState('levels','scr-levels');}else{openTitle();startRun(MODE,0,true);}});
 function renderGfxBtns(){
   $('btn-px').textContent='PIXELS: '+(SAVE.px==='fine'?'FINE':'CHUNKY');$('btn-px').setAttribute('aria-pressed',String(SAVE.px==='fine'));
   $('btn-fx').textContent='SHADOWS: '+(SAVE.fx!==false?'ON':'OFF');$('btn-fx').setAttribute('aria-pressed',String(SAVE.fx!==false));
@@ -2688,12 +2696,19 @@ window.__tl={
   radio:()=>({playing:typeof DSDARadio!=='undefined'&&!!DSDARadio.playing}),
 };
 startRun('road',0,true);renderTitle();
+if(SOCd()){
+  SOCd().daily.watch(GAME_ID,()=>MODE==='daily'&&['playing','paused','dying'].includes(state)?{k:dailyKey,s:score}:null,(s,k)=>{
+    const i=memberHandle()?DSDA.memberInits():getInits();if(i)submitScore(i,s,modeBoard('daily',k));   // a run cut off by leaving the page
+  });
+  window.addEventListener('DSDA:passport-synced',renderTitle);
+  renderTitle();
+}
 if(/[?&]dbg=1/.test(location.search))window.__dbg={THREE,scene,renderer,sunLight,hemi,fillLight,camera,TT,sunDir};
 requestAnimationFrame(loop);
 </script>
 <!-- DSDA Radio network widget (shared cross-game dial) -->
 <div id="radioBox"></div>
-<script src="../arcade-social.js?v=39"></script>
+<script src="../arcade-social.js?v=40"></script>
 <script src="../../radio/radio.js?v=21"></script>
 <script>
   // DSDA Radio is this cabinet's music source; the game's own procedural

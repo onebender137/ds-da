@@ -2476,6 +2476,9 @@ function pinDay(){const d=socD();return d?d.key():new Date(Date.now()-4*3600e3).
 function pinNum(k){const d=socD();return d?d.number(k):0;}
 function pinBoard(k){const d=socD();return d?d.board(GAME_ID,k):GAME_ID+'-d'+k;}
 const PIN_KEY=k=>'links_pin_'+k;
+// today's shot: this device's, else one taken on another device (synced passport)
+function pinMine(k){const me=store.get(PIN_KEY(k),null);if(me)return me;
+  const d=socD();if(!d||!d.used||!d.used(GAME_ID,k))return null;const s=d.best(GAME_ID,k);return s>0?{d:pinDist(s),s}:{d:null,s:0};}
 function pinPick(k){
   const list=[];for(const c of COURSES)for(let i=0;i<c.holes;i++)if(c.rows[i][2]===3)list.push([c,i]);
   const d=socD(),r=d?d.rng('links-pin-'+k):mulberry32(+k);
@@ -2511,7 +2514,7 @@ function pinResult(d){
   D.result={d,s:pinScore(d),term,posted:false};
   if(D.official){
     store.set(PIN_KEY(D.day),{d,s:D.result.s,ts:Date.now()});
-    const so=socD();if(so&&D.result.s>0)so.finish(GAME_ID,D.result.s,D.day);
+    const so=socD();if(so)so.finish(GAME_ID,D.result.s,D.day);
     track('game_over',{mode:'daily_pin',daily_day:D.day,course:G.course.id,share_extra:pinShort(d)});
   }
   setTimeout(()=>{if(G.daily===D&&G.screen==='play')openPinCard();},2700);
@@ -2533,7 +2536,7 @@ function openPinCard(){
   $('btnPinShare').classList.toggle('hidden',!canPost);
   $('btnPinPost').disabled=false;$('btnPinPost').textContent='Post shot';
   $('pinInits').value=getInits();
-  if(!D.official){const me=store.get(PIN_KEY(D.day),null);
+  if(!D.official){const me=pinMine(D.day);
     $('pinNote').textContent='Your official shot today: '+(me&&!me.pending?pinShort(me.d):'no card')+'. New pin at midnight (Atlantic).';}
   else if(!canPost)$('pinNote').textContent='No card today — practice is open, and a new pin drops at midnight (Atlantic).';
   else if(mh){$('pinNote').textContent='POSTING AS '+mh.toUpperCase()+' ◆';setTimeout(()=>postPin(),400);}
@@ -2579,14 +2582,14 @@ function openPinLB(k){
         const nm=e.h||String(e.n||'???').toUpperCase();const isMe=me&&(e.n===me||e.h===me);const dd=pinDist(+e.s);
         html+=`<div class="lb-row${i<3?' r'+(i+1):''}${isMe?' me':''}"><span class="rk">${i+1}</span><span class="nm">${escH(nm)}${e.h?' <i class="mb">◆</i>':''}</span><span class="tp even">${dd<=0?'ACE':dd.toFixed(2)+' m'}</span></div>`;});
     }else html+=`<div class="lb-status">${bd?'Nobody has hit today\'s pin yet — first shot takes it.':'Arcade board offline.'}</div>`;
-    const mine=store.get(PIN_KEY(k),null);
+    const mine=pinMine(k);
     if(mine)html+=`<div class="lb-status" style="margin-top:12px">YOUR SHOT · THIS DEVICE · ${escH(mine.pending?'no card':pinShort(mine.d)).toUpperCase()}</div>`;
     list.innerHTML=html;
   });
 }
 function refreshPinStrip(){
   const el=$('pinStrip');if(!el)return;
-  const k=pinDay(),pk=pinPick(k),me=store.get(PIN_KEY(k),null),n=pinNum(k);
+  const k=pinDay(),pk=pinPick(k),me=pinMine(k),n=pinNum(k);
   const wr=mulberry32(pk.seed+pk.idx*31),wind=Math.round(2+wr()*envOf(pk.course).wind);
   el.innerHTML=`<span class="pin-tag">📅 Daily Pin${n?' #'+n:''}</span>
     <div class="pin-hole"><b>${escH(pk.row[0])}</b><small>${escH(pk.course.title)} · Par 3 · ${pk.row[1]} m · wind ${wind} km/h · same shot for everyone today</small></div>
@@ -2597,6 +2600,7 @@ function refreshPinStrip(){
   $('btnPinLB').onclick=()=>{A.init();A.ui();openPinLB(k);};
   const d=socD();el.classList.toggle('pulse',!me&&!!(d&&d.requested()));
 }
+window.addEventListener('DSDA:passport-synced',()=>{try{refreshPinStrip();}catch(e){}});
 $('btnPinPost').addEventListener('click',()=>{A.ui();postPin();});
 $('pinInits').addEventListener('keydown',e=>{if(e.key==='Enter')postPin();e.stopPropagation();});
 $('btnPinShare').addEventListener('click',()=>{A.ui();sharePin();});
@@ -2690,7 +2694,7 @@ function loadHole(idx){
   clearBallMarkers();
   vsStopPlayback();G.ball.authPos=null;
   if(G.vs.on)G.vs.watchAim=undefined;
-  if(G.daily){G.daily.done=false;G.daily.result=null;G.daily.official=!store.get(PIN_KEY(G.daily.day),null);}
+  if(G.daily){G.daily.done=false;G.daily.result=null;G.daily.official=!pinMine(G.daily.day);}
   H=buildHole(G.course,idx);placeBackdrop(H);
   applyCourseEnvironment(G.course);
   // wind
@@ -4327,7 +4331,7 @@ boot();
 </script>
 <!-- DSDA Radio: the arcade-wide music dial. Links keeps its own SFX + ambience; its pads rest while the radio plays. -->
 <div id="radioBox" class="dsda-radio"></div>
-<script src="../arcade-social.js?v=39"></script>
+<script src="../arcade-social.js?v=40"></script>
 <script src="../../radio/radio.js?v=21"></script>
 <!-- Links VERSUS (type C relay): the 1P vs 2P match net lib (window.__lkNet). -->
 <script src="versus-relay.js?v=3"></script>

@@ -2082,6 +2082,7 @@ function beginReady(){
 function startGame(daily){
   A.init();A.resume();A.ui();
   daily=daily===true&&!!SOC;
+  if(daily&&SOC.daily.used(GAME_ID)){SOC.daily.locked(GAME_ID);daily=false;}   // one shot a day: this run is Classic
   // Daily: today's seed picks the opening pond and drives the foxes' frightened
   // scatter, always on Classic, so everyone runs the same deal.
   if(G.userDiff){G.diff=G.userDiff;G.userDiff=null;}
@@ -2118,6 +2119,7 @@ function skipCard(){
 }
 function gameOver(){
   G.state='over';
+  $('btnAgain').lastChild.nodeValue=G.daily?'PLAY CLASSIC':'HOP AGAIN';
   track('game_over',Object.assign({final_score:G.score,level_reached:G.level,no_share:true},G.daily?{daily_day:G.daily}:{}));
   if(G.daily&&SOC&&G.score>0)G.dailyStreak=SOC.daily.finish(GAME_ID,G.score,G.daily);
   boardDay=G.daily;
@@ -2171,7 +2173,13 @@ function gameOver(){
   }
 }
 function memberHandle(){try{return(window.DSDA&&DSDA.member&&DSDA.member())||'';}catch(e){return'';}}
+// a scored Daily run that's restarted or quit is over: it posts what it has (one shot a day)
+function endDaily(){
+  if(!G.daily||G.state==='over'||G.state==='title'||!(G.score>0))return false;
+  G.paused=false;hideOverlays();gameOver();return true;
+}
 function toMenu(){
+  if(endDaily())return;
   A.ui();hideOverlays();
   if(G.userDiff){G.diff=G.userDiff;G.userDiff=null;}
   G.daily=null;G.mazeOff=0;G.rnd=Math.random;boardDay=null;refreshDailyBtn();
@@ -2204,8 +2212,9 @@ function togglePause(){
   }
 }
 function restartRun(){
+  if(endDaily())return;
   // straight back in: skip the level card on a retry (title → card is for fresh runs)
-  G.paused=false;hideOverlays();startGame(!!G.daily);skipCard();
+  G.paused=false;hideOverlays();startGame(!!G.daily&&!SOC.daily.used(GAME_ID));skipCard();
 }
 function shareText(challenge){
   const dn=G.daily?' Daily #'+SOC.daily.number(G.daily):'';
@@ -2216,13 +2225,14 @@ function shareText(challenge){
 /* Arrived through a daily link (?daily=1) or a daily challenge? Then the big
    HOP IN button plays the Daily and the second button becomes Classic — before,
    HOP IN always started Classic and daily-link players never reached the daily. */
-function dailyFirst(){if(!SOC)return false;const ch=SOC.challenge;return SOC.daily.requested()||!!(ch&&ch.day===SOC.daily.key());}
+function dailyFirst(){if(!SOC||SOC.daily.used(GAME_ID))return false;const ch=SOC.challenge;return SOC.daily.requested()||!!(ch&&ch.day===SOC.daily.key());}
 function refreshDailyBtn(){
   const b=$('btnDaily');if(!SOC||!b)return;
   b.hidden=false;
   const k=SOC.daily.key(),n=SOC.daily.number(k),best=SOC.daily.best(GAME_ID,k),st=SOC.daily.streak();
   const h=Math.max(1,Math.round(SOC.daily.msToNext()/3600e3));
-  const info=(best?'today\'s best '+fmt(best):'same pond for everyone today')+(st>1?' · 🔥'+st+'-day streak':'')+' · new in '+h+'h';
+  const used=SOC.daily.used(GAME_ID,k);
+  const info=(used?(best?'✓ your run '+fmt(best):'✓ played today'):'one shot · same pond for everyone')+(st>1?' · 🔥'+st+'-day streak':'')+' · new in '+h+'h';
   const ch=SOC.challenge,vs=$('vsChip');
   if(ch&&vs){vs.textContent='🎯 '+ch.n+' WANTS YOU TO BEAT '+fmt(ch.s)+(ch.day?' ON DAILY #'+SOC.daily.number(ch.day):'');vs.classList.add('on');}
   if(dailyFirst()){
@@ -2612,6 +2622,14 @@ $('btnShare').addEventListener('click',()=>{A.ui();SOC.share({title:'Cookie Frog
 $('btnChallenge').addEventListener('click',()=>{A.ui();SOC.share({title:'Cookie Frog',challenge:true,text:shareText(true),url:SOC.challengeLink(GAME_ID,G.score,G.daily?{day:G.daily}:null)});});
 $('tabAll').addEventListener('click',()=>showScores(false));
 $('tabDaily').addEventListener('click',()=>showScores(true));
+if(SOC){
+  SOC.daily.watch(GAME_ID,()=>G.daily&&G.state!=='over'&&G.state!=='title'?{k:G.daily,s:G.score}:null,(s,k)=>{
+    const i=memberHandle()?DSDA.memberInits():getInits();if(!i)return;   // a run cut off by leaving the page
+    fetchTimeout(BOARD_API+'/score',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({initials:i,score:s,secret:SCORE_SECRET,game:SOC.daily.board(GAME_ID,k)})},5000).catch(()=>{});
+  });
+  window.addEventListener('DSDA:passport-synced',refreshDailyBtn);
+}
 refreshDailyBtn();
 $('btnResume').addEventListener('click',togglePause);
 $('btnRestartP').addEventListener('click',restartRun);
@@ -2753,7 +2771,7 @@ window.__tl = {
 
   <!-- DSDA Radio network widget (shared 6-station dial) -->
   <div id="radioBox"></div>
-  <script src="../arcade-social.js?v=39"></script>
+  <script src="../arcade-social.js?v=40"></script>
   <script src="../../radio/radio.js?v=21"></script>
   <script>
     // DSDA Radio — shared cross-game dial (6 stations). The radio is the music source;

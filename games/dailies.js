@@ -42,13 +42,13 @@
      clock  'utc' when the cabinet's Daily flips at UTC midnight instead of
             the arcade day                                                  */
   var LIST = [
-    { id: 'cookie-frog', title: 'Daily Pond', goal: 'Same pond for everyone · best run counts', play: 'cookie-frog/?daily=1', board: true },
-    { id: 'chicken', title: 'Daily Road', goal: 'Same road for everyone · best run counts', play: 'chicken/?daily=1', board: true },
-    { id: 'myco-merge', title: 'Daily Jar', goal: 'Same jar for everyone · best run counts', play: 'myco-merge/?daily=1', board: true },
+    { id: 'cookie-frog', title: 'Daily Pond', goal: 'One shot · same pond for everyone', play: 'cookie-frog/?daily=1', board: true },
+    { id: 'chicken', title: 'Daily Road', goal: 'One shot · same road for everyone', play: 'chicken/?daily=1', board: true },
+    { id: 'myco-merge', title: 'Daily Jar', goal: 'One shot · same jar for everyone', play: 'myco-merge/?daily=1', board: true },
     { id: 'links', title: 'Daily Pin', goal: 'One shot · closest to the cup', play: 'links/?daily=1', board: true, fmt: pinFmt,
       local: function (k) { var v = ls('links_pin_' + k); return v ? { score: +v.s || 0 } : null; } },
-    { id: 'angry-nerds', title: 'Daily Challenge', goal: 'Clear today’s lab · same level for everyone', play: 'angry-nerds/?daily=1' },
-    { id: '137', title: 'Daily 137', goal: 'Same numbers for everyone · first go counts', play: '137/?daily=1', board: true }
+    { id: 'angry-nerds', title: 'Daily Challenge', goal: 'One shot · clear today’s lab', play: 'angry-nerds/?daily=1' },
+    { id: '137', title: 'Daily 137', goal: 'One shot · same numbers for everyone', play: '137/?daily=1', board: true }
   ];
 
   function live() { var C = D.CABINETS || {}; return LIST.filter(function (e) { return !!C[e.id]; }); }
@@ -57,7 +57,7 @@
     var k = D.daily.key(), p = D.passport ? D.passport() : { daily: { days: {} } };
     var day = (p.daily && p.daily.days && p.daily.days[k]) || {};
     var rows = live().map(function (e) {
-      var done = Object.prototype.hasOwnProperty.call(day, e.id), score = done ? +day[e.id] || 0 : 0;
+      var done = Object.prototype.hasOwnProperty.call(day, e.id) || !!(D.daily.used && D.daily.used(e.id, k)), score = done ? +day[e.id] || 0 : 0;
       var loc = e.local ? e.local(k) : null;
       if (loc) { done = true; score = Math.max(score, loc.score || 0); }
       return { e: e, done: done, score: score };

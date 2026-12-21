@@ -147,7 +147,9 @@
 // v121: 137 — Practice is now "Free Play", and its board says so everywhere (shoutbox,
 //       ticker, champ toasts, boards); BEAT IT / challenge links open the right mode
 //       (gamepad.js v58 in 137, arcade-social.js v39 everywhere).
-const CACHE = 'dsda-arcade-v121';
+// v122: every Daily is ONE shot a day (arcade-social.js v40 DSDA.daily.watch/used/locked):
+//       Cookie Frog, Chicken, MYCO MERGE, Angry Nerds join Links + 137 (dailies.js v2).
+const CACHE = 'dsda-arcade-v122';
 const CORE = [
   './',
   './manifest.webmanifest',

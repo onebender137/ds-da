@@ -752,6 +752,7 @@ function showStart(){
 function countUp(el,v,ticks){const t0=performance.now();let last=-1;(function f(t){const k=Math.min(1,(t-t0)/700),e=1-Math.pow(1-k,3),n=Math.round(v*e);
   el.textContent=n;const step=Math.floor(k*14);if(ticks&&step!==last&&k<1){last=step;SFX.tick(k)}if(k<1)requestAnimationFrame(f)})(t0)}
 function startPlay(){
+  if(mode==='daily'&&usedElsewhere()){goDaily();return}
   ovs.forEach(o=>$(o).classList.remove('on'));back=null;playing=true;paused=false;
   if(!startAt)startAt=Date.now();
   SFX.start();saveProg();render();nav.reset();
@@ -1022,10 +1023,13 @@ async function goPractice(){
   if(seed==null)seed=(Math.random()*4294967296)>>>0;
   begin(practicePuzzle(seed),'practice');showStart();
 }
+// signed in and today's go was taken on another device (synced passport; no result kept here)
+function usedElsewhere(){try{return!store.results[arcadeKey()]&&!!DSDA.daily.used(GAME_ID)}catch(e){return false}}
 function goDaily(){
   const p=puzzleFor(arcadeKey());begin(p,'daily');
   const r=store.results[p.key];
   if(r){showDone(r);return}
+  if(usedElsewhere()){DSDA.daily.locked(GAME_ID);goPractice();return}   // played on another device
   if(loadProg()){
     if(S.done){playing=true;finish();return}   // the winning fuse landed just before the page closed
     playing=true;render();tiles.forEach((t,i)=>FX.appear(i,i*50));
@@ -1506,10 +1510,13 @@ function initFail(e){
   $('stRetry').onclick=()=>{try{sessionStorage.removeItem(K)}catch(_){}location.reload()};
 }
 try{goDaily();if(WANT_FREE)goPractice()}catch(e){initFail(e)}
+// arcade-social.js loads after this script, and the account sync lands later still
+function recheck(){if(mode==='daily'&&!playing&&!done&&usedElsewhere())goDaily()}
+addEventListener('load',recheck);addEventListener('DSDA:passport-synced',recheck);
 FX.start();
 }
 </script>
-<script src="../arcade-social.js?v=39"></script>
+<script src="../arcade-social.js?v=40"></script>
 <script src="../../radio/radio.js?v=21"></script>
 <script>
   DSDARadio.init({ mount: 'radioBox', manifest: '../../radio/stations.json' });

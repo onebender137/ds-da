@@ -588,6 +588,7 @@ elBest.textContent = best;
 function SOCd(){ return (window.DSDA && window.DSDA.daily) ? window.DSDA : null; }
 function todayKey(){ var S = SOCd(); if(S){ try{ return String(S.daily.key()); }catch(e){} } var d=new Date(); return String(d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()); }
 function todaySeed(){ return +todayKey(); }
+function dailyUsed(){ var S = SOCd(); try{ return !!S && S.daily.used(GAME_ID, todayKey()); }catch(e){ return false; } }
 function dailyNo(k){ var S = SOCd(); try{ return S ? S.daily.number(k) : 0; }catch(e){ return 0; } }
 function view(){ return mode==='menu' ? demo : sim; }
 function clearFx(){ orbs.length = 0; parts.length = 0; pops.length = 0; rings.length = 0; flares.length = 0; ghosts.length = 0; meta = {}; }
@@ -614,6 +615,7 @@ async function beginRun(daily, fixedSeed){
     if (cs && cs.blocked) return;                 // run/start failed — modal is showing
     if (cs != null) { start(cs >>> 0, false); return; }  // challenge-seeded run
   }
+  if (daily && dailyUsed()){ SOCd().daily.locked(GAME_ID); if(mode==='menu') menu(); return; }   // one shot a day
   var seed = (fixedSeed != null) ? fixedSeed : (daily ? todaySeed() : ((Math.random()*1e9)>>>0));
   start(seed, daily);
 }
@@ -857,7 +859,7 @@ function stepCountdown(dt){
 function pauseCard(){
   showCard('<h1 class="small">PAUSED</h1><p class="sub">'+esc(seedLabel)+'</p><div class="big" style="font-size:42px">'+sim.score+'</div>'+
     '<div class="row"><button class="btn" id="resume">Resume</button><button class="btn alt" id="opts">Settings</button><button class="btn alt" id="quit">Quit</button></div>',
-    {resume:function(){ togglePause(); }, opts:settings, quit:function(){ paused=false; resumeCd=0; cdOff(); menu(); }}, true);
+    {resume:function(){ togglePause(); }, opts:settings, quit:function(){ paused=false; resumeCd=0; cdOff(); if(isDaily && sim.score>0) gameOver(); else menu(); }}, true);
   overlay.classList.add('pause');   // games/gamepad.js reads "pause" on the open screen: Start / B resume from it
 }
 
@@ -920,6 +922,7 @@ function menu(){
 function modeRow(ds){
   var arc = '<button class="btn" id="rand">Arcade</button>', day = '<button class="btn" id="daily">Daily · '+esc(ds)+'</button>';
   var wantDaily = /[?&]daily=1(?:&|$)/.test(location.search);
+  if(dailyUsed()){ var b = SOCd().daily.best(GAME_ID, todayKey()); wantDaily = false; day = '<button class="btn" id="daily">Daily ✓'+(b ? ' '+b : '')+'</button>'; }
   return '<div class="row">'+(wantDaily ? day + arc.replace('class="btn"', 'class="btn alt"') : arc + day.replace('class="btn"', 'class="btn alt"'))+'</div>';
 }
 function titleHTML(){
@@ -952,7 +955,8 @@ function gameOver(){
       '<div class="stats"><div>Biggest<b>'+esc(NAMES[s.top])+'</b></div><div>Best chain<b>×'+Math.max(1,s.bestChain)+'</b></div>'+
       '<div>Merges<b>'+s.merges+'</b></div><div>Drops<b>'+s.drops+'</b></div></div>'+
       postHTML(s.score)+
-      '<div class="row"><button class="btn" id="again">'+(daily?'Retry daily':'Same seed')+'</button><button class="btn alt" id="rand2">Arcade</button></div>'+
+      (daily ? '<p class="sub">That was today\'s one shot. New jar at midnight (Atlantic).</p><div class="row"><button class="btn" id="rand2">Arcade</button></div>'
+             : '<div class="row"><button class="btn" id="again">Same seed</button><button class="btn alt" id="rand2">Arcade</button></div>')+
       '<div class="row" style="margin-top:8px"><button class="btn alt" id="lb2" style="min-height:44px;font-size:15px">Leaderboard</button><button class="btn alt" id="home" style="min-height:44px;font-size:15px">Menu</button></div>'+
       '<div class="seed">'+esc(seedLabel)+(streak>1?' · daily streak '+streak:'')+' · '+Math.round(s.step/60)+' seconds</div>',
       {again:function(){ beginRun(daily, seed); }, rand2:function(){ beginRun(false); }, home:menu,
@@ -1364,6 +1368,15 @@ function frameBody(ts){
 window.addEventListener('resize', function(){ layout(); });
 try{ layout(); }catch(_){ sized = false; }
 menu();
+// one shot a day (games/arcade-social.js, loaded further down): burns the Daily as soon as it
+// scores; a run cut off by leaving the page is settled and posted here on the next visit
+window.addEventListener('load', function(){
+  var S = SOCd(); if(!S || !S.daily.watch) return;
+  S.daily.watch(GAME_ID, function(){ return (isDaily && mode==='play' && sim) ? {k: dayKey, s: sim.score} : null; },
+    function(s, k){ var i = memberHandle() ? DSDA.memberInits() : getInits(); if(i) submitScore(i, s, boardId('daily', k)); });
+  function re(){ if(mode==='menu' && document.getElementById('daily')) menu(); }   // Daily button: ✓ + today's score
+  window.addEventListener('DSDA:passport-synced', re); re();
+});
 requestAnimationFrame(frame);
 window.__myco = {get sim(){return sim;}, get mode(){return mode;}, get paused(){return paused;}, get resumeCd(){return resumeCd;},
   start:start, drop:function(x){ aimX=x; tryDrop(); }, shake:tryShake, settings:settings, setQ:setQ, pause:togglePause, board:boardCard,
@@ -1409,7 +1422,7 @@ if (DEV) {
 }
 })();
 </script>
-<script src="../arcade-social.js?v=39"></script>
+<script src="../arcade-social.js?v=40"></script>
 <script src="../arcade-challenge.js?v=10"></script>
 <script src="../../radio/radio.js?v=21"></script>
 <script>

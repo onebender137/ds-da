@@ -533,6 +533,29 @@
     setTimeout(function () { toast('🎯', CH.n + ' CHALLENGED YOU', 'Beat ' + fmt(CH.s) + ' on ' + CABINETS[game] + (CH.label ? ' — ' + CH.label : '') + (CH.day ? ' — Daily #' + dayNumber(CH.day) : ''), true, 6500); }, 900);
   }
 
+  /* ---------------- one shot a day ----------------
+     Every Daily is ONE run per player per arcade day. The shot is burned the moment
+     the run scores (or the cabinet says it has started: on), not at game over, so a
+     restart, a quit or a reload can't buy a second go. A run cut off by leaving the
+     page counts with the score it had: the next visit settles it.
+     Signed-in players are locked on every device through the synced passport, and the
+     Worker keeps only an account's first post per daily board.
+       DSDA.daily.watch(game, get, post)  one line per cabinet. get() -> {k, s, on} while a
+                                          Daily run is live, else null; post(score, k)
+                                          posts a run that was cut off
+       DSDA.daily.used(game, k)           has today's shot been taken?
+       DSDA.daily.locked(game, k)         the "one shot a day" toast                        */
+  var SHOTS = 'dsda-daily-shots';
+  function shots() { try { return JSON.parse(localStorage.getItem(SHOTS) || 'null') || {}; } catch (e) { return {}; } }
+  function shotSet(game, k, o) {
+    try {
+      var a = shots(); a[k] = a[k] || {}; a[k][game] = Object.assign(a[k][game] || { s: 0 }, o, { t: Date.now() });
+      var ks = Object.keys(a).sort(); while (ks.length > 4) delete a[ks.shift()];
+      localStorage.setItem(SHOTS, JSON.stringify(a));
+    } catch (e) {}
+  }
+  function shotGet(game, k) { var a = shots(); return (a[k] && a[k][game]) || null; }
+
   /* ---------------- daily helpers ---------------- */
   var daily = {
     key: dayKey, number: dayNumber, rng: rng, msToNext: msToNextDay,
@@ -541,14 +564,44 @@
     // call when a Daily run ends; returns the streak
     finish: function (game, score, k) {
       k = k || dayKey(); var p = load(), d = p.daily;
+      shotSet(game, k, { s: Math.round(score || 0), done: 1 });
       var day = d.days[k] = d.days[k] || {};
       day[game] = Math.max(day[game] || 0, Math.round(score || 0));
-      if (d.last !== k) { d.streak = (d.last === prevKey(k)) ? (d.streak || 0) + 1 : 1; d.last = k; }
+      if (d.last !== k && !(d.last > k)) { d.streak = (d.last === prevKey(k)) ? (d.streak || 0) + 1 : 1; d.last = k; }
       // keep 60 days
       var ks = Object.keys(d.days).sort(); while (ks.length > 60) delete d.days[ks.shift()];
       save(p);
       badge('daily-1'); if (d.streak >= 3) badge('streak-3'); if (d.streak >= 7) badge('streak-7');
       return d.streak;
+    },
+    used: function (game, k) {
+      k = k || dayKey(); if (shotGet(game, k)) return true;
+      var day = load().daily.days[k]; return !!day && Object.prototype.hasOwnProperty.call(day, game);
+    },
+    locked: function (game, k) {
+      var b = daily.best(game, k), m = Math.max(1, Math.round(msToNextDay() / 60000));
+      toast('📅', 'ONE SHOT A DAY', (b > 0 ? 'You scored ' + fmt(b) + ' · ' : 'Today’s is played · ') + 'new one in ' + (m < 60 ? m + 'm' : Math.round(m / 60) + 'h'), true, 4200);
+    },
+    watch: function (game, get, post) {
+      var cur = null;   // day key of the run live in THIS tab
+      function tick() {
+        var r = null; try { r = get(); } catch (e) {}
+        if (!r || !r.k || !(r.on || r.s > 0)) { cur = null; return; }
+        cur = r.k; var o = shotGet(game, r.k), s = Math.round(r.s || 0);
+        if (o && o.done) return;
+        if (!o || o.s !== s || o.left || Date.now() - o.t > 60000) shotSet(game, r.k, { s: s, left: 0 });
+      }
+      setInterval(tick, 300);
+      window.addEventListener('pagehide', function () {
+        tick(); var o = cur && shotGet(game, cur); if (o && !o.done) shotSet(game, cur, { left: 1 });
+      });
+      // a run the player left mid-way: it counts, with the score it had
+      var a = shots();
+      Object.keys(a).forEach(function (k) {
+        var o = a[k][game]; if (!o || o.done || !(o.left || Date.now() - o.t > 600000)) return;
+        daily.finish(game, o.s, k);
+        if (o.s > 0 && post) try { post(o.s, k); } catch (e) {}
+      });
     },
     best: function (game, k) { var p = load(), day = p.daily.days[k || dayKey()]; return day && day[game] || 0; },
     streak: function () { var p = load(), d = p.daily, k = dayKey(); return (d.last === k || d.last === prevKey(k)) ? d.streak || 0 : 0; }
