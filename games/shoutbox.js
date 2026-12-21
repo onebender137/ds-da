@@ -1,8 +1,10 @@
 /* shoutbox.js — Hall Shoutbox (one shared room in the arcade hall).
  *
  * Worker: GET/POST /api/shoutbox, POST /api/shoutbox/:id/report,
+ *         POST /api/shoutbox/:id/react { emoji, on },
  *         /api/shoutbox/admin/* (session + ADMIN_ACCOUNT_IDS; never a secret in the browser).
- * Rules:  everyone reads; wallet-linked + 1 game played to post (server enforces).
+ * Rules:  everyone reads; any signed-in account reacts; wallet-linked + 1 game played to post
+ *         (server enforces).
  *         Text only: every player string goes in with textContent. Only ds-da.ca links
  *         are made clickable; the Worker rejects outside links outright.
  * Polls:  6 s while the room is open, 45 s while closed (unread dot), paused when hidden.
@@ -16,7 +18,9 @@
   var API = function () { return window.DSDA_API_BASE || ''; };
   var SEEN_KEY = 'dsda-shout-seen';
   var QUICK = ['GG 🤝', 'Nice run! 🔥', 'Rematch? ⚔', 'LOL 😂', 'Who’s on? 🎮'];
-  var S = { open: false, posts: [], me: null, meAt: 0, timer: null, busy: false, focus: -1, menuFor: null, lastTop: 0 };
+  // Reactions: the Worker takes only these keys (src/shoutbox.js REACTIONS).
+  var RX = [['fire', '🔥'], ['crown', '👑'], ['lol', '😂'], ['skull', '💀'], ['shroom', '🍄'], ['heart', '❤️']];
+  var S = { rxFor: null, rxWant: {}, open: false, posts: [], me: null, meAt: 0, timer: null, busy: false, focus: -1, menuFor: null, lastTop: 0 };
 
   function tok() { try { return localStorage.getItem('dsda-token') || ''; } catch (e) { return ''; } }
   function seen() { try { return +localStorage.getItem(SEEN_KEY) || 0; } catch (e) { return 0; } }
@@ -69,6 +73,17 @@
       '#dsda-shout .mn{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}' +
       '#dsda-shout .mn button{all:unset;cursor:pointer;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:999px;border:1px solid rgba(255,255,255,.18);color:#cfe}' +
       '#dsda-shout .mn button.dg{border-color:rgba(255,90,90,.5);color:#ff9a9a}#dsda-shout .mn button:hover,#dsda-shout .mn button:focus-visible{background:rgba(255,255,255,.08)}' +
+      // reactions: chips under a post, ☺+ opens the tray
+      '#dsda-shout .rx{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}' +
+      '#dsda-shout .rc,#dsda-shout .ra{all:unset;box-sizing:border-box;font-size:12.5px;font-weight:600;line-height:20px;min-height:28px;padding:3px 9px;border-radius:999px;border:1px solid rgba(255,255,255,.16);color:#cfe}' +
+      '#dsda-shout button.rc,#dsda-shout button.ra{cursor:pointer;touch-action:manipulation}' +
+      '#dsda-shout .ra{color:#7f93ad;border-color:rgba(255,255,255,.1)}#dsda-shout .ra.solo{margin-left:6px;vertical-align:middle}' +
+      '#dsda-shout button.rc:hover,#dsda-shout button.ra:hover{background:rgba(255,255,255,.08)}#dsda-shout button.rc:focus-visible,#dsda-shout button.ra:focus-visible{outline:2px solid #ffd23f;outline-offset:1px}' +
+      '#dsda-shout .rc.me{border-color:#ffd23f;color:#ffd23f;background:rgba(255,210,63,.12)}' +
+      '#dsda-shout .rt .rc{font-size:20px;line-height:28px;min-height:38px;padding:4px 9px}' +
+      '#dsda-shout .rw2{font-size:12px;font-weight:400;color:#8fa2ba;margin-top:5px}' +
+      'html:not(.dark) #dsda-shout .rc{color:#2a2a2a;border-color:rgba(0,0,0,.2)}html:not(.dark) #dsda-shout .ra,html:not(.dark) #dsda-shout .rw2{color:#6b6455;border-color:rgba(0,0,0,.15)}' +
+      'html:not(.dark) #dsda-shout .rc.me{color:#6b4e00;border-color:#a37a00;background:rgba(201,162,39,.18)}' +
       '#dsda-shout .em{margin:auto;color:#7f93ad;text-align:center;font-size:14px;padding:30px 20px}' +
       '#dsda-shout .ft{border-top:1px solid rgba(255,255,255,.07);padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px))}' +
       '#dsda-shout .ch{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:8px}' +
@@ -144,13 +159,13 @@
     var me = S.me;
     if (!tok() || !me) {
       var g = el('div', 'gate'); g.appendChild(document.createTextNode('Reading is free. '));
-      var a = el('a', null, 'Sign in'); a.href = '/account/'; g.appendChild(a); g.appendChild(document.createTextNode(' to shout.'));
-      ft.appendChild(g); R.in = null; return;
+      var a = el('a', null, 'Sign in'); a.href = '/account/'; g.appendChild(a); g.appendChild(document.createTextNode(' to shout and react.'));
+      ft.appendChild(g); R.in = null; R.nt = null; return;
     }
     if (!me.wallet_linked) {
-      var g2 = el('div', 'gate'); g2.appendChild(document.createTextNode('Posting needs a linked wallet. '));
+      var g2 = el('div', 'gate'); g2.appendChild(document.createTextNode('React away! Posting needs a linked wallet. '));
       var a2 = el('a', null, 'Link one on your card →'); a2.href = '/account/'; g2.appendChild(a2);
-      ft.appendChild(g2); R.in = null; return;
+      ft.appendChild(g2); R.nt = el('div', 'nt'); ft.appendChild(R.nt); R.in = null; return;
     }
     var ch = el('div', 'ch');
     QUICK.forEach(function (q) { var b = el('button', 'qk', q); b.type = 'button'; b.onclick = function () { send(q); }; ch.appendChild(b); });
@@ -163,6 +178,69 @@
     ft.appendChild(ch); ft.appendChild(rw); ft.appendChild(R.nt);
   }
   function note(t, err) { if (R.nt) { R.nt.textContent = t || ''; R.nt.classList.toggle('err', !!err); } }
+
+  // ---------- reactions ----------
+  // The feed is one shared cached copy, so a poll can be a few seconds behind your tap. S.rxWant
+  // remembers what you just tapped ("post:key" -> on/off) and wins over the feed for 12 s.
+  function reactors(p, key) {
+    var me = S.me, list = ((p.rx || {})[key] || []);
+    var w = me && S.rxWant[p.id + ':' + key];
+    if (w && Date.now() < w.until) {
+      list = list.filter(function (r) { return r[0] !== me.id; });
+      if (w.on) list = list.concat([[me.id, me.handle]]);
+    }
+    return list;
+  }
+  function iReacted(p, key) { return !!S.me && reactors(p, key).some(function (r) { return r[0] === S.me.id; }); }
+  function names(list) {
+    var n = list.slice(0, 12).map(function (r) { return S.me && r[0] === S.me.id ? 'you' : (r[1] || 'player'); }).join(', ');
+    return list.length > 12 ? n + ' +' + (list.length - 12) : n;
+  }
+  function react(p, key) {
+    if (!S.me) return;
+    var k = p.id + ':' + key, w = { on: !iReacted(p, key), until: Date.now() + 12000 };
+    S.rxWant[k] = w; note(''); render(false);
+    req('POST', '/api/shoutbox/' + p.id + '/react', { emoji: key, on: w.on }).then(function (j) {
+      if (j.__status !== 200 || !j.ok) {
+        if (S.rxWant[k] === w) delete S.rxWant[k];   // put it back the way it was
+        note(j.error || 'Couldn’t react — try again', true);
+      } else {
+        S.posts.forEach(function (q) { if (q.id === p.id) q.rx = j.rx; });
+        if (S.rxWant[k] === w) w.until = Date.now() + 12000;
+      }
+      render(false);
+    });
+  }
+  function rxButton(p, r, tray) {
+    var list = reactors(p, r[0]), mine = iReacted(p, r[0]), live = !!S.me;
+    var b = el(live ? 'button' : 'span', 'rc' + (mine ? ' me' : ''), tray ? r[1] : r[1] + ' ' + list.length);
+    if (list.length) b.title = names(list);
+    if (live) {
+      b.type = 'button'; b.dataset.rk = p.id + (tray ? ':t:' : ':c:') + r[0];
+      b.setAttribute('aria-pressed', String(mine)); b.setAttribute('aria-label', r[0] + (tray ? '' : ', ' + list.length));
+      b.onclick = function () { if (tray) S.rxFor = null; react(p, r[0]); };
+    }
+    return b;
+  }
+  function addReactions(row, p) {
+    var used = RX.filter(function (r) { return reactors(p, r[0]).length; }), add = null;
+    if (S.me) {
+      add = el('button', 'ra' + (used.length ? '' : ' solo'), '☺+'); add.type = 'button'; add.dataset.rk = p.id + ':add';
+      add.setAttribute('aria-label', 'Add a reaction'); add.setAttribute('aria-expanded', String(S.rxFor === p.id));
+      add.onclick = function () {
+        S.rxFor = S.rxFor === p.id ? null : p.id; S.menuFor = null; render(false);
+        var t = S.rxFor && R.ls.querySelector('.rt'); if (t) try { t.parentNode.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+      };
+    }
+    if (used.length) {
+      var x = el('div', 'rx'); used.forEach(function (r) { x.appendChild(rxButton(p, r, false)); });
+      if (add) x.appendChild(add); row.appendChild(x);
+    } else if (add) row.appendChild(add);
+    if (S.me && S.rxFor === p.id) {
+      var t = el('div', 'rx rt'); RX.forEach(function (r) { t.appendChild(rxButton(p, r, true)); }); row.appendChild(t);
+      if (used.length) row.appendChild(el('div', 'rw2', used.map(function (r) { return r[1] + ' ' + names(reactors(p, r[0])); }).join('  ·  ')));
+    }
+  }
 
   function postRow(p) {
     var me = S.me, mine = me && p.account_id && p.account_id === me.id;
@@ -178,11 +256,12 @@
     var bl = null; if (p.is_system) try { bl = DSDA.champs.beatLink(p); } catch (e) {}
     if (bl) { var bt = el('a', 'beat', '⚔ BEAT IT'); bt.href = bl; bt.title = 'Take them on — same game, same board'; row.appendChild(bt); }
     row.appendChild(el('span', 'tm', ago(p.created_at)));
+    addReactions(row, p);
     // ⋯ menu: report (signed in, not your own, not system) + admin tools
     var canReport = !!(me && !mine && !p.is_system), admin = !!(me && me.is_admin);
     if (canReport || admin) {
       var mb = el('button', 'mb', '⋯'); mb.type = 'button'; mb.setAttribute('aria-label', 'Post options');
-      mb.onclick = function () { S.menuFor = S.menuFor === p.id ? null : p.id; render(false); };
+      mb.onclick = function () { S.menuFor = S.menuFor === p.id ? null : p.id; S.rxFor = null; render(false); };
       row.appendChild(mb);
       if (S.menuFor === p.id) {
         var mn = el('div', 'mn');
@@ -208,11 +287,16 @@
   function render(stick) {
     if (!R.ls) return;
     var atBottom = R.ls.scrollHeight - R.ls.scrollTop - R.ls.clientHeight < 60;
+    var fk = document.activeElement && R.ls.contains(document.activeElement) && document.activeElement.dataset.rk;
     R.ls.innerHTML = '';
     var list = S.posts.slice().sort(function (a, b) { return a.id - b.id; });   // oldest at top, chat-style
     if (!list.length) R.ls.appendChild(el('div', 'em', 'Nobody’s shouted yet. Be the first 📣'));
     list.forEach(function (p) { R.ls.appendChild(postRow(p)); });
     if (stick || atBottom) R.ls.scrollTop = R.ls.scrollHeight;
+    if (fk) {   // the rebuild dropped keyboard focus: put it back (a used tray button hands over to ☺+)
+      var f = R.ls.querySelector('[data-rk="' + fk + '"]') || R.ls.querySelector('[data-rk="' + fk.split(':')[0] + ':add"]');
+      if (f) f.focus({ preventScroll: true });
+    }
   }
 
   function merge(posts) {
@@ -304,7 +388,7 @@
   function close() {
     if (!R.root) return;
     if (window.OSK && OSK.isOpen && OSK.isOpen()) { try { OSK.close(); } catch (e) {} }
-    S.open = false; S.menuFor = null;
+    S.open = false; S.menuFor = null; S.rxFor = null;
     R.root.classList.remove('on');
     padClear(); schedule(); dot();
   }
