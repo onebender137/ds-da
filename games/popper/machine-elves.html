@@ -357,13 +357,17 @@
   }
   .menu-btns { display: flex; flex-direction: column; gap: 11px; margin-top: 46px; width: min(86vw, 372px); }
   /* staggered rise so the whole title screen lands as one move instead of appearing flat.
-     finite + backwards: once it ends, transform goes back to the :hover rules. */
-  .menu-btns > * { animation: btnRise .42s cubic-bezier(.2,1.1,.3,1) backwards; }
-  .menu-btns > *:nth-child(1) { animation-delay: .74s; }
-  .menu-btns > *:nth-child(2) { animation-delay: .82s; }
-  .menu-btns > *:nth-child(3) { animation-delay: .90s; }
-  .menu-btns > *:nth-child(4) { animation-delay: .98s; }
-  .menu-btns > *:nth-child(5) { animation-delay: 1.06s; }
+     Plays ONCE, on page load: .enter is removed when it's done (see the fonts-wait script).
+     Left on for good, any rule that swaps a button's animation (.mbtn.sel's glow) makes this one
+     start over afterwards, and its delay hid the button for up to a second. The extra class also
+     keeps .mbtn.sel from cutting in while the entrance is still running. */
+  .menu-btns.enter > *:nth-child(n) { animation: btnRise .42s cubic-bezier(.2,1.1,.3,1) backwards; }
+  .menu-btns.enter > *:nth-child(1) { animation-delay: .74s; }
+  .menu-btns.enter > *:nth-child(2) { animation-delay: .82s; }
+  .menu-btns.enter > *:nth-child(3) { animation-delay: .90s; }
+  .menu-btns.enter > *:nth-child(4) { animation-delay: .98s; }
+  .menu-btns.enter > *:nth-child(5) { animation-delay: 1.06s; }
+  .menu-btns.enter > *:nth-child(6) { animation-delay: 1.14s; }
   @keyframes btnRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
   /* difficulty selector: two compact radio-style buttons above START */
   .diff-sel { display: flex; gap: 6px; margin-bottom: 2px; }
@@ -542,8 +546,6 @@ body.fonts-wait #menu { display: none; }        /* entrance animations start onc
 @keyframes spinBorder { to { --ang: 360deg; } }
 .mbtn.sel { animation: selBreath 1.6s ease-in-out infinite; }
 @keyframes selBreath { 0%,100% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 0 22px rgba(0,229,255,0.25); } 50% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 0 34px rgba(0,229,255,0.45); } }
-.pressed { animation: pressPop .34s cubic-bezier(.2,1.7,.4,1) !important; }
-@keyframes pressPop { 0% { transform: scale(1); } 30% { transform: scale(.93); } 70% { transform: scale(1.04); } 100% { transform: scale(1); } }
 .ripple { position: absolute; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%) scale(0);
   background: radial-gradient(circle, rgba(255,255,255,.55) 0%, rgba(160,250,255,.25) 40%, transparent 70%);
   animation: rippleOut .6s ease-out forwards; }
@@ -681,7 +683,7 @@ body.fonts-wait #menu { display: none; }        /* entrance animations start onc
     <span class="word"><span class="lt" data-l="M" style="animation-delay:0.000s">M</span><span class="lt" data-l="A" style="animation-delay:0.045s">A</span><span class="lt" data-l="C" style="animation-delay:0.090s">C</span><span class="lt" data-l="H" style="animation-delay:0.135s">H</span><span class="lt" data-l="I" style="animation-delay:0.180s">I</span><span class="lt" data-l="N" style="animation-delay:0.225s">N</span><span class="lt" data-l="E" style="animation-delay:0.270s">E</span></span><span class="word"><span class="lt" data-l="E" style="animation-delay:0.360s">E</span><span class="lt" data-l="L" style="animation-delay:0.405s">L</span><span class="lt" data-l="V" style="animation-delay:0.450s">V</span><span class="lt" data-l="E" style="animation-delay:0.495s">E</span><span class="lt" data-l="S" style="animation-delay:0.540s">S</span></span>
   </h1>
   <p class="menu-tag">DMT BALL DRIBBLE — DSDA GAMES</p>
-  <div class="menu-btns">
+  <div class="menu-btns enter">
     <div class="diff-sel" role="radiogroup" aria-label="Difficulty">
       <button id="diffInitiate" class="diff-btn sel" role="radio" aria-checked="true">INITIATE</button>
       <button id="diffMaster" class="diff-btn" role="radio" aria-checked="false">MASTER</button>
@@ -699,7 +701,13 @@ body.fonts-wait #menu { display: none; }        /* entrance animations start onc
 // the menu (title, tagline, buttons) waits for the Bungee display font, then plays its entrance;
 // gives up after 0.9 s so a slow or blocked font never holds the screen
 (function () {
-  var done = function () { document.body.classList.remove('fonts-wait'); };
+  var fired = false;
+  var done = function () {
+    if (fired) return; fired = true;
+    document.body.classList.remove('fonts-wait');
+    // last button lands at 1.14 + .42 s; after that the entrance must not be able to replay
+    setTimeout(function () { var m = document.querySelector('.menu-btns'); if (m) m.classList.remove('enter'); }, 1700);
+  };
   try { if (document.fonts && document.fonts.load) document.fonts.load('400 40px "Bungee"').then(done, done); else done(); } catch (e) { done(); }
   setTimeout(done, 900);
 })();
@@ -4568,8 +4576,10 @@ function boot() {
   document.addEventListener('click', (e) => {
     const b = e.target && e.target.closest && e.target.closest('.mbtn, .card button, .diff-btn');
     if (!b) return;
-    b.classList.remove('pressed'); void b.offsetWidth; b.classList.add('pressed');
-    setTimeout(() => b.classList.remove('pressed'), 360);
+    // Web Animations on `scale`, not a CSS class: swapping the CSS animation would restart the
+    // button's entrance (btnRise) when the class came off, and blink it out
+    if (b.animate) b.animate([{ scale: 1 }, { scale: .93, offset: .3 }, { scale: 1.04, offset: .7 }, { scale: 1 }],
+      { duration: 340, easing: 'cubic-bezier(.2,1.7,.4,1)' });
   }, true);
 
   // menu legend
