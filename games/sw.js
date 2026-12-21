@@ -152,7 +152,8 @@
 // v123: 👑 Daily Champ — hall hero, reigning-champ streak, dailies sheet (dailies.js v4), card trophy; Angry Nerds Daily board.
 // v125: Angry Nerds v3 overhaul — new cabinet screenshot.png.
 // v126: Angry Nerds gets a real controller scheme — stick = slingshot (gamepad.js v60 there, 'analog' layouts).
-const CACHE = 'dsda-arcade-v126';
+// v127: Angry Nerds cabinet shot retaken, versioned URL (?v=3) so browser/CDN caches can't serve the old one.
+const CACHE = 'dsda-arcade-v127';
 const CORE = [
   './',
   './manifest.webmanifest',
