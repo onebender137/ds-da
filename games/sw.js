@@ -153,7 +153,8 @@
 // v125: Angry Nerds v3 overhaul — new cabinet screenshot.png.
 // v126: Angry Nerds gets a real controller scheme — stick = slingshot (gamepad.js v60 there, 'analog' layouts).
 // v127: Angry Nerds cabinet shot retaken, versioned URL (?v=3) so browser/CDN caches can't serve the old one.
-const CACHE = 'dsda-arcade-v127';
+// v128: never cache a failed reply (it stuck and killed cabinet menus); new Machine Elves cabinet shot.
+const CACHE = 'dsda-arcade-v128';
 const CORE = [
   './',
   './manifest.webmanifest',
@@ -202,8 +203,10 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          }
           return res;
         })
         .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || Response.error()))
@@ -212,10 +215,14 @@ self.addEventListener('fetch', (e) => {
     // cache-first (immutable per URL — cache-busting query params make new URLs)
     e.respondWith(
       caches.match(req).then((hit) =>
-        hit ||
+        (hit && hit.ok) ? hit :
         fetch(req).then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          // only keep good replies: a stored 404/503 would be served forever, and one bad
+          // game module leaves that cabinet's menu showing but dead until the next CACHE bump
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          }
           return res;
         })
       )
