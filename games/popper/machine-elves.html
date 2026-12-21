@@ -175,7 +175,7 @@
 
   /* ---- cheap post-process: vignette + danger tint, no render passes ---- */
   #vignette { position: fixed; inset: 0; z-index: 3; pointer-events: none;
-    background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 50%, rgba(3,5,12,0.62) 100%);
+    background: radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 46%, rgba(3,5,12,0.72) 100%);
     transition: box-shadow .35s; }
   #vignette.danger { box-shadow: inset 0 0 120px rgba(255,51,102,0.55); animation: dangerPulse .9s ease-in-out infinite; }
   @keyframes dangerPulse { 0%,100% { box-shadow: inset 0 0 90px rgba(255,51,102,0.35); } 50% { box-shadow: inset 0 0 160px rgba(255,51,102,0.7); } }
@@ -525,71 +525,129 @@
   .help-sec p { font-size: 11px; line-height: 1.5; }
 }
 
-/* ── LOADING SCREEN ─────────────────────────────────────────────
-   Full-screen overlay shown instantly on page load (before three.js
-   boots) to mask the ~1s gap between DOM render and first frame.
-   A CSS machine elf bobs while the scene builds. Fades out on the
-   first rendered frame (once display fonts are ready). */
-#loader { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 26px;
-  background: radial-gradient(ellipse at 50% 42%, #0b1024 0%, #05070f 78%);
-  transition: opacity .55s ease; }
-#loader.hidden { opacity: 0; pointer-events: none; }
-.loader-elf { display: flex; flex-direction: column; align-items: center;
-  animation: lefloat 2.4s ease-in-out infinite;
-  filter: drop-shadow(0 10px 26px rgba(0,229,255,0.4)); }
-@keyframes lefloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
-.le-hat { width: 0; height: 0; border-left: 27px solid transparent; border-right: 27px solid transparent;
-  border-bottom: 46px solid #5a6b88; position: relative; }
-.le-hat::after { content: ''; position: absolute; left: -27px; bottom: 0; width: 54px; height: 6px;
-  background: #00e5ff; box-shadow: 0 0 12px #00e5ff; }
-.le-head { width: 48px; height: 44px; background: #6b7c99; border-radius: 50% 50% 46% 46%;
-  position: relative; margin-top: -3px; z-index: 2; }
-.le-visor { position: absolute; left: 50%; top: 18px; transform: translateX(-50%);
-  width: 32px; height: 8px; border-radius: 4px; background: #00e5ff;
-  box-shadow: 0 0 14px #00e5ff, 0 0 26px rgba(0,229,255,0.6);
-  animation: lepulse 1.6s ease-in-out infinite; }
-@keyframes lepulse { 0%,100% { opacity: 1; box-shadow: 0 0 14px #00e5ff, 0 0 26px rgba(0,229,255,0.6); }
-  50% { opacity: 0.55; box-shadow: 0 0 8px #00e5ff; } }
-.le-body { width: 46px; height: 50px; background: #5a6b88; border-radius: 13px;
-  position: relative; margin-top: -5px; z-index: 1; }
-.le-core { position: absolute; left: 50%; top: 20px; transform: translateX(-50%);
-  width: 13px; height: 13px; border-radius: 50%; background: #00e5ff;
-  box-shadow: 0 0 14px #00e5ff, 0 0 24px rgba(0,229,255,0.5);
-  animation: lepulse 1.6s ease-in-out infinite; }
-.le-beard { width: 0; height: 0; border-left: 19px solid transparent; border-right: 19px solid transparent;
-  border-top: 32px solid #f4f6ff; margin-top: -3px; }
-.loader-title { font-size: clamp(26px, 5vw, 46px); font-weight: 800; letter-spacing: 5px;
-  background: linear-gradient(180deg, #fff 0%, #bfefff 45%, #4fd8f2 100%);
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
-.loader-status { font-size: 12px; letter-spacing: 5px; color: #8899bb; }
-.loader-gauge { width: min(280px, 62vw); height: 6px; border-radius: 4px;
-  background: rgba(255,255,255,0.08); overflow: hidden;
-  box-shadow: inset 0 0 6px rgba(0,0,0,0.5); }
-.loader-gauge-fill { height: 100%; width: 0%; border-radius: 4px;
-  background: linear-gradient(90deg, #00e5ff, #4fd8f2);
-  box-shadow: 0 0 12px rgba(0,229,255,0.7); transition: width .12s linear; }
+
+/* ---- polish v4: no loading screen ---- */
+body.fonts-wait #menu { display: none; }        /* entrance animations start once the font is in */
+#scene { animation: sceneIn .8s ease-out both; }
+@keyframes sceneIn { from { opacity: 0; } to { opacity: 1; } }
+/* ---- polish v4: menus that feel alive ---- */
+@property --ang { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.mbtn, .card button, .diff-btn { position: relative; overflow: hidden; }
+.mbtn::before, .card button::before, .diff-btn::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+  background: conic-gradient(from var(--ang), transparent 0 55%, #00e5ff 70%, #ffffff 76%, #ff2d95 86%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0; transition: opacity .22s; pointer-events: none; }
+.mbtn.sel::before, .mbtn:hover::before, .card button.sel::before, .card button:hover::before, .diff-btn.sel::before { opacity: 1; animation: spinBorder 2.2s linear infinite; }
+@keyframes spinBorder { to { --ang: 360deg; } }
+.mbtn.sel { animation: selBreath 1.6s ease-in-out infinite; }
+@keyframes selBreath { 0%,100% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 0 22px rgba(0,229,255,0.25); } 50% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 0 34px rgba(0,229,255,0.45); } }
+.pressed { animation: pressPop .34s cubic-bezier(.2,1.7,.4,1) !important; }
+@keyframes pressPop { 0% { transform: scale(1); } 30% { transform: scale(.93); } 70% { transform: scale(1.04); } 100% { transform: scale(1); } }
+.ripple { position: absolute; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%) scale(0);
+  background: radial-gradient(circle, rgba(255,255,255,.55) 0%, rgba(160,250,255,.25) 40%, transparent 70%);
+  animation: rippleOut .6s ease-out forwards; }
+@keyframes rippleOut { to { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
+/* title: a glint runs across the letters every few seconds */
+.menu-title .lt::after {
+  background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.95) 50%, transparent 62%) , linear-gradient(180deg, #ffffff 0%, #d4faff 18%, #00e5ff 48%, #b23bd0 78%, #ff2d95 100%);
+  background-size: 300% 100%, 100% 100%; background-repeat: no-repeat; background-position: 150% 0, 0 0;
+  -webkit-background-clip: text; background-clip: text;
+  animation: ltGlint 5.5s ease-in-out infinite; animation-delay: calc(2.2s + var(--i, 0) * .06s); }
+@keyframes ltGlint { 0%, 72% { background-position: 150% 0, 0 0; } 90%, 100% { background-position: -50% 0, 0 0; } }
+/* every card breathes a soft neon edge */
+#overlay .card, #pause .card, #scores .card, #help .card { animation: cardSlam .46s cubic-bezier(.18,1.4,.3,1), cardGlow 3.2s ease-in-out .5s infinite; }
+@keyframes cardGlow { 0%,100% { box-shadow: 0 24px 70px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.08), 0 0 50px -14px rgba(0,229,255,0.4); }
+  50% { box-shadow: 0 24px 70px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.1), 0 0 70px -10px rgba(255,45,149,0.45); } }
+#overlay .card b#finalScore.counting { color: #fff; text-shadow: 0 0 18px rgba(0,229,255,.9); }
+#overlay .card b#finalScore.landed { animation: scoreLand .5s cubic-bezier(.2,1.8,.3,1); }
+@keyframes scoreLand { 0% { scale: 1.45; } 100% { scale: 1; } }
+.confetti { position: fixed; top: -12px; width: 8px; height: 12px; z-index: 22; pointer-events: none; border-radius: 2px;
+  animation: confFall var(--cd, 2.4s) cubic-bezier(.3,.6,.5,1) forwards; }
+@keyframes confFall { 0% { transform: translate(0, 0) rotate(0deg); opacity: 1; } 100% { transform: translate(var(--cx, 0px), 105vh) rotate(var(--cr, 720deg)); opacity: .9; } }
+@media (prefers-reduced-motion: reduce) { .menu-title .lt::after, .mbtn.sel, .mbtn::before, #overlay .card, #pause .card { animation: none !important; } }
+
 .member-badge{color:var(--gold,#c9a227);font-size:0.7em;margin-left:3px;vertical-align:middle;}
 .plk{color:inherit;text-decoration:none;border-bottom:1px dotted rgba(201,162,39,0.6);}
+/* ===================================================================
+   POLISH PASS (Dec 2026) — visuals only. Nothing below touches play.
+   =================================================================== */
+/* full-screen colour flash for the big moments (screen blend: brightens, never hides) */
+#flash { position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background: radial-gradient(ellipse at 50% 52%, var(--fc, #bff6ff) 0%, rgba(0,0,0,0) 72%); }
+#flash.go { animation: flashGo var(--fd, .5s) ease-out forwards; }
+@keyframes flashGo { 0% { opacity: var(--fo, .5); } 100% { opacity: 0; } }
+/* score floaters: "+50" rising off the pop */
+.floater { position: fixed; z-index: 11; pointer-events: none; left: 0; top: 0;
+  font-family: var(--display); font-size: 21px; letter-spacing: 1px; color: #fff; white-space: nowrap;
+  text-shadow: 0 2px 0 #0a1026, 0 0 10px var(--fc, #00e5ff), 0 0 24px var(--fc, #00e5ff);
+  animation: floatUp 1.1s cubic-bezier(.2,.9,.3,1) forwards; will-change: transform, opacity; }
+.floater.big { font-size: 29px; }
+.floater.huge { font-size: 40px; letter-spacing: 2px; }
+.floater small { display: block; font-family: var(--body); font-size: 10px; letter-spacing: 3px; font-weight: 700;
+  text-align: center; opacity: .9; margin-top: 1px; }
+@keyframes floatUp {
+  0%   { opacity: 0; transform: translate(-50%, -30%) scale(.35); }
+  14%  { opacity: 1; transform: translate(-50%, -62%) scale(1.18); }
+  30%  { transform: translate(-50%, -78%) scale(1); }
+  72%  { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -200%) scale(.94); }
+}
+/* banner tiers: each callout gets its own palette + a ray burst behind it */
+#banner { --b1: rgba(0,229,255,.22); }
+#banner::before { content: ''; position: absolute; left: 50%; top: 40%; width: min(130vw, 820px); aspect-ratio: 1;
+  z-index: -1; border-radius: 50%; pointer-events: none; opacity: 0;
+  transform: translate(-50%, -50%) scale(.2);
+  background: repeating-conic-gradient(from 0deg, var(--b1) 0deg 5deg, transparent 5deg 15deg);
+  -webkit-mask: radial-gradient(circle, #000 6%, rgba(0,0,0,.55) 28%, transparent 60%);
+          mask: radial-gradient(circle, #000 6%, rgba(0,0,0,.55) 28%, transparent 60%); }
+#banner.show::before { animation: raysIn 1.9s ease-out forwards; }
+@keyframes raysIn {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(.2) rotate(0deg); }
+  14%  { opacity: 1; }
+  70%  { opacity: .75; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.15) rotate(38deg); }
+}
+#banner.t-master { --b1: rgba(255,210,77,.24); }
+#banner.t-master h2 { background: linear-gradient(180deg, #ffffff 0%, #fff1bf 30%, #ffd24d 58%, #ff6a3d 82%, #ff2d95 100%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 3px 0 #2a0a14) drop-shadow(0 0 22px rgba(255,210,77,.7)); }
+#banner.t-phenom { --b1: rgba(255,255,255,.26); }
+#banner.t-phenom h2 { background: linear-gradient(90deg, #00e5ff, #7a4fd9, #ff2d95, #ffd24d, #39ff88, #00e5ff);
+  background-size: 300% 100%; -webkit-background-clip: text; background-clip: text;
+  animation: hueRun 1.1s linear infinite;
+  filter: drop-shadow(0 3px 0 #0a1026) drop-shadow(0 0 26px rgba(255,255,255,.6)); }
+#banner.t-phenom p { color: #fff; text-shadow: 0 0 12px #ff2d95, 0 0 26px #00e5ff; }
+@keyframes hueRun { to { background-position: 300% 0; } }
+#banner.t-punch { --b1: rgba(255,45,149,.24); }
+#banner.t-punch h2 { background: linear-gradient(180deg, #ffffff 0%, #ffc4e2 34%, #ff2d95 70%, #8a1048 100%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 3px 0 #1a0010) drop-shadow(0 0 20px rgba(255,45,149,.75)); }
+#banner.t-clear { --b1: rgba(57,255,136,.22); }
+#banner.t-clear h2 { background: linear-gradient(180deg, #ffffff 0%, #d2ffe6 30%, #39ff88 62%, #00b8d9 100%);
+  -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 3px 0 #04140a) drop-shadow(0 0 24px rgba(57,255,136,.65)); }
+/* HUD: the score number glows while it rolls up */
+#score.rolling { color: #fff; text-shadow: 0 0 12px rgba(0,229,255,.75); }
+#hud { transition: box-shadow .3s; }
+#hud.hot { box-shadow: 0 8px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 26px rgba(0,229,255,.35); }
+/* phones: the PAUSE pill sat on top of the SCORE readout — make it a small icon button
+   beside the radio dock instead (same element, same id, same gamepad hook) */
+@media (max-width: 768px) {
+  #pauseBtn { left: 66px; transform: none; top: max(18px, env(safe-area-inset-top)); padding: 8px 11px;
+    font-size: 0; letter-spacing: 0; border-radius: 12px; line-height: 1; }
+  /* the tagline pill ran off both edges of a phone */
+  .menu-tag { max-width: calc(100vw - 28px); letter-spacing: 3px; font-size: 10.5px; padding: 7px 14px; }
+  #pauseBtn::before { content: '\275A\275A'; font-size: 12px; letter-spacing: 1px; color: var(--text); }
+}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 </head>
-<body class="menu-mode">
-<!-- LOADING SCREEN: shown instantly, fades out on first rendered frame (see hideLoader/kickLoader) -->
-<div id="loader" aria-hidden="true">
-  <div class="loader-elf">
-    <div class="le-hat"></div>
-    <div class="le-head"><div class="le-visor"></div></div>
-    <div class="le-body"><div class="le-core"></div></div>
-    <div class="le-beard"></div>
-  </div>
-  <div class="loader-title">MACHINE ELVES</div>
-  <div class="loader-gauge"><div class="loader-gauge-fill" id="gaugeFill"></div></div>
-  <div class="loader-status">LOADING <span id="gaugePct">0%</span></div>
-</div>
+<body class="menu-mode fonts-wait">
 <div id="vignette"></div>
+<div id="flash"></div>
 <div id="titleBox" class="panel">
   <h1>MACHINE <span>ELVES</span></h1>
   <p>DMT BALL DRIBBLE</p>
@@ -637,6 +695,15 @@
   <div class="menu-legend" id="menuLegend"></div>
   <p class="menu-hint" id="menuHint">← → aim · hold SPACE to charge, release to fire · 4+ in one = SPARK, 5+ = MASTER, 10+ = PHENOMENAL</p>
 </div>
+<script>
+// the menu (title, tagline, buttons) waits for the Bungee display font, then plays its entrance;
+// gives up after 0.9 s so a slow or blocked font never holds the screen
+(function () {
+  var done = function () { document.body.classList.remove('fonts-wait'); };
+  try { if (document.fonts && document.fonts.load) document.fonts.load('400 40px "Bungee"').then(done, done); else done(); } catch (e) { done(); }
+  setTimeout(done, 900);
+})();
+</script>
 <div id="scores" class="hidden">
   <div class="card scores-card">
     <h2 style="color: var(--accent);">TOP ELVES</h2>
@@ -877,6 +944,16 @@ const AudioEngine = {
         const sfxBus = ctx.createGain(); sfxBus.gain.value = 1;
         const musBus = ctx.createGain(); musBus.gain.value = 0.75;
         sfxBus.connect(master); musBus.connect(master); master.connect(comp); comp.connect(ctx.destination);
+        // polish pass: a small generated glassy room + a short echo for the sparkly layers
+        const irLen = Math.floor(ctx.sampleRate * 1.5), ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) { const dd = ir.getChannelData(ch); for (let i = 0; i < irLen; i++) dd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 3.4); }
+        const conv = ctx.createConvolver(); conv.buffer = ir;
+        const verb = ctx.createGain(); verb.gain.value = 0.3; verb.connect(conv); conv.connect(sfxBus);
+        const echo = ctx.createDelay(1); echo.delayTime.value = 0.17;
+        const efb = ctx.createGain(); efb.gain.value = 0.28; const ewet = ctx.createGain(); ewet.gain.value = 0.2;
+        const elp = ctx.createBiquadFilter(); elp.type = 'lowpass'; elp.frequency.value = 5200;
+        echo.connect(elp); elp.connect(efb); efb.connect(echo); elp.connect(ewet); ewet.connect(sfxBus);
+        this.verb = verb; this.echo = echo;
         const len = Math.floor(ctx.sampleRate * 0.25);
         const nb = ctx.createBuffer(1, len, ctx.sampleRate);
         const d = nb.getChannelData(0);
@@ -889,6 +966,15 @@ const AudioEngine = {
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     return this.ctx;
   },
+  // send one finished voice to the bus (+ optional pan / room / echo)
+  route(node, o) {
+    let n = node;
+    if (o && o.pan && this.ctx.createStereoPanner) { const p = this.ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.pan)); n.connect(p); n = p; }
+    n.connect(this.sfxBus);
+    const rich = typeof fxTier === 'undefined' || fxTier !== 'low';
+    if (o && o.verb && this.verb && rich) n.connect(this.verb);
+    if (o && o.echo && this.echo && rich) n.connect(this.echo);
+  },
   // duck the music under a big moment, then recover
   duck(amt, dur) {
     if (!this.musBus) return;
@@ -900,99 +986,226 @@ const AudioEngine = {
   },
 };
 
-// ---------------- synthesized SFX (fairyland) ----------------
+// ---------------- synthesized SFX (fairyland) — polish pass Dec 2026 ----------------
+// Layered voices (body + glass partials + filtered noise), small pitch/time jitter so
+// no two pops are identical, stereo placement from where it happened on the field, a
+// generated glassy room (convolver) + a short echo on the sparkly bits, all into the
+// one compressor bus. Same method names the game already calls.
+const PENTA = [0, 2, 4, 7, 9];                       // C major pentatonic
+const pent = (deg, base) => (base || 523.25) * Math.pow(2, (PENTA[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5)) / 12);
+const panX = x => (typeof x === 'number' && isFinite(x)) ? Math.max(-0.8, Math.min(0.8, x / 5)) : 0;
 const sfx = {
   on: true,
   get ctx() { return AudioEngine.ctx; },
   get out() { return AudioEngine.sfxBus; },
   ensure() { AudioEngine.ensure(); },
-  tone(f, dur, type, vol, delay, slideTo, filt) {
-    if (!this.on || !this.ctx) return;
-    dur = dur || 0.08; type = type || 'square'; vol = vol || 0.1; delay = delay || 0;
-    const t0 = this.ctx.currentTime + delay;
-    const o = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(Math.max(30, f), t0);
-    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g);
-    if (filt) { const f2 = this.ctx.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.value = filt; g.connect(f2); f2.connect(this.out); }
-    else g.connect(this.out);
-    o.start(t0); o.stop(t0 + dur + 0.03);
+  _last: {},
+  _gap(key, ms) { const n = performance.now(); if (n - (this._last[key] || 0) < ms) return true; this._last[key] = n; return false; },
+  // one oscillator voice: f (Hz), f2 glide target, gl glide time, d length, g gain, w wave, a attack,
+  // at delay, lp/lp2 lowpass sweep, q, pan, verb/echo sends, j jitter (cents), det detune
+  v(o) {
+    const C = this.ctx; if (!this.on || !C) return;
+    const t = C.currentTime + (o.at || 0) + Math.random() * 0.004, d = o.d || 0.15;
+    const osc = C.createOscillator(), g = C.createGain();
+    osc.type = o.w || 'sine';
+    const jj = o.j === 0 ? 1 : Math.pow(2, (Math.random() - 0.5) * (o.j || 16) / 1200);
+    const ny = C.sampleRate * 0.45, f = Math.min(ny, Math.max(20, o.f * jj));
+    osc.frequency.setValueAtTime(f, t);
+    if (o.f2) osc.frequency.exponentialRampToValueAtTime(Math.min(ny, Math.max(20, o.f2 * jj)), t + (o.gl || d));
+    if (o.det) osc.detune.value = o.det;
+    let n = osc;
+    if (o.lp) { const fl = C.createBiquadFilter(); fl.type = 'lowpass'; fl.Q.value = o.q || 0.7; fl.frequency.setValueAtTime(o.lp, t); if (o.lp2) fl.frequency.exponentialRampToValueAtTime(o.lp2, t + d); osc.connect(fl); n = fl; }
+    const atk = o.a || 0.004;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(o.g || 0.1, t + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    n.connect(g);
+    AudioEngine.route(g, o);
+    osc.start(t); osc.stop(t + d + 0.05);
   },
-  noise(dur, vol, hp, lp, delay) {
-    if (!this.on || !this.ctx) return;
-    const t0 = this.ctx.currentTime + (delay || 0);
-    const src = this.ctx.createBufferSource(); src.buffer = AudioEngine.noiseBuf;
-    const h = this.ctx.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = hp || 200;
-    const l = this.ctx.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = lp || 6000;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(vol, t0);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(h); h.connect(l); l.connect(g); g.connect(this.out);
-    src.start(t0); src.stop(t0 + dur + 0.02);
+  // filtered noise layer: f centre, f2 sweep, ft filter type, q, d, g, a, at, pan, verb
+  nz(o) {
+    const C = this.ctx; if (!this.on || !C || !AudioEngine.noiseBuf) return;
+    const t = C.currentTime + (o.at || 0), d = o.d || 0.08;
+    const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain();
+    s.buffer = AudioEngine.noiseBuf; s.loop = true;
+    f.type = o.ft || 'bandpass'; f.Q.value = o.q || 1;
+    f.frequency.setValueAtTime(o.f || 2000, t);
+    if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + d);
+    const atk = o.a || 0.002;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(o.g || 0.06, t + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(f); f.connect(g);
+    AudioEngine.route(g, o);
+    s.start(t, Math.random() * 0.2); s.stop(t + d + 0.05);
   },
+  // glass bell: sine body + inharmonic partials, the "fairy" timbre
+  bell(f, o) {
+    o = o || {};
+    const g = o.g || 0.06, at = o.at || 0, d = o.d || 0.5, pan = o.pan || 0;
+    this.v({ f, d, g, at, pan, verb: o.verb !== false, echo: o.echo, j: o.j });
+    if (f * 2.756 < 15000) this.v({ f: f * 2.756, d: d * 0.45, g: g * 0.32, at, pan, w: 'sine', verb: o.verb !== false, j: o.j });
+    if (f * 5.404 < 15000) this.v({ f: f * 5.404, d: d * 0.22, g: g * 0.12, at, pan, j: o.j });
+  },
+  // legacy one-liners (kept so nothing that still calls them breaks)
+  tone(f, dur, type, vol, delay, slideTo, filt) { this.v({ f, f2: slideTo || 0, d: dur || 0.08, w: type || 'square', g: vol || 0.1, at: delay || 0, lp: filt || 0, j: 0 }); },
+  noise(dur, vol, hp, lp, delay) { this.nz({ ft: 'bandpass', f: Math.sqrt((hp || 200) * (lp || 6000)), q: 0.6, d: dur, g: vol, at: delay || 0 }); },
+
   shot(p) {
-    // whoosh up + a soft pluck at release; pitch tracks power
-    this.noise(0.08, 0.05 + 0.06 * p, 900, 7000);
-    this.tone(280 + p * 240, 0.1, 'sine', 0.16, 0, 640 + p * 320);
+    p = p || 0;
+    this.nz({ f: 600, f2: 3600 + p * 2400, q: 1.4, d: 0.16, g: 0.05 + 0.05 * p, a: 0.02 });          // whoosh
+    this.v({ f: 300 + p * 240, f2: 700 + p * 500, gl: 0.06, d: 0.13, g: 0.13, w: 'triangle' });      // pluck
+    this.v({ f: 150, f2: 60, d: 0.12, g: 0.08 + 0.1 * p, j: 0 });                                   // thump
+    this.v({ f: 2350 + p * 600, d: 0.18, g: 0.025, at: 0.03, echo: true });                          // sparkle
   },
-  bounce() { this.tone(180, 0.05, 'sine', 0.09, 0, 140); this.noise(0.03, 0.03, 600, 3000); },
-  stick() { this.tone(220, 0.07, 'triangle', 0.12, 0, 160); this.noise(0.05, 0.05, 300, 2200); },
-  pop(n) {
-    // rising sparkle arpeggio, length scales with pop size + shimmer
-    const base = [523, 659, 784, 1047, 1319, 1568];
-    const k = Math.min(base.length, Math.max(3, n));
-    for (let i = 0; i < k; i++) this.tone(base[i], 0.1, 'square', 0.075, i * 0.035, 0, 6000);
-    this.noise(0.16, 0.05 + 0.015 * k, 1500, 9500);
+  bounce(x) {
+    if (this._gap('bounce', 40)) return;
+    const pan = x === undefined ? 0 : (x < 0 ? -0.75 : 0.75);
+    this.v({ f: 1760, d: 0.12, g: 0.06, pan, verb: true });
+    this.v({ f: 2640, d: 0.07, g: 0.03, pan, w: 'triangle' });
+    this.nz({ ft: 'highpass', f: 4500, d: 0.025, g: 0.04, pan });
+  },
+  stick(p, x) {
+    p = p || 0; const pan = panX(x);
+    this.v({ f: 190, f2: 92, d: 0.09, g: 0.13 + 0.05 * p, pan });                // soft thwup
+    this.nz({ f: 1300, f2: 500, q: 0.9, d: 0.06, g: 0.05, pan });                // grit
+    this.v({ f: 1900, d: 0.04, g: 0.022, w: 'triangle', pan });                  // glass tick
+  },
+  pop(n, x, color) {
+    n = n || 3; const pan = panX(x);
+    const k = Math.min(7, Math.max(3, n));
+    const base = color == null ? 0 : (color % 5);
+    // the bubbly "bloop" body
+    this.v({ f: 300, f2: 760, gl: 0.06, d: 0.16, g: 0.14, pan });
+    this.nz({ f: 2200, f2: 6000, q: 2.5, d: 0.07, g: 0.05, pan });              // wet pop
+    // rising pentatonic sparkle run, length scales with the pop
+    for (let i = 0; i < k; i++) this.bell(pent(base + i, 659.25), { g: 0.05, d: 0.32, at: 0.02 + i * 0.034, pan: pan + (i % 2 ? 0.12 : -0.12), echo: i === k - 1 });
     if (n >= 3) AudioEngine.duck(0.3, 0.5);
   },
-  fall() { this.tone(420, 0.12, 'triangle', 0.06, 0, 180); },
+  // the match landing (v4): body + wet pop; the notes now come from each domino pop
+  popHit(n, x) {
+    const pan = panX(x);
+    this.v({ f: 260, f2: 620, gl: 0.06, d: 0.14, g: 0.12, pan });
+    this.nz({ f: 1800, f2: 5000, q: 2, d: 0.06, g: 0.045, pan });
+    if (n >= 5) this.v({ f: 110, f2: 50, d: 0.22, g: 0.14 + Math.min(0.08, n * 0.006), j: 0 });
+    if (n >= 3) AudioEngine.duck(0.3, 0.5);
+  },
+  // one domino pop: a little bloop + a bell, each one a step up the scale
+  popNote(i, x) {
+    if (this._frameNotes > 3) return; this._frameNotes++;
+    const pan = panX(x), f = pent(i, 523.25);
+    this.v({ f: f * 0.5, f2: f, gl: 0.05, d: 0.1, g: 0.08, pan });
+    if (i < 16) this.bell(f * 2, { g: Math.max(0.025, 0.05 - i * 0.0015), d: 0.32, pan, echo: i % 4 === 3 });
+    this.nz({ ft: 'highpass', f: 5000, d: 0.02, g: 0.025, pan });
+  },
+  _frameNotes: 0,
+  // the board drops in at the start of a level: one soft note per row
+  introRow(r) { this.bell(pent(r, 392), { g: 0.03, d: 0.4 }); },
+  // a falling blossom: staggered chimes so a cascade becomes a little rain of notes
+  fall(i, x, delay) {
+    i = i || 0; if (i > 13) return;
+    this.v({ f: pent(9 - (i % 10), 523.25), f2: pent(9 - (i % 10), 523.25) * 0.82, d: 0.16, g: 0.04, w: 'triangle', at: (delay || 0) + i * 0.028, pan: panX(x), verb: true });
+  },
+  count(k) { if (this._gap('count', 45)) return; this.v({ f: 700 + k * 900, d: 0.04, g: 0.03, w: 'triangle', j: 0 }); },
+  land(x) {
+    if (this._gap('land', 45)) return;
+    this.v({ f: 420, f2: 190, d: 0.07, g: 0.05, pan: panX(x) });
+    this.nz({ ft: 'lowpass', f: 900, d: 0.06, g: 0.03, pan: panX(x) });
+  },
   burst() {
-    // combo burst (Master Spark): bright shimmering cascade
-    [1047, 1319, 1568, 2093, 2637].forEach((f, i) => this.tone(f, 0.14, 'triangle', 0.06, i * 0.03));
-    [1568, 2093, 2637].forEach((f, i) => this.tone(f, 0.24, 'sine', 0.045, 0.16 + i * 0.02));
-    this.noise(0.3, 0.06, 2000, 11000, 0.1);
+    // MASTER SPARK: bright rising bell run + shimmer sweep + warm swell under it
+    [0, 2, 4, 5, 7, 9].forEach((d, i) => this.bell(pent(d, 783.99), { g: 0.055, d: 0.55, at: i * 0.045, pan: (i - 2.5) * 0.18, echo: i > 3 }));
+    this.nz({ f: 1500, f2: 9000, q: 1.2, d: 0.45, g: 0.05, a: 0.12, verb: true });
+    this.v({ f: 130.81, d: 0.7, g: 0.09, a: 0.05, w: 'triangle', lp: 900, j: 0 });
     AudioEngine.duck(0.45, 0.8);
   },
   phenom() {
-    // phenomenal spark (10+): huge triumphant cascade
-    [784, 988, 1175, 1568, 1976, 2349, 3136, 4186].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.065, i * 0.035));
-    [1568, 2349, 3136, 4186].forEach((f, i) => this.tone(f, 0.28, 'sine', 0.05, 0.24 + i * 0.025));
-    this.noise(0.45, 0.08, 2500, 12000, 0.2);
+    // PHENOMENAL: sub drop, Cmaj9 bloom, sparkle rain across the stereo field
+    this.v({ f: 98, f2: 41, d: 0.9, g: 0.2, j: 0 });
+    this.nz({ f: 300, f2: 6000, q: 0.8, d: 0.6, g: 0.07, a: 0.25, verb: true });
+    [261.63, 329.63, 392, 493.88, 587.33].forEach((f, i) => { this.v({ f, d: 1.5, g: 0.05, a: 0.04, w: i % 2 ? 'triangle' : 'sine', at: 0.05 + i * 0.03, verb: true, j: 4 }); });
+    for (let i = 0; i < 14; i++) this.bell(pent(5 + (i % 8), 1046.5), { g: 0.032, d: 0.4, at: 0.15 + i * 0.05 + Math.random() * 0.03, pan: Math.random() * 1.4 - 0.7, echo: i % 3 === 0 });
     AudioEngine.duck(0.6, 1.2);
   },
-  charge() { this.tone(180, 0.05, 'sine', 0.04); },
-  ready() { [784, 1047, 1319].forEach((f, i) => this.tone(f, 0.08, 'square', 0.055, i * 0.03, 0, 5000)); this.noise(0.1, 0.04, 2500, 9000, 0.06); },
+  charge() { this.v({ f: 240, f2: 420, d: 0.09, g: 0.045, w: 'triangle' }); },
+  ready() {
+    this.bell(1567.98, { g: 0.06, d: 0.35 });
+    this.bell(2093, { g: 0.05, d: 0.4, at: 0.07, echo: true });
+    this.nz({ ft: 'highpass', f: 6000, d: 0.15, g: 0.03, a: 0.02 });
+  },
   clear() {
-    [523, 659, 784, 1047, 1319, 1568, 2093].forEach((f, i) => this.tone(f, 0.15, 'square', 0.085, i * 0.08, 0, 6000));
-    this.noise(0.5, 0.06, 2000, 11000, 0.3);
+    [0, 1, 2, 3, 4, 5, 6, 7, 9].forEach((d, i) => this.bell(pent(d, 523.25), { g: 0.06, d: 0.6, at: i * 0.07, pan: (i - 4) * 0.15, echo: i >= 6 }));
+    [261.63, 392, 523.25, 659.25].forEach((f, i) => this.v({ f, d: 1.6, g: 0.05, a: 0.08, at: 0.6, w: i ? 'triangle' : 'sine', verb: true, j: 3 }));
+    this.nz({ f: 400, f2: 7000, q: 0.9, d: 0.9, g: 0.06, a: 0.4, verb: true });
+    for (let i = 0; i < 10; i++) this.bell(pent(7 + i, 1046.5), { g: 0.025, d: 0.35, at: 0.75 + i * 0.07, pan: Math.random() * 1.4 - 0.7 });
     AudioEngine.duck(0.4, 1.0);
   },
   punch() {
-    // DOUBLE PUNCH: heavy low thud + rising shimmer (the cascade impact)
-    this.tone(120, 0.16, 'sine', 0.22, 0, 55);
-    this.tone(240, 0.1, 'triangle', 0.1, 0.02, 120);
-    [880, 1175, 1568, 2093].forEach((f, i) => this.tone(f, 0.12, 'square', 0.05, 0.08 + i * 0.03, 0, 6000));
-    this.noise(0.25, 0.05, 1500, 9000, 0.05);
+    // DOUBLE PUNCH: deep body thud, a bright smack on top, then a rising chime triad
+    this.v({ f: 120, f2: 42, d: 0.26, g: 0.24, j: 0 });
+    this.nz({ ft: 'lowpass', f: 700, d: 0.16, g: 0.1 });
+    this.nz({ ft: 'highpass', f: 3000, d: 0.04, g: 0.07 });
+    [0, 2, 4, 7].forEach((d, i) => this.bell(pent(d, 880), { g: 0.05, d: 0.4, at: 0.08 + i * 0.04, echo: i === 3 }));
     AudioEngine.duck(0.5, 0.9);
   },
-  danger() { this.tone(72, 0.11, 'sine', 0.24, 0, 52); this.tone(72, 0.09, 'sine', 0.16, 0.17, 52); },
-  menuNav() { this.tone(900, 0.04, 'square', 0.03, 0, 1200, 3000); },
-  menuOk() { this.tone(660, 0.07, 'square', 0.055, 0, 0, 4000); this.tone(990, 0.1, 'square', 0.055, 0.06, 0, 4000); },
-  pause() { this.tone(440, 0.08, 'triangle', 0.09, 0, 330); },
-  resume() { this.tone(330, 0.08, 'triangle', 0.09, 0, 440); },
+  danger() {
+    // heartbeat under the roots
+    this.v({ f: 74, f2: 50, d: 0.14, g: 0.2, lp: 320, j: 0 });
+    this.v({ f: 68, f2: 47, d: 0.12, g: 0.14, lp: 300, at: 0.17, j: 0 });
+  },
+  menuNav() { if (this._gap('nav', 35)) return; this.v({ f: 1320, d: 0.05, g: 0.035, w: 'triangle', j: 30 }); this.nz({ ft: 'highpass', f: 6000, d: 0.015, g: 0.02 }); },
+  menuOk() { this.bell(659.25, { g: 0.05, d: 0.25 }); this.bell(987.77, { g: 0.05, d: 0.35, at: 0.06 }); this.nz({ f: 800, f2: 3000, d: 0.12, g: 0.025, a: 0.03 }); },
+  pause() { this.v({ f: 520, f2: 300, d: 0.16, g: 0.07, w: 'triangle', lp: 2400, lp2: 600 }); this.nz({ f: 2600, f2: 500, d: 0.16, g: 0.03, a: 0.02 }); },
+  resume() { this.v({ f: 300, f2: 540, d: 0.16, g: 0.07, w: 'triangle' }); this.nz({ f: 500, f2: 2800, d: 0.16, g: 0.03, a: 0.04 }); },
   newHigh() {
-    [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this.tone(f, 0.14, 'square', 0.06, 0.5 + i * 0.09, 0, 5000));
-    this.noise(0.5, 0.05, 3000, 12000, 0.95);
+    [0, 2, 4, 5, 4, 5, 7].forEach((d, i) => this.bell(pent(d, 523.25), { g: 0.06, d: 0.45, at: 0.5 + i * 0.09, echo: i === 6 }));
+    [261.63, 329.63, 392].forEach((f, i) => this.v({ f, d: 1.2, g: 0.045, a: 0.06, at: 1.1, w: 'triangle', verb: true, j: 3 }));
+    this.nz({ f: 2000, f2: 10000, d: 0.6, g: 0.05, a: 0.2, at: 0.95, verb: true });
   },
   over() {
     AudioEngine.duck(0.7, 2.5);
-    [523, 440, 392, 330, 262].forEach((f, i) => this.tone(f, 0.2, 'sawtooth', 0.08, i * 0.16, f * 0.9, 2500));
-    this.tone(98, 0.9, 'sine', 0.2, 0.75, 40);
+    this.v({ f: 440, f2: 110, d: 1.1, g: 0.05, w: 'sawtooth', lp: 1400, lp2: 300, gl: 1.0, j: 0 });
+    [7, 5, 4, 2, 0].forEach((d, i) => this.bell(pent(d, 392) * 0.5, { g: 0.06, d: 0.7, at: 0.1 + i * 0.18, pan: (2 - i) * 0.15 }));
+    this.v({ f: 98, f2: 40, d: 1.2, g: 0.18, at: 0.75, j: 0 });
+    this.nz({ ft: 'lowpass', f: 1800, f2: 150, d: 1.2, g: 0.05, a: 0.1, verb: true });
+  },
+  // charge hum: a continuous tone that climbs with power (p < 0 = stop)
+  _hum: null,
+  hum(p) {
+    const C = this.ctx;
+    const want = this.on && C && p >= 0 && !document.hidden;
+    if (!want) {
+      if (this._hum) {
+        const h = this._hum; this._hum = null;
+        try { const t = C.currentTime; h.g.gain.cancelScheduledValues(t); h.g.gain.setTargetAtTime(0.0001, t, 0.03); h.o1.stop(t + 0.2); h.o2.stop(t + 0.2); h.lfo.stop(t + 0.2); } catch (e) {}
+      }
+      return;
+    }
+    if (!this._hum) {
+      try {
+        const o1 = C.createOscillator(), o2 = C.createOscillator(), lfo = C.createOscillator();
+        const lg = C.createGain(), f = C.createBiquadFilter(), g = C.createGain();
+        o1.type = 'sine'; o2.type = 'sine'; o2.detune.value = 3;
+        f.type = 'lowpass'; f.frequency.value = 500; f.Q.value = 0.5;
+        lfo.frequency.value = 0.8; lg.gain.value = 0;
+        lfo.connect(lg); lg.connect(g.gain);
+        g.gain.value = 0.0001;
+        const o2g = C.createGain(); o2g.gain.value = 0.25;
+        o1.connect(f); o2.connect(o2g); o2g.connect(f); f.connect(g); g.connect(AudioEngine.sfxBus);
+        const t = C.currentTime; o1.start(t); o2.start(t); lfo.start(t);
+        this._hum = { o1, o2, lfo, lg, f, g };
+      } catch (e) { return; }
+    }
+    const h = this._hum, t = C.currentTime;
+    // v2 (Bender, Dec 20): toned way down — a soft swell under the charge, not a whirr
+    const fr = 165 + p * 165;
+    h.o1.frequency.setTargetAtTime(fr, t, 0.06);
+    h.o2.frequency.setTargetAtTime(fr * 2, t, 0.06);
+    h.f.frequency.setTargetAtTime(420 + p * 900, t, 0.08);
+    h.lfo.frequency.setTargetAtTime(0.8 + p * 1.2, t, 0.1);
+    h.lg.gain.setTargetAtTime(0.0008, t, 0.1);
+    h.g.gain.setTargetAtTime(0.007 + p * 0.016, t, 0.08);
   },
 };
 
@@ -1244,6 +1457,8 @@ let fireflies = null;
 let wand = null, wandTip = null, tipOrb = null;
 let gnome = null, gnomeLever = null, gnomeArmL = null, gnomeHat = null, gnomeBody = null;
 let gnomeFireT = 0, gnomeCeleT = 0, gnomeCeleMag = 0;   // gnome animation timers
+let gnomeHead = null, gnomeRim = null, gnomeEyeMat = null, gnomeCellMat = null, gnomeGemMat = null, gnomePomMat = null, gnomeKnobMat = null;   // v2 polish
+let gnomeBlinkT = 0, gnomeBlinkNext = 2.5, gnomeLookY = 0, gnomeLookX = 0;
 let fairy = null, fairyTrail = [];
 let fairyTX = 0, fairyTY = 4, fairyPopT = 0, fairyPopX = 0, fairyPopY = 0;  // Tinkerbell state
 let trailPoints = [];             // aim-guide line positions
@@ -1280,19 +1495,29 @@ const bubbleGeo = new THREE.SphereGeometry(BUBBLE_R, 22, 16);
 const bubbleMats = COLORS.map((col, i) => new THREE.MeshPhysicalMaterial({
   color: col, roughness: 0.14, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08,
   emissive: new THREE.Color(col).multiplyScalar(COLOR_GLOW[i]),
+  // polish pass: thin soap-film sheen, HIGH graphics only
+  iridescence: (window.DSDAGfx && DSDAGfx.profile('machine-elves').tier === 'high') ? 0.55 : 0,
+  iridescenceIOR: 1.3, iridescenceThicknessRange: [180, 520],
 }));
 const bubbleGlowMats = COLORS.map(col => new THREE.SpriteMaterial({
   map: radialTex(col), transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending,
 }));
 // shared glossy specular highlight (top-left white dot, the "candy" look)
+// polish pass: one sprite now carries the main highlight, a small sharp glint, a soft
+// bounce-light crescent along the lower rim and a faint rim edge — the glass look,
+// with no extra draw calls per bubble.
 const specMat = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 32;
-  const x = c.getContext('2d');
-  const grad = x.createRadialGradient(16, 16, 1, 16, 16, 15);
-  grad.addColorStop(0, 'rgba(255,255,255,0.95)');
-  grad.addColorStop(0.4, 'rgba(255,255,255,0.35)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = grad; x.fillRect(0, 0, 32, 32);
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
+  const x = c.getContext('2d'), h = N / 2;
+  let grad = x.createRadialGradient(h - 17, h - 20, 1, h - 17, h - 20, 26);
+  grad.addColorStop(0, 'rgba(255,255,255,0.95)'); grad.addColorStop(0.35, 'rgba(255,255,255,0.42)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = grad; x.fillRect(0, 0, N, N);
+  grad = x.createRadialGradient(h - 21, h - 24, 0, h - 21, h - 24, 6);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = grad; x.fillRect(0, 0, N, N);
+  x.save(); x.beginPath(); x.arc(h, h, h * 0.9, 0.15 * Math.PI, 0.85 * Math.PI); x.lineWidth = 7; x.lineCap = 'round';
+  x.strokeStyle = 'rgba(220,245,255,0.28)'; x.filter = 'blur(2px)'; x.stroke(); x.restore();
+  x.beginPath(); x.arc(h, h, h * 0.96, 0, Math.PI * 2); x.lineWidth = 1.5; x.strokeStyle = 'rgba(255,255,255,0.16)'; x.stroke();
   return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
 })();
 function radialTex(color) {
@@ -1317,12 +1542,12 @@ function makeBubble(color) {
   m.castShadow = true;
   g.add(m);
   const halo = new THREE.Sprite(bubbleGlowMats[color]);
-  halo.scale.set(1.5, 1.5, 1);
+  halo.scale.set(1.3, 1.3, 1);   // v4: tighter halo, crisper bubbles
   halo.position.z = -0.05;
   g.add(halo);
   const spec = new THREE.Sprite(specMat);
-  spec.scale.set(0.34, 0.34, 1);
-  spec.position.set(-0.1, 0.12, 0.24);
+  spec.scale.set(0.7, 0.7, 1);
+  spec.position.set(0, 0, 0.36);
   g.add(spec);
   return g;
 }
@@ -1342,20 +1567,120 @@ const ringTex = (() => {
   const t = new THREE.CanvasTexture(c);
   return t;
 })();
-function spawnRing(pos, color, size, dur) {
-  const mat = new THREE.SpriteMaterial({ map: ringTex, color, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
-  const m = new THREE.Sprite(mat);
-  m.position.set(pos.x, pos.y, 0.05);
-  m.scale.set(size * 0.4, size * 0.4, 1);
-  particles.push({ m, ring: true, vx: 0, vy: 0, life: dur || 0.35, max: dur || 0.35, spin: 0, ringFrom: size * 0.4, ringTo: size });
-  scene.add(m);
+// ===================================================================
+// POLISH PASS (Dec 2026): visual FX. RENDER ONLY — everything here reads
+// game state (score, aim, power, meshes) and never writes it. A failure in
+// here switches the FX off (fxDead) instead of touching the game.
+// ===================================================================
+let fxTier = (() => { try { return window.DSDAGfx ? DSDAGfx.profile('machine-elves').tier : 'high'; } catch (e) { return 'high'; } })();
+let fxDead = false;
+const fxK = () => fxTier === 'low' ? 0.4 : fxTier === 'high' ? 1 : 0.62;          // particle budget scale
+const fxCap = () => fxTier === 'low' ? 110 : fxTier === 'high' ? 420 : 200;        // live sprite cap
+function fxSetTier(t) { fxTier = t || fxTier; if (mandala2) mandala2.visible = fxTier === 'high'; }
+const fxCol = c => (Number.isInteger(c) && c >= 0 && c < COLORS.length) ? COLORS[c] : (typeof c === 'number' && c > 255 ? c : 0xffffff);
+
+// ---- textures (white, so a sprite's colour tints them) ----
+function fxCanvas(n, draw) { const c = document.createElement('canvas'); c.width = c.height = n; draw(c.getContext('2d'), n); return new THREE.CanvasTexture(c); }
+const softTex = fxCanvas(64, (x, n) => {
+  const g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.22, 'rgba(255,255,255,0.75)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, n, n);
+});
+const starTex = fxCanvas(64, (x, n) => {
+  const h = n / 2;
+  const g = x.createRadialGradient(h, h, 0, h, h, h * 0.55);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, n, n);
+  // four-point twinkle: two thin tapered beams
+  for (const [w, l] of [[n * 0.05, h], [n * 0.035, h * 0.62]]) {
+    for (const rot of (l === h ? [0, Math.PI / 2] : [Math.PI / 4, -Math.PI / 4])) {
+      x.save(); x.translate(h, h); x.rotate(rot);
+      const bg = x.createLinearGradient(-l, 0, l, 0);
+      bg.addColorStop(0, 'rgba(255,255,255,0)'); bg.addColorStop(0.5, 'rgba(255,255,255,0.95)'); bg.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = bg; x.beginPath(); x.moveTo(-l, 0); x.lineTo(0, -w); x.lineTo(l, 0); x.lineTo(0, w); x.closePath(); x.fill();
+      x.restore();
+    }
+  }
+});
+const ringSoftTex = fxCanvas(128, (x, n) => {
+  const h = n / 2;
+  const g = x.createRadialGradient(h, h, h * 0.55, h, h, h);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.55, 'rgba(255,255,255,0.9)');
+  g.addColorStop(0.7, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, n, n);
+});
+const streakTex = (() => {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 16;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 256, 0);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.85, 'rgba(220,245,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,1)');
+  x.fillStyle = g; x.beginPath(); x.moveTo(0, 8); x.lineTo(250, 4); x.lineTo(256, 8); x.lineTo(250, 12); x.closePath(); x.fill();
+  return new THREE.CanvasTexture(c);
+})();
+
+// ---- pooled sprite particles ----
+const fxFree = [];
+function fxSprite(tex) {
+  let s = fxFree.pop();
+  if (!s) s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  else s.material.map = tex;
+  s.material.rotation = 0;
+  s.visible = true;
+  return s;
 }
+function fxRelease(s) { scene.remove(s); if (fxFree.length < 600) fxFree.push(s); }
+// o: {tex, x, y, z, col, s0, s1, life, op, vx, vy, grav, drag, spin, tw (twinkle Hz), sx (x-stretch), fade:'out'|'in-out'}
+function fxSpawn(o) {
+  if (fxDead || !scene || particles.length >= fxCap()) return null;
+  const m = fxSprite(o.tex || softTex);
+  m.material.color.setHex(o.col == null ? 0xffffff : o.col);
+  m.material.opacity = o.op == null ? 1 : o.op;
+  m.position.set(o.x, o.y, o.z == null ? 0.15 : o.z);
+  const s0 = o.s0 == null ? 0.2 : o.s0;
+  m.scale.set(s0 * (o.sx || 1), s0, 1);
+  const p = { m, fx: true, vx: o.vx || 0, vy: o.vy || 0, life: o.life || 0.5, max: o.life || 0.5,
+    s0, s1: o.s1 == null ? s0 : o.s1, op: o.op == null ? 1 : o.op, grav: o.grav || 0, drag: o.drag == null ? 1 : o.drag,
+    spin: o.spin || 0, tw: o.tw || 0, ph: Math.random() * 6.28, sx: o.sx || 1, fade: o.fade || 'out', ease: o.ease || 'lin' };
+  particles.push(p);
+  scene.add(m);
+  return p;
+}
+
+// expanding shockwave ring. `color` may be a palette index or a hex colour.
+// (the old version handed the palette INDEX to SpriteMaterial as a colour, so every
+// ring rendered near-black and vanished under additive blending)
+function spawnRing(pos, color, size, dur, opt) {
+  opt = opt || {};
+  fxSpawn({ tex: ringSoftTex, x: pos.x, y: pos.y, z: opt.z == null ? 0.05 : opt.z, col: fxCol(color),
+    s0: size * (opt.from == null ? 0.25 : opt.from), s1: size, life: dur || 0.35, op: opt.op == null ? 0.9 : opt.op,
+    sx: opt.sx || 1, ease: 'out' });
+}
+// pop burst: core flash + coloured bloom + twinkle stars + glitter + a few crystal shards
 function spawnBurst(pos, color, n, spread, ring) {
   n = n || 10; spread = spread || 4;
+  const col = fxCol(color), k = fxK();
   if (ring) spawnRing(pos, color, 1.1 + 0.08 * n, 0.32 + 0.02 * n);
-  for (let i = 0; i < n; i++) {
-    if (particles.length > 320) return;
-    const m = new THREE.Mesh(partGeo, (i % 5 === 0) ? partMatWhite : partMats[color]);
+  fxSpawn({ tex: softTex, x: pos.x, y: pos.y, z: 0.2, col: 0xffffff, s0: 0.35, s1: 0.95, life: 0.12, op: 0.5, ease: 'out' });
+  fxSpawn({ tex: softTex, x: pos.x, y: pos.y, z: 0.18, col, s0: 0.6, s1: 1.3, life: 0.3, op: 0.32, ease: 'out' });
+  const ns = Math.max(3, Math.round(n * k));
+  for (let i = 0; i < ns; i++) {
+    const a = Math.random() * Math.PI * 2, sp = (0.45 + Math.random() * 0.7) * spread;
+    fxSpawn({ tex: starTex, x: pos.x, y: pos.y, z: 0.22, col: (i % 3 === 0) ? 0xffffff : col,
+      s0: 0.22 + Math.random() * 0.2, s1: 0.04, life: 0.45 + Math.random() * 0.35, op: 1,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 0.9, grav: -3.2, spin: (Math.random() - 0.5) * 8, tw: 12 + Math.random() * 10 });
+  }
+  const ng = fxTier === 'high' ? Math.round(n * 0.45) : Math.round(n * 0.2 * k);
+  for (let i = 0; i < ng; i++) {
+    fxSpawn({ tex: softTex, x: pos.x + (Math.random() - 0.5) * 0.5, y: pos.y + (Math.random() - 0.5) * 0.5, z: 0.21, col,
+      s0: 0.07 + Math.random() * 0.07, s1: 0.02, life: 0.8 + Math.random() * 0.7, op: 0.75,
+      vx: (Math.random() - 0.5) * 0.8, vy: 0.4 + Math.random() * 1.1, drag: 0.985, tw: 6 + Math.random() * 6 });
+  }
+  // crystal shards (the original octahedra, kept for their 3D spin)
+  const nh = fxTier === 'low' ? 1 : 3;
+  for (let i = 0; i < nh; i++) {
+    if (particles.length >= fxCap()) break;
+    const m = new THREE.Mesh(partGeo, (i === 0) ? partMatWhite : (partMats[color] || partMatWhite));
     m.position.set(pos.x, pos.y, 0);
     const a = Math.random() * Math.PI * 2, sp = (0.4 + Math.random() * 0.6) * spread;
     particles.push({ m, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.55, max: 0.55, spin: (Math.random() - 0.5) * 10 });
@@ -1366,19 +1691,515 @@ function updateParticles(dt) {
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.life -= dt;
-    if (p.life <= 0) { scene.remove(p.m); if (p.ring) p.m.material.dispose(); particles.splice(i, 1); continue; }
+    if (p.life <= 0) {
+      if (p.fx) fxRelease(p.m); else { scene.remove(p.m); if (p.ring) p.m.material.dispose(); }
+      particles.splice(i, 1); continue;
+    }
     const k = 1 - p.life / p.max;
-    if (p.ring) {
-      const s = p.ringFrom + (p.ringTo - p.ringFrom) * k;
-      p.m.scale.set(s, s, 1);
-      p.m.material.opacity = 0.85 * (1 - k);
+    if (p.fx) {
+      if (p.drag !== 1) { const d = Math.pow(p.drag, dt * 60); p.vx *= d; p.vy *= d; }
+      p.vy += p.grav * dt;
+      p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt;
+      const e = p.ease === 'out' ? 1 - (1 - k) * (1 - k) * (1 - k) : k;
+      const s = p.s0 + (p.s1 - p.s0) * e;
+      p.m.scale.set(s * p.sx, s, 1);
+      if (p.spin) p.m.material.rotation += p.spin * dt;
+      let o = p.fade === 'in-out' ? p.op * Math.sin(Math.PI * k) : p.op * (1 - k);
+      if (p.tw) o *= 0.65 + 0.35 * Math.sin(p.ph + (p.max - p.life) * p.tw);
+      p.m.material.opacity = o;
       continue;
     }
     p.vy -= 3 * dt;
     p.m.position.x += p.vx * dt;
     p.m.position.y += p.vy * dt;
     p.m.rotation.z += p.spin * dt;
+    p.m.rotation.x += p.spin * 0.6 * dt;
     p.m.scale.setScalar(p.life / p.max);
+  }
+}
+
+// ---- one-shot effects, called from the sim-event bridge ----
+function fxMuzzle(x, y, color, p) {
+  const col = fxCol(color), a = wandRot ? wandRot.rotation.z : Math.PI / 2;
+  fxSpawn({ tex: softTex, x, y, z: 0.3, col: 0xffffff, s0: 0.5, s1: 1.1 + p * 0.6, life: 0.12, op: 0.9, ease: 'out' });
+  spawnRing({ x, y }, col, 0.9 + p * 0.7, 0.22, { z: 0.3 });
+  const n = Math.round((4 + p * 6) * fxK());
+  for (let i = 0; i < n; i++) {
+    const aa = a + (Math.random() - 0.5) * 0.9, sp = 2 + Math.random() * 4 * (0.5 + p);
+    fxSpawn({ tex: starTex, x, y, z: 0.3, col: i % 2 ? 0xffffff : col, s0: 0.16 + Math.random() * 0.12, s1: 0.02,
+      life: 0.25 + Math.random() * 0.2, vx: Math.cos(aa) * sp, vy: Math.sin(aa) * sp, drag: 0.86, spin: 6 });
+  }
+}
+function fxImpact(x, y, color, p) {
+  const col = fxCol(color);
+  spawnRing({ x, y }, col, 0.95 + p * 0.35, 0.26, { op: 0.75 });
+  fxSpawn({ tex: softTex, x, y, z: 0.2, col, s0: 0.5, s1: 1.0, life: 0.18, op: 0.55, ease: 'out' });
+  const n = Math.round(4 * fxK());
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 0.8 + Math.random() * 1.4;
+    fxSpawn({ tex: starTex, x, y, z: 0.22, col: 0xffffff, s0: 0.12, s1: 0.02, life: 0.3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 0.9 });
+  }
+  // jelly ripple through the neighbours (scale only — positions stay the sim's)
+  for (const m of meshById.values()) {
+    const dx = m.position.x - x, dy = m.position.y - y, d = Math.hypot(dx, dy);
+    if (d < 1.75) fxWobble(m, d < 0.1 ? 0.24 : (0.13 - d * 0.06) * (0.7 + p * 0.5), d * 0.045);
+  }
+}
+const fxWobbles = new Map();
+function fxWobble(m, amp, delay) {
+  if (amp <= 0.005) return;
+  const w = fxWobbles.get(m);
+  if (w && w.amp > amp) return;
+  fxWobbles.set(m, { t: -delay, amp });
+}
+function fxWallSpark(x, y) {
+  if (frameRails) frameRails.flash = 1;
+  const side = x < 0 ? -1 : 1, wx = side * (WALL_X + BUBBLE_R * 0.9);
+  spawnRing({ x: wx, y }, 0x9fffe8, 0.9, 0.22, { sx: 0.35, op: 0.8 });
+  const n = Math.round(6 * fxK());
+  for (let i = 0; i < n; i++) {
+    const a = (side < 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 1.6, sp = 1.5 + Math.random() * 2.5;
+    fxSpawn({ tex: starTex, x: wx, y, z: 0.25, col: i % 2 ? 0xffffff : 0x7fffe0, s0: 0.15, s1: 0.02, life: 0.3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 0.88, grav: -2 });
+  }
+}
+function fxSplash(x, color) {
+  const col = fxCol(color), y = -1.35;
+  spawnRing({ x, y }, col, 1.2, 0.4, { sx: 2.2, op: 0.7, z: 0.1 });
+  fxSpawn({ tex: softTex, x, y: y + 0.1, z: 0.1, col, s0: 0.6, s1: 1.3, life: 0.35, op: 0.5, sx: 1.8, ease: 'out' });
+  const n = Math.round(5 * fxK());
+  for (let i = 0; i < n; i++) {
+    const a = Math.PI * (0.15 + 0.7 * Math.random()), sp = 1.2 + Math.random() * 2;
+    fxSpawn({ tex: softTex, x, y, z: 0.12, col, s0: 0.1, s1: 0.03, life: 0.45 + Math.random() * 0.3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: -6 });
+  }
+}
+let mandalaKick = 0, fxClearT = -1, fxOverK = 0;
+const fxPopQ = []; let fxPopNote = 0, fxHitStop = 0, fxZoomKick = 0, fxZoomV = 0, fxIntroT = -1; const fxIntroRows = new Set();
+let frameRails = null;
+function fxCombo(n, x, y) {
+  mandalaKick = Math.max(mandalaKick, Math.min(1, 0.25 + n / 12));
+  if (n >= 10) {
+    flashScreen('#fff6d8', 0.55, 0.7);
+    const k = fxK();
+    for (let i = 0; i < Math.round(36 * k); i++) {          // a spiral of stars out of the match
+      const a = i * 0.55, sp = 2.2 + i * 0.09;
+      fxSpawn({ tex: starTex, x, y, z: 0.3, col: COLORS[i % COLORS.length], s0: 0.32, s1: 0.04, life: 0.9 + Math.random() * 0.4,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 0.93, grav: -1.5, spin: 5, tw: 14 });
+    }
+    spawnRing({ x, y }, 0xffffff, 6.5, 0.7, { op: 0.6 });
+    spawnRing({ x, y }, 0xffd24d, 4.5, 0.55, { op: 0.7 });
+  } else if (n >= 5) {
+    flashScreen('#ffe9a3', 0.32, 0.5);
+    spawnRing({ x, y }, 0xffd24d, 4, 0.5, { op: 0.7 });
+  } else if (n >= 4) {
+    spawnRing({ x, y }, 0xffffff, 2.8, 0.4, { op: 0.5 });
+  }
+}
+function fxClear() {
+  fxClearT = 0;
+  mandalaKick = 1;
+  flashScreen('#c8ffe0', 0.5, 0.9);
+  const k = fxK();
+  for (let i = 0; i < Math.round(40 * k); i++) {     // petal/star shower over the whole garden
+    fxSpawn({ tex: i % 3 ? softTex : starTex, x: (Math.random() - 0.5) * 9, y: 13 + Math.random() * 3, z: 0.4, col: COLORS[i % COLORS.length],
+      s0: 0.14 + Math.random() * 0.16, s1: 0.06, life: 1.6 + Math.random() * 1.2, op: 0.95,
+      vx: (Math.random() - 0.5) * 1.2, vy: -3 - Math.random() * 3, drag: 0.99, tw: 5 + Math.random() * 8, spin: (Math.random() - 0.5) * 3 });
+  }
+}
+function fxOver() {
+  flashScreen('#ff3366', 0.38, 1.0); spawnRing({ x: 0, y: DANGER_Y }, 0xff3366, 9, 0.8, { sx: 1.6, op: 0.6 });
+  // v4: the final score counts up on the card (display only — the number it lands on is `score`)
+  const target = score, el = elFinal, t0 = performance.now() + 480, dur = Math.min(1300, 450 + target * 0.8);
+  el.classList.add('counting');
+  const step = () => {
+    if (phase !== 'over') { el.textContent = score; el.classList.remove('counting'); return; }
+    const k = Math.max(0, Math.min(1, (performance.now() - t0) / dur));
+    const v = Math.round(target * (1 - Math.pow(1 - k, 3)));
+    if (el.textContent !== String(v)) { el.textContent = v; if (k > 0 && k < 1) sfx.count(k); }
+    if (k < 1) requestAnimationFrame(step);
+    else {
+      el.textContent = target; el.classList.remove('counting');
+      el.classList.remove('landed'); void el.offsetWidth; el.classList.add('landed');
+      sfx.bell(1046.5, { g: 0.05, d: 0.5, echo: true });
+      if (!elNewHigh.classList.contains('hidden') && !window.__dsdaChallengeActive) confettiBurst();
+    }
+  };
+  el.textContent = '0';
+  requestAnimationFrame(step);
+}
+function confettiBurst() {
+  const cols = ['#00e5ff', '#ff2d95', '#ffd24d', '#39ff88', '#b026ff', '#ffffff'];
+  const n = fxTier === 'low' ? 24 : 54;
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('i'); c.className = 'confetti';
+    c.style.cssText = 'left:' + (Math.random() * 100) + 'vw;background:' + cols[i % cols.length] + ';--cx:' + ((Math.random() - 0.5) * 160) + 'px;--cr:' + ((Math.random() - 0.5) * 1440) + 'deg;--cd:' + (1.8 + Math.random() * 1.4) + 's;animation-delay:' + (Math.random() * 0.35) + 's';
+    document.body.appendChild(c); setTimeout(() => c.remove(), 3800);
+  }
+}
+function flashScreen(col, op, dur) {
+  const el = $('flash'); if (!el) return;
+  el.style.setProperty('--fc', col); el.style.setProperty('--fo', op); el.style.setProperty('--fd', dur + 's');
+  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+}
+// "+50" floaters at a world position
+const floatPool = [];
+function floater(wx, wy, text, colHex, size, sub) {
+  if (fxDead || !camera) return;
+  const v = new THREE.Vector3(wx, wy, 0).project(camera);
+  const px = (v.x + 1) / 2 * window.innerWidth, py = (1 - v.y) / 2 * window.innerHeight;
+  if (!isFinite(px) || !isFinite(py)) return;
+  let el = floatPool.find(e => !e.isConnected);
+  if (!el) { el = document.createElement('div'); floatPool.push(el); }
+  el.className = 'floater' + (size ? ' ' + size : '');
+  el.style.setProperty('--fc', '#' + (colHex >>> 0).toString(16).padStart(6, '0'));
+  el.style.left = Math.max(40, Math.min(window.innerWidth - 40, px)) + 'px';
+  el.style.top = py + 'px';
+  el.textContent = text;
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; el.appendChild(s); }
+  document.body.appendChild(el);
+  clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 1150);
+}
+let fxPendingFloat = null, fxFloatBase = 0;
+
+// ---- scenery builds (background / ground / mandala / shooting star) ----
+let mandala = null, mandala2 = null, shootStar = null, shootT = 6, shootV = null;
+let dangerBand = null, groundGlow = null, groundSpores = null, capGlow = null;
+let parallaxList = [], skyStars = [];
+function buildMandala() {
+  // sacred-geometry wheel behind the lattice: flower of life + hexagram + rings
+  const tex = fxCanvas(512, (x, n) => {
+    const c = n / 2, R = n * 0.46;
+    x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 1.6;
+    const circ = (cx, cy, r) => { x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke(); };
+    circ(c, c, R); circ(c, c, R * 0.97); circ(c, c, R * 0.62);
+    const r = R * 0.2;
+    circ(c, c, r);
+    for (let ring = 1; ring <= 2; ring++) for (let i = 0; i < 6 * ring; i++) {
+      const a = i / (6 * ring) * Math.PI * 2;
+      const d = ring === 1 ? r : (i % 2 ? r * Math.sqrt(3) : r * 2);
+      circ(c + Math.cos(a) * d, c + Math.sin(a) * d, r);
+    }
+    x.lineWidth = 1.2;
+    for (const off of [0, Math.PI / 6]) {           // two interlocked hexagrams
+      x.beginPath();
+      for (let i = 0; i <= 6; i++) { const a = off + i * Math.PI / 3; const px = c + Math.cos(a) * R * 0.97, py = c + Math.sin(a) * R * 0.97; i ? x.lineTo(px, py) : x.moveTo(px, py); }
+      x.stroke();
+      for (let t = 0; t < 2; t++) { x.beginPath(); for (let i = 0; i <= 3; i++) { const a = off + t * Math.PI / 3 + i * 2 * Math.PI / 3; const px = c + Math.cos(a) * R * 0.97, py = c + Math.sin(a) * R * 0.97; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.stroke(); }
+    }
+    for (let i = 0; i < 72; i++) {                   // tick ring
+      const a = i / 72 * Math.PI * 2, l = i % 6 === 0 ? 14 : 6;
+      x.beginPath(); x.moveTo(c + Math.cos(a) * R, c + Math.sin(a) * R); x.lineTo(c + Math.cos(a) * (R - l), c + Math.sin(a) * (R - l)); x.stroke();
+    }
+  });
+  mandala = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0x00e5ff, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending }));
+  mandala.position.set(0, 8.4, -7.1); mandala.scale.set(10.5, 10.5, 1);
+  scene.add(mandala);
+  mandala2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xb026ff, transparent: true, opacity: 0.05, depthWrite: false, blending: THREE.AdditiveBlending }));
+  mandala2.position.set(0, 8.4, -7.15); mandala2.scale.set(15, 15, 1);
+  mandala2.visible = fxTier === 'high';
+  scene.add(mandala2);
+  shootStar = new THREE.Sprite(new THREE.SpriteMaterial({ map: streakTex, color: 0xcff6ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  shootStar.scale.set(2.6, 0.09, 1); shootStar.position.set(0, 14, -7.3);
+  scene.add(shootStar);
+}
+function buildGround() {
+  // the garden floor under the hills: on a phone in portrait the bottom quarter of the
+  // screen used to be a flat grey-blue band (the bottom of the sky texture).
+  const W = 512, H = 512;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#161e3e'); g.addColorStop(0.08, '#10173a'); g.addColorStop(0.35, '#0a0f26'); g.addColorStop(1, '#03040b');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // mycelium: glowing root threads that branch down through the soil
+  const thread = (sx, sy, ang, len, w, depth, col) => {
+    let px = sx, py = sy;
+    x.strokeStyle = col; x.lineWidth = w; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(px, py);
+    for (let i = 0; i < len; i++) {
+      ang += (Math.random() - 0.5) * 0.5;
+      px += Math.cos(ang) * 5; py += Math.sin(ang) * 3;
+      x.lineTo(px, py);
+      if (depth > 0 && Math.random() < 0.06) { x.stroke(); thread(px, py, ang + (Math.random() < 0.5 ? -0.8 : 0.8), len * 0.5, w * 0.7, depth - 1, col); x.strokeStyle = col; x.lineWidth = w; x.beginPath(); x.moveTo(px, py); }
+    }
+    x.stroke();
+  };
+  for (let i = 0; i < 22; i++) thread(Math.random() * W, Math.random() * 30, Math.PI / 2 + (Math.random() - 0.5) * 1.4, 40 + Math.random() * 70, 0.9, 2,
+    i % 3 === 0 ? 'rgba(176,38,255,0.22)' : 'rgba(0,229,255,0.2)');
+  // soil darkens with depth
+  const vg = x.createLinearGradient(0, 0, 0, H);
+  vg.addColorStop(0, 'rgba(3,4,11,0)'); vg.addColorStop(0.5, 'rgba(3,4,11,0.35)'); vg.addColorStop(1, 'rgba(3,4,11,0.8)');
+  x.fillStyle = vg; x.fillRect(0, 0, W, H);
+  // bioluminescent nodes
+  for (let i = 0; i < 70; i++) {
+    const px = Math.random() * W, py = Math.random() * H * 0.9, r = 0.8 + Math.random() * 2;
+    const gg = x.createRadialGradient(px, py, 0, px, py, r * 3);
+    const col = Math.random() < 0.3 ? '255,45,149' : Math.random() < 0.5 ? '57,255,136' : '0,229,255';
+    gg.addColorStop(0, `rgba(${col},${(0.35 * (1 - py / H) + 0.08).toFixed(2)})`); gg.addColorStop(1, `rgba(${col},0)`);
+    x.fillStyle = gg; x.fillRect(px - r * 3, py - r * 3, r * 6, r * 6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;   // painted colours, not data: without this the soil read pale lavender
+  tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(1.5, 1);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(44, 22), new THREE.MeshBasicMaterial({ map: tex, depthWrite: false }));
+  ground.position.set(0, -0.5 - 11, -3.6);
+  scene.add(ground);
+  // rim light along the top of the soil
+  groundGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0x2fd6e8, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+  groundGlow.position.set(0, -0.55, -3.5); groundGlow.scale.set(26, 0.9, 1);
+  scene.add(groundGlow);
+  // glowing mushrooms + crystal shoots on the ridge line (silhouettes + additive caps)
+  const strip = (glowOnly) => {
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 128;
+    const q = cv.getContext('2d');
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 46; i++) {
+      const px = rnd() * 1024, h = 18 + rnd() * 46, w = 8 + rnd() * 18;
+      const col = ['0,229,255', '255,45,149', '57,255,136', '176,38,255', '255,210,77'][i % 5];
+      if (rnd() < 0.62) {
+        if (!glowOnly) {                                           // mushroom
+          q.fillStyle = '#0b1026'; q.fillRect(px - w * 0.12, 128 - h, w * 0.24, h);
+          q.beginPath(); q.ellipse(px, 128 - h, w * 0.6, w * 0.32, 0, Math.PI, 0); q.fill();
+        } else {
+          const gg = q.createRadialGradient(px, 128 - h - w * 0.12, 0, px, 128 - h - w * 0.12, w * 1.1);
+          gg.addColorStop(0, `rgba(${col},0.95)`); gg.addColorStop(0.35, `rgba(${col},0.35)`); gg.addColorStop(1, `rgba(${col},0)`);
+          q.fillStyle = gg; q.fillRect(px - w * 1.2, 128 - h - w * 1.3, w * 2.4, w * 2.4);
+          q.fillStyle = `rgba(${col},0.9)`;
+          q.beginPath(); q.ellipse(px, 128 - h, w * 0.55, w * 0.25, 0, Math.PI, 0); q.fill();
+        }
+      } else {
+        if (!glowOnly) {                                           // crystal shoot
+          q.fillStyle = '#0b1026'; q.beginPath(); q.moveTo(px - w * 0.25, 128); q.lineTo(px, 128 - h * 1.1); q.lineTo(px + w * 0.25, 128); q.fill();
+        } else {
+          q.strokeStyle = `rgba(${col},0.75)`; q.lineWidth = 1.5;
+          q.beginPath(); q.moveTo(px - w * 0.25, 128); q.lineTo(px, 128 - h * 1.1); q.lineTo(px + w * 0.25, 128); q.stroke();
+          const gg = q.createRadialGradient(px, 128 - h * 1.1, 0, px, 128 - h * 1.1, 8);
+          gg.addColorStop(0, `rgba(${col},0.9)`); gg.addColorStop(1, `rgba(${col},0)`);
+          q.fillStyle = gg; q.fillRect(px - 8, 128 - h * 1.1 - 8, 16, 16);
+        }
+      }
+    }
+    const tt = new THREE.CanvasTexture(cv); tt.colorSpace = THREE.SRGBColorSpace; return tt;
+  };
+  const sil = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.25), new THREE.MeshBasicMaterial({ map: strip(false), transparent: true, depthWrite: false }));
+  sil.position.set(0, -0.5 + 1.62 - 0.35, -3.55);
+  scene.add(sil);
+  capGlow = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.25), new THREE.MeshBasicMaterial({ map: strip(true), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+  capGlow.position.set(0, -0.5 + 1.62 - 0.35, -3.54);
+  scene.add(capGlow);
+  // spores drifting up out of the soil
+  const n = fxTier === 'low' ? 24 : 54;
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 16; pos[i * 3 + 1] = -9 + Math.random() * 9; pos[i * 3 + 2] = -3.3; }
+  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  groundSpores = new THREE.Points(gg, new THREE.PointsMaterial({ color: 0x7affd0, size: 0.16, map: softTex, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  groundSpores.frustumCulled = false;
+  scene.add(groundSpores);
+  // danger band at the roots line: invisible until the blossoms get close
+  dangerBand = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xff3366, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  dangerBand.position.set(0, DANGER_Y - 0.15, -0.2); dangerBand.scale.set(11, 0.75, 1);
+  scene.add(dangerBand);
+}
+// v4: a thin glowing frame around the play field (side rails + ceiling), like a cabinet bezel
+function buildFrame() {
+  const mats = [];
+  const bar = (x, y, w, h, op, z) => {
+    const m = new THREE.MeshBasicMaterial({ color: 0x3fe6ff, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending });
+    m.userData.op = op; mats.push(m);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); mesh.position.set(x, y, z); scene.add(mesh); return mesh;
+  };
+  const glowBar = (x, y, w, h, op) => {
+    const m = new THREE.SpriteMaterial({ map: softTex, color: 0x3fe6ff, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending });
+    m.userData.op = op; mats.push(m);
+    const sp = new THREE.Sprite(m); sp.position.set(x, y, -0.3); sp.scale.set(w, h, 1); scene.add(sp);
+  };
+  const X = WALL_X + BUBBLE_R + 0.06, y0 = DANGER_Y - 0.4, y1 = CEILING_Y + 0.12, ym = (y0 + y1) / 2, hh = y1 - y0;
+  for (const sx of [-1, 1]) { bar(sx * X, ym, 0.035, hh, 0.38, -0.25); glowBar(sx * X, ym, 0.5, hh * 1.06, 0.12); }
+  bar(0, y1, 2 * X + 0.035, 0.035, 0.38, -0.25); glowBar(0, y1, 2 * X * 1.1, 0.5, 0.12);
+  frameRails = { mats, flash: 0, vis: 0.25 };
+}
+function collectParallax(exclude) {
+  parallaxList = [];
+  for (const o of scene.children) {
+    if (o.position.z < -3.3 && !exclude.has(o)) parallaxList.push({ o, bx: o.position.x, f: Math.min(1, -o.position.z / 8) });
+  }
+}
+
+// ---- per-frame FX (called at the end of update) ----
+let fxTrailAcc = 0, fxChargeAcc = 0, fxParX = 0, hudShown = 0, hudTarget = 0, wandEnergyMat = null, wandNodeMat = null;
+function fxUpdate(dt) {
+  if (fxDead) return;
+  try {
+    const t = menuTime;
+    // parallax: the far scenery leans a touch with the wand (and drifts slowly on the menu)
+    const want = (phase === 'play' || phase === 'clearing' || phase === 'paused') ? (aim - Math.PI / 2) * -0.32 : Math.sin(t * 0.13) * 0.25;
+    fxParX += (want - fxParX) * Math.min(1, dt * 3);
+    for (const p of parallaxList) p.o.position.x = p.bx + fxParX * p.f;
+    // mandala breathes + kicks on combos
+    mandalaKick = Math.max(0, mandalaKick - dt * 0.9);
+    if (mandala) {
+      mandala.material.rotation += dt * 0.035;
+      mandala2.material.rotation -= dt * 0.02;
+      mandala.material.opacity = 0.022 + 0.008 * Math.sin(t * 0.7) + mandalaKick * 0.05;
+      mandala2.material.opacity = 0.022 + 0.01 * Math.sin(t * 0.5 + 1) + mandalaKick * 0.05;
+      const ms = 10.5 * (1 + mandalaKick * 0.08); mandala.scale.set(ms, ms, 1);
+    }
+    for (let i = 0; i < skyStars.length; i++) skyStars[i].material.opacity = skyStars[i].userData.op * (0.72 + 0.28 * Math.sin(t * (1.3 + i * 0.9) + i * 2));
+    // shooting star now and then
+    if (shootStar) {
+      shootT -= dt;
+      if (shootT <= 0 && !shootV) {
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        shootV = { vx: dir * (9 + Math.random() * 5), vy: -(3 + Math.random() * 2), life: 0.9 };
+        shootStar.position.set(-dir * (4 + Math.random() * 5), 15 + Math.random() * 4, -7.3);
+        shootStar.material.rotation = Math.atan2(shootV.vy, shootV.vx);
+      }
+      if (shootV) {
+        shootV.life -= dt;
+        shootStar.position.x += shootV.vx * dt; shootStar.position.y += shootV.vy * dt;
+        shootStar.material.opacity = Math.max(0, Math.sin(Math.PI * Math.max(0, shootV.life) / 0.9)) * 0.75;
+        if (shootV.life <= 0) { shootV = null; shootStar.material.opacity = 0; shootT = 5 + Math.random() * 9; }
+      }
+    }
+    // soil glow + mushroom caps pulse, spores rise
+    if (groundGlow) groundGlow.material.opacity = 0.18 + 0.05 * Math.sin(t * 1.1);
+    if (capGlow) capGlow.material.opacity = 0.4 + 0.1 * Math.sin(t * 1.6) + mandalaKick * 0.25;
+    if (groundSpores) {
+      const a = groundSpores.geometry.attributes.position, arr = a.array;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i + 1] += dt * (0.25 + (i % 7) * 0.03);
+        arr[i] += Math.sin(t * 0.8 + i) * dt * 0.08;
+        if (arr[i + 1] > -0.6) { arr[i + 1] = -9; arr[i] = (Math.random() - 0.5) * 16; }
+      }
+      a.needsUpdate = true;
+    }
+    // danger band: fades in as the lowest blossom nears the roots
+    if (dangerBand) {
+      let low = Infinity;
+      if (phase === 'play') for (const b of bubbleList) if (b.y < low) low = b.y;
+      const prox = phase === 'play' ? Math.max(0, Math.min(1, 1 - (low - DANGER_Y) / 2.4)) : 0;
+      dangerBand.material.opacity = prox * (0.28 + 0.22 * Math.sin(t * 6.5));
+    }
+    // shot trails: a comet tail in the ball's colour
+    fxTrailAcc += dt;
+    if (fxTrailAcc >= 1 / 60) {
+      fxTrailAcc = 0;
+      for (const b of activeBubbles) {
+        const col = fxCol(b.color);
+        fxSpawn({ tex: softTex, x: b.x, y: b.y, z: -0.05, col, s0: 0.62, s1: 0.1, life: 0.26, op: 0.5 });
+        if (fxTier !== 'low' && Math.random() < 0.5) fxSpawn({ tex: starTex, x: b.x + (Math.random() - 0.5) * 0.3, y: b.y + (Math.random() - 0.5) * 0.3, z: 0.25, col: 0xffffff, s0: 0.12, s1: 0.02, life: 0.3, vx: (Math.random() - 0.5) * 0.6, vy: (Math.random() - 0.5) * 0.6, tw: 18 });
+      }
+      for (const b of fallingBubbles) if (Math.random() < 0.35) fxSpawn({ tex: softTex, x: b.x, y: b.y, z: -0.05, col: fxCol(b.color), s0: 0.4, s1: 0.05, life: 0.22, op: 0.32 });
+    }
+    // charging: energy gathers into the wand tip; the dais ring brightens with power
+    if (charging && phase === 'play' && wandTip !== undefined) {
+      fxChargeAcc += dt * (8 + power * 30) * fxK();
+      const tip = wandTipWorld(), col = fxCol(currentColor);
+      while (fxChargeAcc >= 1) {
+        fxChargeAcc -= 1;
+        const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 0.6, life = 0.28;
+        fxSpawn({ tex: Math.random() < 0.4 ? starTex : softTex, x: tip.x + Math.cos(a) * r, y: tip.y + Math.sin(a) * r, z: 0.32,
+          col: Math.random() < 0.3 ? 0xffffff : col, s0: 0.08, s1: 0.16, life, op: 0.9, fade: 'in-out',
+          vx: -Math.cos(a) * r / life, vy: -Math.sin(a) * r / life });
+      }
+    } else fxChargeAcc = 0;
+    if (wandEnergyMat) {
+      const full = charging && power >= FULL_POWER;
+      wandEnergyMat.emissiveIntensity = 1.8 + (charging ? power * 1.6 : 0) + (full ? 0.5 * Math.sin(t * 22) : 0) + 0.2 * Math.sin(t * 2.2);
+    }
+    if (wandNodeMat) wandNodeMat.emissiveIntensity = 1.4 + 0.5 * Math.sin(t * 4.2);
+    // bubble halos breathe (one shared material per colour, so this costs 6 writes)
+    for (let i = 0; i < bubbleGlowMats.length; i++) bubbleGlowMats[i].opacity = 0.26 + 0.04 * Math.sin(t * 1.9 + i * 1.3);
+    // neighbour jelly wobble
+    for (const [m, w] of fxWobbles) {
+      w.t += dt;
+      if (w.t < 0) continue;
+      const k = Math.exp(-w.t * 7.5) * w.amp;
+      if (k < 0.004 || !m.parent) { m.scale.set(1, 1, 1); fxWobbles.delete(m); continue; }
+      const s = Math.sin(w.t * 30);
+      m.scale.set(1 + k * s, 1 - k * s, 1);
+    }
+    // v4: domino pops (render only — the sim settled the match already)
+    sfx._frameNotes = 0;
+    const dtFx = fxHitStop > 0 ? 0 : dt;
+    if (fxHitStop > 0) fxHitStop -= dt;
+    if (phase === 'menu' && fxPopQ.length) { for (const q of fxPopQ) if (q.m) scene.remove(q.m); fxPopQ.length = 0; }
+    for (let i = 0; i < fxPopQ.length; i++) {
+      const q = fxPopQ[i];
+      q.t += dtFx;
+      if (q.t < 0) { if (q.m) { const k = Math.max(0, 1 + q.t / 0.09); q.m.scale.setScalar(1 + 0.24 * k * k); } continue; }
+      if (q.m) { scene.remove(q.m); q.m.scale.set(1, 1, 1); }
+      spawnBurst({ x: q.x, y: q.y }, q.color, 8, 3.2, true);
+      sfx.popNote(fxPopNote++, q.x);
+      fxPopQ.splice(i, 1); i--;
+    }
+    if (!fxPopQ.length) fxPopNote = 0;
+    // v4: punch-zoom on big matches (camera zoom is render only)
+    if (fxZoomKick > 0 || Math.abs(camera.zoom - 1) > 0.0005) {
+      fxZoomV += (fxZoomKick * 60 - (camera.zoom - 1) * 260 - fxZoomV * 16) * dt;
+      fxZoomKick = 0;
+      camera.zoom = Math.max(0.96, Math.min(1.08, camera.zoom + fxZoomV * dt));
+      if (Math.abs(camera.zoom - 1) < 0.0005 && Math.abs(fxZoomV) < 0.01) { camera.zoom = 1; fxZoomV = 0; }
+      camera.updateProjectionMatrix();
+    }
+    // v4: a new board pops in row by row
+    if (fxIntroT >= 0) {
+      fxIntroT += dt;
+      for (const m of meshById.values()) {
+        const r = Math.round((TOP_Y - m.position.y) / ROW_H);
+        const k = Math.max(0, Math.min(1, (fxIntroT - r * 0.055 - (m.position.x + 5) * 0.01) / 0.3));
+        const e = k <= 0 ? 0.001 : 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);   // ease-out-back
+        m.scale.setScalar(Math.max(0.001, e));
+        if (k > 0 && !fxIntroRows.has(r)) { fxIntroRows.add(r); if (r < 12) sfx.introRow(r); }
+      }
+      if (fxIntroT > 1.3) { for (const m of meshById.values()) m.scale.set(1, 1, 1); fxIntroT = -1; }
+    }
+    // v4: the frame rails glow, flare on a bank shot, go red near the roots
+    if (frameRails) {
+      frameRails.flash = Math.max(0, frameRails.flash - dt * 3);
+      let low = Infinity; if (phase === 'play') for (const b of bubbleList) if (b.y < low) low = b.y;
+      const prox = phase === 'play' ? Math.max(0, Math.min(1, 1 - (low - DANGER_Y) / 2.4)) : 0;
+      const col = new THREE.Color(0x3fe6ff).lerp(new THREE.Color(0xff3366), prox);
+      frameRails.vis += ((phase === 'menu' ? 0.25 : 1) - frameRails.vis) * Math.min(1, dt * 3);
+      for (const m of frameRails.mats) { m.color.copy(col); m.opacity = ((m.userData.op || 0.3) * (0.8 + 0.2 * Math.sin(t * 1.4)) + frameRails.flash * 0.5) * frameRails.vis; }
+    }
+    // grid-cleared light sweep
+    if (fxClearT >= 0) {
+      fxClearT += dt;
+      const xx = -6 + fxClearT * 16;
+      if (fxClearT < 0.75 && Math.random() < 0.9) for (let i = 0; i < 3; i++)
+        fxSpawn({ tex: starTex, x: xx + (Math.random() - 0.5) * 0.6, y: 3 + Math.random() * 10, z: 0.4, col: COLORS[(Math.random() * 6) | 0], s0: 0.3, s1: 0.03, life: 0.6, vy: 0.6, spin: 4, tw: 16 });
+      if (fxClearT > 0.8) fxClearT = -1;
+    }
+    // game over: the garden petrifies (dim, desaturated); it wakes up on the next game
+    const overWant = phase === 'over' ? 1 : 0;
+    if (overWant !== fxOverK) {
+      fxOverK += Math.sign(overWant - fxOverK) * Math.min(Math.abs(overWant - fxOverK), dt * 1.6);
+      for (let i = 0; i < bubbleMats.length; i++) {
+        const base = new THREE.Color(COLORS[i]);
+        bubbleMats[i].color.copy(base).lerp(new THREE.Color(0x3a4258), 0.55 * fxOverK);
+        bubbleMats[i].emissive.copy(base).multiplyScalar(COLOR_GLOW[i] * (1 - 0.75 * fxOverK));
+        bubbleGlowMats[i].color.setScalar(1 - 0.6 * fxOverK);
+      }
+    }
+    // score floater for the match that just resolved (reads the sim's score, never writes it)
+    if (fxPendingFloat) {
+      const d = score - fxFloatBase, f = fxPendingFloat; fxPendingFloat = null;
+      if (d > 0) floater(f.x, f.y, '+' + d, f.col, f.n >= 10 ? 'huge' : f.n >= 5 ? 'big' : '', f.n >= 4 ? f.n + ' IN ONE' : '');
+    }
+    fxFloatBase = score;
+    // HUD score rolls up to the real value instead of jumping
+    if (hudShown !== hudTarget) {
+      const diff = hudTarget - hudShown;
+      hudShown = (Math.abs(diff) <= 1 || diff < 0) ? hudTarget : hudShown + Math.max(1, Math.ceil(diff * Math.min(1, dt * 9)));
+      elScore.textContent = hudShown;
+      elScore.classList.toggle('rolling', hudShown !== hudTarget);
+      $('hud').classList.toggle('hot', hudShown !== hudTarget);
+    }
+    sfx.hum(charging && phase === 'play' ? power : -1);
+  } catch (e) {
+    fxDead = true;
+    try { console.warn('machine-elves fx off:', e && e.message); } catch (_) {}
   }
 }
 
@@ -1422,8 +2243,9 @@ function buildBackground() {
   sg.addColorStop(0.85, '#101430');
   sg.addColorStop(1, '#141838');
   sx.fillStyle = sg; sx.fillRect(0, 0, 128, 256);
-  // stars (sparse, round, varied brightness)
-  for (let i = 0; i < 90; i++) {
+  // stars: now a real point field (built below). Painted into this 128x256 canvas, which is
+  // stretched across an 80x40 plane, every star came out as a 4:1 horizontal smear.
+  for (let i = 0; i < 0; i++) {
     const a = 0.15 + Math.random() * 0.6;
     sx.fillStyle = `rgba(220,232,255,${a.toFixed(2)})`;
     const rad = 0.4 + Math.random() * 0.7;
@@ -1441,12 +2263,22 @@ function buildBackground() {
     new THREE.MeshBasicMaterial({ map: skyTex, depthWrite: false }));
   sky.position.set(0, 6.5, -8);
   scene.add(sky);
+  // polish pass: round twinkling stars (two sizes, twinkling out of phase in fxUpdate)
+  skyStars = [];
+  for (const [n, size, op] of [[110, 2.2, 0.7], [28, 3.8, 0.85]]) {
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 34; pos[i * 3 + 1] = 3.5 + Math.random() * 20; pos[i * 3 + 2] = -7.8; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xdfe9ff, size, sizeAttenuation: false, map: softTex, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pts.frustumCulled = false; pts.userData.op = op;
+    scene.add(pts); skyStars.push(pts);
+  }
   // moon: bright disc + soft halo — left-mid open sky (below the title panel,
   // left of the cluster, above the hills). The top strip is crowded with UI, so
   // a low-hanging moon over the ridge reads best and stays visible at all sizes.
-  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex(), transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex(), transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }));
   moon.position.set(-5.6, 9.6, -6);
-  moon.scale.set(3.0, 3.0, 1);
+  moon.scale.set(2.3, 2.3, 1);
   scene.add(moon);
   const moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex(0x7fd8f0), transparent: true, opacity: 0.09, depthWrite: false, blending: THREE.AdditiveBlending }));
   moonHalo.position.set(-5.6, 9.6, -6.2);
@@ -1460,9 +2292,9 @@ function buildBackground() {
     scene.add(m);
   };
   const mist = (y, z, op, h) => {
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex(0x8fa8d8), transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0x6f86c0, transparent: true, opacity: op * 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.position.set(0, y, z);
-    m.scale.set(22, h, 1);
+    m.scale.set(24, h * 1.3, 1);
     scene.add(m);
   };
   // far layer (darkest, tallest)
@@ -1492,6 +2324,11 @@ function buildAurora() {
     grad.addColorStop(0.7, `rgba(${r},${g},${b},0.55)`);
     grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
     x.fillStyle = grad; x.fillRect(0, 0, 64, 128);
+    // polish pass: feather the sides too (the curtains had hard vertical edges)
+    x.globalCompositeOperation = 'destination-in';
+    const hz = x.createLinearGradient(0, 0, 64, 0);
+    hz.addColorStop(0, 'rgba(0,0,0,0)'); hz.addColorStop(0.42, 'rgba(0,0,0,1)'); hz.addColorStop(0.58, 'rgba(0,0,0,1)'); hz.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = hz; x.fillRect(0, 0, 64, 128);
     return new THREE.CanvasTexture(c);
   };
   aurora = [];
@@ -1505,15 +2342,16 @@ function buildAurora() {
     s.position.set(cu.x, cu.y, -7.5);
     s.scale.set(cu.w, cu.h, 1);
     scene.add(s);
-    aurora.push({ s, sp: cu.sp, ph: cu.ph });
+    aurora.push({ s, sp: cu.sp, ph: cu.ph, w: cu.w });
   }
 }
 function updateAurora(dt) {
   if (!aurora) return;
   const t = menuTime;
   for (const a of aurora) {
-    a.s.material.opacity = 0.38 * (0.6 + 0.4 * Math.sin(t * a.sp * 4 + a.ph));
+    a.s.material.opacity = 0.24 * (0.6 + 0.4 * Math.sin(t * a.sp * 4 + a.ph));   // v4: calmer
     a.s.position.x += Math.sin(t * a.sp + a.ph) * 0.0015;
+    a.s.scale.x = a.w * (1 + 0.12 * Math.sin(t * a.sp * 2.3 + a.ph));   // curtains ripple
   }
 }
 // floating DMT crystals — small glowing octahedra drifting in the background
@@ -1524,7 +2362,7 @@ function buildCrystals() {
   for (let i = 0; i < 8; i++) {
     const c = cols[i % cols.length];
     const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.16 + Math.random() * 0.16),
-      new THREE.MeshStandardMaterial({ color: c, roughness: 0.2, metalness: 0.4, emissive: c, emissiveIntensity: 1.3 }));
+      new THREE.MeshStandardMaterial({ color: c, roughness: 0.2, metalness: 0.4, emissive: c, emissiveIntensity: 0.45 }));   // v4: background crystals sit back
     m.position.set((Math.random() - 0.5) * 20, 3 + Math.random() * 9, -6.5 - Math.random() * 2);
     scene.add(m);
     crystals.push({ m, rs: (Math.random() - 0.5) * 0.6, rf: 0.3 + Math.random() * 0.5, ph: Math.random() * Math.PI * 2, fy: 0.15 + Math.random() * 0.35 });
@@ -1543,9 +2381,9 @@ function updateCrystals(dt) {
 let petals = null;
 function buildPetals() {
   const n = 22;
-  const mat = new THREE.SpriteMaterial({ map: petalTex(0xff9ad5), transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending });
-  const mat2 = new THREE.SpriteMaterial({ map: petalTex(0x9ad8ff), transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending });
-  const mat3 = new THREE.SpriteMaterial({ map: petalTex(0xc8b4ff), transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mat = new THREE.SpriteMaterial({ map: petalTex(0xff9ad5), transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mat2 = new THREE.SpriteMaterial({ map: petalTex(0x9ad8ff), transparent: true, opacity: 0.15, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mat3 = new THREE.SpriteMaterial({ map: petalTex(0xc8b4ff), transparent: true, opacity: 0.15, depthWrite: false, blending: THREE.AdditiveBlending });
   petals = [];
   for (let i = 0; i < n; i++) {
     const s = new THREE.Sprite([mat, mat2, mat3][i % 3]);
@@ -1625,6 +2463,7 @@ function buildWand() {
   energyRing.rotation.x = Math.PI / 2;
   energyRing.position.y = -0.115;
   wand.add(energyRing);
+  wandEnergyMat = energyRing.material; wandNodeMat = nodeMat;   // polish pass: driven by fxUpdate
   // rotating part: rod + tip (aims with the shot)
   wandRot = new THREE.Group();
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.075, WAND_LEN, 12),
@@ -1671,109 +2510,131 @@ function buildWand() {
 // gnomeHat, gnomeBody, gnomeLever) so updateGnome() can animate the lever-pull,
 // the fire-snap hop, and pop celebrations.
 function buildGnome() {
+  // v2 polish (Dec 20, Bender's ask): the launcher elf gets a real character pass. Same rig
+  // (gnome / gnomeBody / gnomeHat / gnomeArmL / gnomeLever drive the same animations), but:
+  // indigo tunic with gold trim so he separates from the dark hills, lighter head with pointed
+  // elf ears, two glowing eyes behind the visor (they blink and look where you aim), a full
+  // white beard, a tall curled hat with a glowing pompom, shoulder pads, curled elf shoes, a
+  // backpack power cell that fills up as you charge, and a soft rim glow behind him.
   const g = new THREE.Group();
   g.position.set(-1.14, 0.92, 0.25);   // left of the dais, planted on the same ground
   g.rotation.y = 0.32;                 // angled slightly toward the launcher/camera
   g.scale.setScalar(1.5);              // big enough to read as a character, not a cone
 
-  // machine-elf palette: brighter gunmetal body (reads against dark ground), cyan energy, gold magic, white beard
-  // "totally light body" — pale/light machine-elf (soft, reads against the dark scene without glowing)
-  // toned-down machine-elf: muted dark-slate body, low glow (the light body read too bright)
-  const steel = 0x52607a, steelDark = 0x33405a, steelLight = 0x5e6c88;
-  const cyan = 0x00e5ff, cyanDim = 0x00a8c8;
-  const gold = 0xffd24d, white = 0xffffff;
-  // metalness 0.3 (was 0.55 default) + rougher surface: the colored point lights were
-  // coming back as hot specular that crossed the bloom threshold and lit his whole body
+  const cyan = 0x00e5ff, gold = 0xffd24d, magenta = 0xff2d95;
   const mat = (c, r = 0.6, m = 0.3, e = 0x000000, ei = 0) =>
     new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, emissive: e, emissiveIntensity: ei });
-  const glow = (c, ei = 1.3) => mat(c, 0.45, 0.2, c, ei);   // emissive energy part
+  const glow = (c, ei = 1.3) => mat(c, 0.45, 0.2, c, ei);
 
-  // tunic (tapered) — gunmetal with a faint self-glow + chest core + circuit traces
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.22, 0.44, 16), mat(steel, 0.5, 0.4, 0x14202e, 0.08));
+  // rim glow behind him (additive sprite, no extra light)
+  gnomeRim = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0x2fb8e0, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+  gnomeRim.position.set(0, 0.45, -0.25); gnomeRim.scale.set(0.95, 1.25, 1);
+  g.add(gnomeRim);
+
+  // tunic: indigo cloth, flared, gold hem + belt, cyan circuit trace, glowing chest gem
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.235, 0.44, 22), mat(0x34428a, 0.7, 0.05, 0x101a40, 0.1));
   body.position.y = 0.33; body.castShadow = true;
   g.add(body);
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.056, 14, 10), glow(cyan, 0.18));
-  core.position.set(0, 0.40, 0.155); g.add(core);
-  for (const [yy, rr] of [[0.30, 0.176], [0.235, 0.197]]) {
-    const trace = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.009, 6, 26), glow(cyanDim, 0.12));
-    trace.rotation.x = Math.PI / 2; trace.position.y = yy; g.add(trace);
+  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.232, 0.018, 8, 30), mat(gold, 0.35, 0.6, gold, 0.06));
+  hem.rotation.x = Math.PI / 2; hem.position.y = 0.115; g.add(hem);
+  const trace = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.008, 6, 30), glow(cyan, 0.35));
+  trace.rotation.x = Math.PI / 2; trace.position.y = 0.17; g.add(trace);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.195, 0.055, 22), mat(0x2a2236, 0.5, 0.2));
+  belt.position.y = 0.27; g.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.03), mat(gold, 0.3, 0.7, gold, 0.1));
+  buckle.position.set(0, 0.27, 0.19); g.add(buckle);
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.04), glow(cyan, 1.0));
+  gem.position.set(0, 0.41, 0.15); g.add(gem);
+  gnomeGemMat = gem.material;
+  // shoulder pads
+  for (const sx of [-1, 1]) {
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x8a96b4, 0.45, 0.4));
+    pad.position.set(sx * 0.15, 0.5, 0); pad.scale.set(1.2, 0.8, 1.1); g.add(pad);
   }
-  // machine belt + gold buckle
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.195, 0.06, 16), mat(steelDark, 0.4, 0.7));
-  belt.position.y = 0.26; g.add(belt);
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.03), glow(gold, 0.08));
-  buckle.position.set(0, 0.26, 0.185); g.add(buckle);
+  // backpack power cell: a little canister with a glass tube that fills with light as you charge
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.08), mat(0x3a4560, 0.5, 0.35));
+  pack.position.set(0, 0.36, -0.18); g.add(pack);
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 12), glow(cyan, 0.4));
+  tube.position.set(0.06, 0.37, -0.13); g.add(tube);
+  gnomeCellMat = tube.material;
 
-  // head — machine metal with a glowing cyan VISOR (the machine-elf signature)
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 18, 14), mat(steelLight, 0.4, 0.65));
-  head.position.y = 0.62; head.castShadow = true;
+  // head group: looks toward your aim and tips up while you charge
+  const head = new THREE.Group();
+  head.position.y = 0.62;
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.135, 24, 18), mat(0x9aa9c6, 0.5, 0.25));
+  skull.castShadow = true; head.add(skull);
+  for (const sx of [-1, 1]) {                       // pointed elf ears
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 10), mat(0x8e9dbc, 0.55, 0.2));
+    ear.position.set(sx * 0.14, 0.02, -0.01); ear.rotation.z = -sx * 1.15; ear.rotation.y = sx * 0.3;
+    head.add(ear);
+  }
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.05, 0.05), mat(0x0a1a2c, 0.15, 0.6, cyan, 0.18));
+  visor.position.set(0, 0.035, 0.115); head.add(visor);
+  const eyeMat = glow(0xbffcff, 1.6);
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), eyeMat);
+    eye.position.set(sx * 0.045, 0.036, 0.142); eye.scale.set(1.25, 0.8, 0.5); head.add(eye);
+  }
+  gnomeEyeMat = eyeMat;
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), mat(0xb6c2dc, 0.5, 0.15));
+  nose.position.set(0, -0.012, 0.14); nose.scale.set(1, 0.9, 1.1); head.add(nose);
+  // full beard: big soft cone + side tufts + mustache
+  const beardMat = mat(0xe8edf6, 0.8, 0.0, 0x2a3040, 0.05);
+  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 20), beardMat);
+  beard.rotation.x = Math.PI + 0.12; beard.position.set(0, -0.2, 0.06); beard.castShadow = true; head.add(beard);
+  for (const sx of [-1, 1]) {
+    const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), beardMat);
+    tuft.position.set(sx * 0.085, -0.06, 0.08); tuft.scale.set(1, 1.2, 0.8); head.add(tuft);
+  }
+  const mustache = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.026, 8, 16, Math.PI), beardMat);
+  mustache.rotation.set(Math.PI / 2, 0, Math.PI); mustache.position.set(0, -0.045, 0.125); head.add(mustache);
   g.add(head);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.036, 0.05), glow(cyan, 0.2));
-  visor.position.set(0, 0.655, 0.10); g.add(visor);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.06, 10), mat(steel, 0.4, 0.6));
-  nose.rotation.x = Math.PI / 2; nose.position.set(0, 0.598, 0.13); g.add(nose);
+  gnomeHead = head;
 
-  // beard — crisp bright white, larger (the elf in the machine elf); minimal glow so bloom doesn't wash it out
-  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.40, 16), mat(0xdfe6f0, 0.6, 0.05, 0x141c2c, 0.1));
-  beard.rotation.x = Math.PI;
-  beard.position.y = 0.40; beard.castShadow = true;
-  g.add(beard);
-  const mustache = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.024, 8, 14, Math.PI), mat(0xdfe6f0, 0.6, 0.05, 0x141c2c, 0.1));
-  mustache.rotation.set(Math.PI / 2, 0, Math.PI);
-  mustache.position.set(0, 0.565, 0.12); g.add(mustache);
-
-  // hat — machine metal, tilted, circuit band + glowing ANTENNA (machine-elf signature)
+  // hat: tall, curls back at the tip, magenta band, glowing pompom (the old antenna kept, smaller)
   const hat = new THREE.Group();
-  const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.165, 0.36, 16), mat(steel, 0.5, 0.6));
-  hatCone.position.y = 0.18; hatCone.castShadow = true;
-  hat.add(hatCone);
-  const hatBand = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.012, 6, 22), glow(cyan, 0.15));
-  hatBand.rotation.x = Math.PI / 2; hatBand.position.y = 0.12; hat.add(hatBand);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.045, 18), mat(steelDark, 0.4, 0.7));
-  brim.position.y = 0.0; hat.add(brim);
-  const antRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.017, 0.17, 8), mat(steelLight, 0.3, 0.8));
-  antRod.position.set(0.05, 0.42, 0); antRod.rotation.z = -0.32; hat.add(antRod);
-  const antTip = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), glow(cyan, 0.22));
-  antTip.position.set(0.098, 0.50, 0); hat.add(antTip);
+  const hatMat = mat(0x5a2aa8, 0.65, 0.05, 0x1a0a30, 0.08);
+  const brim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 10, 24), mat(0x3b1c70, 0.6, 0.05));
+  brim.rotation.x = Math.PI / 2; brim.position.y = 0.02; hat.add(brim);
+  const c1 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.155, 0.2, 20), hatMat); c1.position.y = 0.12; hat.add(c1);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.014, 8, 24), glow(magenta, 0.45));
+  band.rotation.x = Math.PI / 2; band.position.y = 0.06; hat.add(band);
+  const c2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, 0.18, 18), hatMat); c2.position.set(-0.015, 0.3, 0); c2.rotation.z = 0.18; hat.add(c2);
+  const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 16), hatMat); c3.position.set(-0.07, 0.44, 0); c3.rotation.z = 0.7; hat.add(c3);
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 10), glow(gold, 0.9));
+  pom.position.set(-0.13, 0.5, 0); hat.add(pom);
+  gnomePomMat = pom.material;
+  const antRod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.12, 8), mat(0xa9b8d4, 0.3, 0.8));
+  antRod.position.set(0.07, 0.26, 0); antRod.rotation.z = -0.45; hat.add(antRod);
+  const antTip = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), glow(cyan, 1.0));
+  antTip.position.set(0.098, 0.32, 0); hat.add(antTip);
   hat.position.y = 0.70;
   hat.rotation.z = -0.14;
   g.add(hat);
 
-  // feet — machine boots
+  // curled elf shoes
   for (const sx of [-0.09, 0.09]) {
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.16), mat(steelDark, 0.4, 0.7));
-    foot.position.set(sx, 0.05, 0.03);
-    g.add(foot);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.17), mat(0x2a2236, 0.55, 0.2));
+    foot.position.set(sx, 0.045, 0.03); g.add(foot);
+    const curl = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.013, 6, 12, Math.PI * 1.3), mat(gold, 0.35, 0.6, gold, 0.05));
+    curl.position.set(sx, 0.09, 0.125); curl.rotation.y = Math.PI / 2; g.add(curl);
   }
 
-  // right arm (hip) — machine arm + glowing shoulder joint
-  const armR = new THREE.Group();
-  armR.position.set(-0.15, 0.50, 0);
-  const uaR = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.038, 0.26, 10), mat(steel, 0.5, 0.6));
-  uaR.position.y = -0.13; armR.add(uaR);
-  const shR = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), mat(steelLight, 0.4, 0.7));
-  shR.position.y = 0.0; armR.add(shR);
-  const handR = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), mat(steelDark, 0.4, 0.7));
-  handR.position.y = -0.28; armR.add(handR);
-  armR.rotation.z = 0.5;
-  g.add(armR);
+  const arm = (side, len) => {
+    const a = new THREE.Group();
+    a.position.set(side * 0.15, 0.50, 0);
+    const ua = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, len, 12), mat(0x34428a, 0.7, 0.05, 0x101a40, 0.1));
+    ua.position.y = -len / 2; a.add(ua);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.012, 6, 14), mat(gold, 0.35, 0.6, gold, 0.06));
+    cuff.rotation.x = Math.PI / 2; cuff.position.y = -len + 0.02; a.add(cuff);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), mat(0x9aa9c6, 0.5, 0.25));
+    hand.position.y = -len - 0.02; a.add(hand);
+    return a;
+  };
+  const armR = arm(-1, 0.26); armR.rotation.z = 0.5; g.add(armR);   // hip arm
+  const armL = arm(1, 0.28); armL.rotation.set(-0.55, 0, -1.05); g.add(armL);   // the LEVER arm
 
-  // left arm (the LEVER arm) — machine arm
-  const armL = new THREE.Group();
-  armL.position.set(0.15, 0.50, 0);
-  const uaL = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.038, 0.28, 10), mat(steel, 0.5, 0.6));
-  uaL.position.y = -0.14; armL.add(uaL);
-  const shL = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), mat(steelLight, 0.4, 0.7));
-  shL.position.y = 0.0; armL.add(shL);
-  const handL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), mat(steelDark, 0.4, 0.7));
-  handL.position.y = -0.30; armL.add(handL);
-  armL.rotation.set(-0.55, 0, -1.05);
-  g.add(armL);
-
-  // one-pass shine clamp: most parts above pass explicit metalness (head 0.65, boots
-  // 0.7, …), and under the colored point lights that specular crossed the bloom
-  // threshold — the neon-glowworm look. Clamp every non-accent part; the small accents
-  // (visor, antenna tip, core, hat band — ei > 0.12) keep their energy.
+  // same one-pass shine clamp as before: only the small glowing accents keep their energy
   g.traverse(o => {
     if (o.isMesh && o.material && (o.material.emissiveIntensity || 0) <= 0.12) {
       o.material.metalness = Math.min(o.material.metalness, 0.3);
@@ -1783,26 +2644,26 @@ function buildGnome() {
   scene.add(g);
   gnome = g; gnomeBody = body; gnomeHat = hat; gnomeArmL = armL;
 
-  // ---- the lever he works (machine switch — brighter + more visible) ----
+  // ---- the lever he works (machine switch) ----
   const lv = new THREE.Group();
   lv.position.set(-0.48, 0.92, 0.34);
   lv.scale.setScalar(1.5);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.36, 12), mat(steelLight, 0.35, 0.5, cyanDim, 0.18));
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.36, 14), mat(0x7a89a8, 0.35, 0.5, 0x00a8c8, 0.18));
   post.position.y = 0.18; post.castShadow = true; lv.add(post);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.06, 16), mat(steelDark, 0.4, 0.5, cyanDim, 0.15));
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.06, 18), mat(0x2f3a55, 0.4, 0.5, 0x00a8c8, 0.15));
   base.position.y = 0.03; lv.add(base);
-  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.013, 8, 22), glow(cyan, 0.18));
+  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.013, 8, 24), glow(cyan, 0.45));
   baseRing.rotation.x = Math.PI / 2; baseRing.position.y = 0.06; lv.add(baseRing);
-  // handle pivots at the post top
   const handle = new THREE.Group();
   handle.position.y = 0.36;
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.32, 10), mat(steelLight, 0.3, 0.75));
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.32, 12), mat(0xb0bdd6, 0.3, 0.75));
   stick.position.y = 0.16; handle.add(stick);
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 14), glow(0xff5470, 0.14));
-  knob.position.y = 0.34; handle.add(knob);
-  const knobRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.018, 8, 22), glow(gold, 0.12));
+  const knobRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.018, 8, 24), glow(gold, 0.3));
   knobRing.rotation.x = Math.PI / 2; knobRing.position.y = 0.34; handle.add(knobRing);
-  handle.rotation.z = 0.2;           // resting lean (toward the gnome, -x)
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.115, 22, 16), new THREE.MeshPhysicalMaterial({ color: 0xff5470, roughness: 0.15, metalness: 0.1, clearcoat: 1, emissive: 0xff2d55, emissiveIntensity: 0.25 }));
+  knob.position.y = 0.34; handle.add(knob);           // knob stays the LAST child (debugGnome reads it)
+  gnomeKnobMat = knob.material;
+  handle.rotation.z = 0.2;
   lv.add(handle);
   scene.add(lv);
   gnomeLever = handle;
@@ -1862,8 +2723,38 @@ function updateGnome(dt) {
     gnomeArmL.rotation.z += (targetZ - gnomeArmL.rotation.z) * Math.min(1, dt * 12);
     gnomeArmL.rotation.x += (targetX - gnomeArmL.rotation.x) * Math.min(1, dt * 12);
   }
+  // --- v2 polish: he watches the wand, tips his head up while straining, blinks ---
+  if (gnomeHead) {
+    const inPlay = phase === 'play' || phase === 'clearing';
+    const wantY = inPlay ? THREE.MathUtils.clamp((aim - Math.PI / 2) * 0.55, -0.5, 0.5) + 0.25 : Math.sin(t * 0.4) * 0.35;
+    const wantX = chargingNow ? -0.22 * power : (gnomeCeleT > 0 ? -0.25 : 0);
+    gnomeLookY += (wantY - gnomeLookY) * Math.min(1, dt * 5);
+    gnomeLookX += (wantX - gnomeLookX) * Math.min(1, dt * 6);
+    gnomeHead.rotation.y = gnomeLookY; gnomeHead.rotation.x = gnomeLookX;
+    gnomeHead.position.y = 0.62 + (gnomeCeleT > 0 ? hop * 0.15 : 0);
+    if (gnomeHat) gnomeHat.rotation.y = gnomeLookY * 0.8;
+  }
+  gnomeBlinkNext -= dt;
+  if (gnomeBlinkNext <= 0) { gnomeBlinkT = 0.12; gnomeBlinkNext = 2 + Math.random() * 3.5; }
+  if (gnomeBlinkT > 0) gnomeBlinkT -= dt;
+  if (gnomeEyeMat) gnomeEyeMat.emissiveIntensity = gnomeBlinkT > 0 ? 0.05 : 1.4 + (chargingNow ? power * 1.2 : 0) + (gnomeCeleT > 0 ? 1 : 0);
+  if (gnomeCellMat) gnomeCellMat.emissiveIntensity = 0.35 + (chargingNow ? power * 2.2 : 0) + (gnomeFireT > 0 ? 1.5 * gnomeFireT / 0.3 : 0) + 0.1 * Math.sin(t * 3);
+  if (gnomeGemMat) gnomeGemMat.emissiveIntensity = 0.9 + 0.25 * Math.sin(t * 2.4);
+  if (gnomePomMat) gnomePomMat.emissiveIntensity = 0.8 + 0.2 * Math.sin(t * 3.3 + 1) + (gnomeCeleT > 0 ? 0.8 : 0);
+  if (gnomeKnobMat) gnomeKnobMat.emissiveIntensity = 0.25 + (chargingNow ? power * 0.6 : 0);
+  if (gnomeRim) gnomeRim.material.opacity = 0.14 + 0.04 * Math.sin(t * 1.7) + (chargingNow ? power * 0.08 : 0) + (gnomeCeleT > 0 ? 0.06 : 0);
 }
-function gnomeFire() { gnomeFireT = 0.3; }
+function gnomeFire() {
+  gnomeFireT = 0.3;
+  // v2 polish: the lever throws a few sparks as it snaps forward
+  if (gnomeLever && typeof fxSpawn === 'function') {
+    const kp = new THREE.Vector3(); gnomeLever.children[gnomeLever.children.length - 1].getWorldPosition(kp);
+    for (let i = 0; i < Math.round(6 * fxK()); i++) {
+      const a = Math.PI * (0.2 + 0.6 * Math.random()), sp = 1 + Math.random() * 1.8;
+      fxSpawn({ tex: starTex, x: kp.x, y: kp.y, z: 0.6, col: i % 2 ? 0xffd24d : 0xffffff, s0: 0.12, s1: 0.02, life: 0.3 + Math.random() * 0.2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: -5, drag: 0.92 });
+    }
+  }
+}
 
 // ---------------- the menu elf (hovers in front of the title, waiting for a choice) ----------------
 // A little machine elf drifts around the air in front of the MACHINE ELVES title while
@@ -2065,6 +2956,14 @@ function updateMenuElf(dt) {
 function gnomeCelebrate(matched) {
   gnomeCeleMag = matched >= 10 ? 2 : matched >= 5 ? 1 : 0.4;
   gnomeCeleT = 0.7;
+  // v2 polish: a little crown of stars pops over his hat
+  if (gnome && typeof fxSpawn === 'function') {
+    const n = Math.round((4 + gnomeCeleMag * 4) * fxK());
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * (0.15 + 0.7 * (i / Math.max(1, n - 1))), sp = 1.2 + gnomeCeleMag * 0.5;
+      fxSpawn({ tex: starTex, x: gnome.position.x, y: gnome.position.y + 1.45, z: 0.6, col: COLORS[i % COLORS.length], s0: 0.16, s1: 0.03, life: 0.6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: -3, drag: 0.93, tw: 14 });
+    }
+  }
 }
 
 // ---------------- Tinkerbell: the fairy who scouts your aim & pops matches ----------------
@@ -2080,76 +2979,99 @@ function gnomeCelebrate(matched) {
 // up against the bright fairyland, and only the visor/core/antenna tip left bright enough
 // to catch the bloom pass. The soft halo is now a SEPARATE, much dimmer sprite behind him.
 function fairyTex() {
-  const S = 128;
+  // v2 polish (Dec 20): redrawn at 256px with real shading, glowing visor / core / antenna,
+  // circuit lines, a beard with strands and a tiny star wand. Wings are their own sprite now
+  // (fairyWingTex) so they can flutter.
+  const S = 256;
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
-  const steel = '#5b6a85', steelDark = '#333f58', steelLight = '#7c8da9';
-  const cyan = '#00e5ff', ink = 'rgba(6,10,22,0.92)', bone = '#e4ebf5';
-  const line = (w) => { g.strokeStyle = ink; g.lineWidth = w; g.stroke(); };
+  g.scale(2, 2);                                   // keep the 128-unit layout, twice the pixels
+  const ink = 'rgba(6,10,22,0.95)', cyan = '#00e5ff';
+  const lin = (x0, y0, x1, y1, stops) => { const gr = g.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, col]) => gr.addColorStop(o, col)); return gr; };
+  const line = (w) => { g.strokeStyle = ink; g.lineWidth = w; g.lineJoin = 'round'; g.stroke(); };
+  const glowFill = (col, blur) => { g.save(); g.shadowColor = col; g.shadowBlur = blur; g.fillStyle = col; g.fill(); g.restore(); };
 
-  // --- wings behind him (faint, so they don't become the whole silhouette) ---
-  g.globalAlpha = 0.34;
+  // boots
+  for (const bx of [52, 65]) {
+    g.beginPath(); g.roundRect(bx, 105, 11, 12, 3.5);
+    g.fillStyle = lin(0, 105, 0, 117, [[0, '#4a5878'], [1, '#232c42']]); g.fill(); line(1.8);
+    g.beginPath(); g.moveTo(bx + 2, 108); g.lineTo(bx + 9, 108); g.strokeStyle = 'rgba(0,229,255,0.55)'; g.lineWidth = 1; g.stroke();
+  }
+  // arms (the right one holds the star wand)
   for (const sx of [-1, 1]) {
-    g.beginPath();
-    g.ellipse(64 + sx * 21, 66, 9, 19, sx * 0.45, 0, Math.PI * 2);
-    g.fillStyle = '#9fe9ff'; g.fill();
+    g.beginPath(); g.moveTo(64 + sx * 14, 72); g.quadraticCurveTo(64 + sx * 22, 82, 64 + sx * 22, 93);
+    g.lineCap = 'round';
+    g.strokeStyle = ink; g.lineWidth = 9.5; g.stroke();
+    g.strokeStyle = lin(0, 72, 0, 94, [[0, '#7486a6'], [1, '#4b5a78']]); g.lineWidth = 7; g.stroke();
+    g.beginPath(); g.arc(64 + sx * 22, 95, 4.6, 0, Math.PI * 2);
+    g.fillStyle = '#3a4762'; g.fill(); line(1.6);
   }
-  g.globalAlpha = 1;
-
-  // --- dangling boots (he hovers, not stands) ---
-  for (const bx of [53, 65]) {
-    g.beginPath(); g.roundRect(bx, 106, 11, 12, 3);
-    g.fillStyle = steelDark; g.fill(); line(2);
-  }
-  // --- arms at his sides ---
-  for (const sx of [-1, 1]) {
-    g.beginPath();
-    g.moveTo(64 + sx * 15, 72); g.lineTo(64 + sx * 23, 94);
-    g.strokeStyle = steel; g.lineWidth = 7; g.lineCap = 'round'; g.stroke();
-    g.strokeStyle = ink; g.lineWidth = 9.5; g.globalAlpha = 0.35; g.stroke(); g.globalAlpha = 1;
-    g.strokeStyle = steel; g.lineWidth = 7; g.stroke();
-    g.beginPath(); g.arc(64 + sx * 23, 95, 4.5, 0, Math.PI * 2);
-    g.fillStyle = steelDark; g.fill(); line(1.8);
-  }
-  // --- tunic ---
-  g.beginPath();
-  g.moveTo(50, 68); g.lineTo(78, 68); g.lineTo(83, 106); g.lineTo(45, 106); g.closePath();
-  g.fillStyle = steel; g.fill(); line(2.5);
+  // star wand
+  g.beginPath(); g.moveTo(86, 96); g.lineTo(97, 74);
+  g.strokeStyle = '#ffd24d'; g.lineWidth = 2.2; g.stroke();
+  g.save(); g.translate(98, 72); g.beginPath();
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? 2.4 : 6, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  g.closePath(); g.restore(); glowFill('#fff2b0', 10);
+  // tunic with soft side shading + circuit traces
+  g.beginPath(); g.moveTo(50, 68); g.lineTo(78, 68); g.lineTo(84, 106); g.lineTo(44, 106); g.closePath();
+  g.fillStyle = lin(44, 0, 84, 0, [[0, '#3c4865'], [0.35, '#6a7b9c'], [0.6, '#5d6d8e'], [1, '#323d58']]); g.fill(); line(2.4);
+  g.save(); g.clip();
+  g.strokeStyle = 'rgba(0,229,255,0.45)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(52, 86); g.lineTo(58, 86); g.lineTo(60, 90); g.moveTo(76, 84); g.lineTo(70, 84); g.lineTo(68, 89); g.moveTo(55, 94); g.lineTo(73, 94); g.stroke();
+  g.restore();
   // belt + buckle
-  g.beginPath(); g.rect(46, 97, 36, 7);
-  g.fillStyle = steelDark; g.fill(); line(1.8);
-  g.beginPath(); g.rect(60, 97, 8, 7); g.fillStyle = '#ffd24d'; g.fill();
-  // chest core (one of the three bright bits)
-  g.beginPath(); g.arc(64, 80, 4.5, 0, Math.PI * 2);
-  g.fillStyle = cyan; g.fill();
-
-  // --- beard, under the head, over the tunic ---
-  g.beginPath();
-  g.moveTo(51, 58); g.lineTo(77, 58); g.lineTo(70, 90); g.lineTo(64, 95); g.lineTo(58, 90); g.closePath();
-  g.fillStyle = bone; g.fill(); line(2.2);
-
-  // --- head ---
-  g.beginPath(); g.arc(64, 51, 15, 0, Math.PI * 2);
-  g.fillStyle = steelLight; g.fill(); line(2.5);
-  // visor: the machine-elf signature, and the brightest thing on him
-  g.beginPath(); g.roundRect(49, 46, 30, 8, 3);
-  g.fillStyle = cyan; g.fill();
-  g.strokeStyle = 'rgba(6,10,22,0.6)'; g.lineWidth = 1.5; g.stroke();
+  g.beginPath(); g.rect(45, 97, 38, 7); g.fillStyle = '#262f46'; g.fill(); line(1.6);
+  g.beginPath(); g.roundRect(59.5, 96.5, 9, 8, 1.5); g.fillStyle = lin(0, 96, 0, 105, [[0, '#fff1bf'], [1, '#e0a92a']]); g.fill(); line(1);
+  // chest core
+  g.beginPath(); g.arc(64, 81, 4.8, 0, Math.PI * 2); glowFill(cyan, 12);
+  g.beginPath(); g.arc(63, 80, 1.7, 0, Math.PI * 2); g.fillStyle = '#e8feff'; g.fill();
+  // beard with strands
+  g.beginPath(); g.moveTo(50, 57); g.lineTo(78, 57); g.quadraticCurveTo(76, 80, 64, 96); g.quadraticCurveTo(52, 80, 50, 57); g.closePath();
+  g.fillStyle = lin(0, 57, 0, 96, [[0, '#ffffff'], [0.6, '#e3e9f3'], [1, '#b9c3d6']]); g.fill(); line(2);
+  g.strokeStyle = 'rgba(120,135,165,0.55)'; g.lineWidth = 0.9;
+  for (const x0 of [56, 60, 64, 68, 72]) { g.beginPath(); g.moveTo(x0, 62); g.quadraticCurveTo(x0 + (64 - x0) * 0.3, 78, 64 + (x0 - 64) * 0.25, 90); g.stroke(); }
+  // head
+  g.beginPath(); g.arc(64, 50, 15, 0, Math.PI * 2);
+  const hg = g.createRadialGradient(58, 44, 2, 64, 50, 16); hg.addColorStop(0, '#a5b4cf'); hg.addColorStop(0.6, '#7385a5'); hg.addColorStop(1, '#4d5c7c');
+  g.fillStyle = hg; g.fill(); line(2.4);
+  // ears (elf!)
+  for (const sx of [-1, 1]) {
+    g.beginPath(); g.moveTo(64 + sx * 13, 46); g.lineTo(64 + sx * 23, 40); g.lineTo(64 + sx * 14, 54); g.closePath();
+    g.fillStyle = '#6d7fa0'; g.fill(); line(1.6);
+  }
+  // visor: the brightest thing on him
+  g.beginPath(); g.roundRect(48.5, 45, 31, 8.5, 3.5); glowFill(cyan, 14);
+  g.beginPath(); g.roundRect(48.5, 45, 31, 8.5, 3.5); g.strokeStyle = 'rgba(6,10,22,0.7)'; g.lineWidth = 1.3; g.stroke();
+  g.beginPath(); g.moveTo(52, 47.3); g.lineTo(70, 47.3); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.2; g.stroke();
   // nose + mustache
-  g.beginPath(); g.moveTo(64, 55); g.lineTo(60, 61); g.lineTo(68, 61); g.closePath();
-  g.fillStyle = steel; g.fill(); line(1.5);
-
-  // --- hat: cone + brim + cyan band + antenna ---
-  g.beginPath(); g.moveTo(58, 6); g.lineTo(82, 38); g.lineTo(44, 38); g.closePath();
-  g.fillStyle = steel; g.fill(); line(2.5);
-  g.beginPath(); g.rect(46, 30, 34, 5); g.fillStyle = cyan; g.globalAlpha = 0.85; g.fill(); g.globalAlpha = 1;
-  g.beginPath(); g.roundRect(41, 36, 46, 7, 3);
-  g.fillStyle = steelDark; g.fill(); line(2.2);
-  g.beginPath(); g.moveTo(72, 14); g.lineTo(84, 3);
-  g.strokeStyle = steelLight; g.lineWidth = 3; g.stroke();
-  g.beginPath(); g.arc(85, 2.5, 4, 0, Math.PI * 2);
-  g.fillStyle = cyan; g.fill();
-
+  g.beginPath(); g.moveTo(64, 54); g.lineTo(60.5, 60); g.lineTo(67.5, 60); g.closePath(); g.fillStyle = '#5d6e90'; g.fill(); line(1.3);
+  g.beginPath(); g.moveTo(55, 62); g.quadraticCurveTo(60, 58.5, 64, 61); g.quadraticCurveTo(68, 58.5, 73, 62); g.quadraticCurveTo(68, 64.5, 64, 63); g.quadraticCurveTo(60, 64.5, 55, 62);
+  g.fillStyle = '#f4f7fc'; g.fill(); line(1.2);
+  // hat: shaded cone, glowing band, brim, antenna
+  g.beginPath(); g.moveTo(60, 5); g.quadraticCurveTo(70, 18, 82, 38); g.lineTo(44, 38); g.quadraticCurveTo(52, 20, 60, 5); g.closePath();
+  g.fillStyle = lin(44, 0, 82, 0, [[0, '#3b4764'], [0.4, '#6d7e9f'], [1, '#34405c']]); g.fill(); line(2.4);
+  g.beginPath(); g.rect(46, 29.5, 34, 5); g.save(); g.clip(); g.fillStyle = cyan; g.globalAlpha = 0.9; g.fill(); g.restore();
+  g.beginPath(); g.roundRect(40, 36, 48, 7.5, 3.5); g.fillStyle = lin(0, 36, 0, 44, [[0, '#4a5878'], [1, '#1f273b']]); g.fill(); line(2);
+  g.beginPath(); g.moveTo(66, 12); g.quadraticCurveTo(76, 6, 84, 4); g.strokeStyle = '#a9b8d4'; g.lineWidth = 2.4; g.stroke();
+  g.beginPath(); g.arc(85.5, 3.8, 3.6, 0, Math.PI * 2); glowFill(cyan, 10);
+  return new THREE.CanvasTexture(c);
+}
+// translucent dragonfly wings (additive), drawn once; the sprite flutters by scaling x
+function fairyWingTex() {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.scale(2, 2);
+  for (const sx of [-1, 1]) {
+    for (const [cx, cy, rx, ry, rot, a] of [[64 + sx * 26, 56, 12, 25, sx * 0.55, 0.85], [64 + sx * 22, 80, 8, 15, sx * -0.5, 0.6]]) {
+      g.save(); g.translate(cx, cy); g.rotate(rot);
+      const gr = g.createLinearGradient(0, -ry, 0, ry);
+      gr.addColorStop(0, `rgba(190,250,255,${0.75 * a})`); gr.addColorStop(0.5, `rgba(120,210,255,${0.45 * a})`); gr.addColorStop(1, `rgba(255,120,220,${0.55 * a})`);
+      g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); g.fillStyle = gr; g.fill();
+      g.strokeStyle = `rgba(220,255,255,${0.9 * a})`; g.lineWidth = 1; g.stroke();
+      g.strokeStyle = `rgba(220,255,255,${0.45 * a})`; g.lineWidth = 0.6;
+      g.beginPath(); g.moveTo(0, ry); g.lineTo(0, -ry * 0.9); g.moveTo(0, ry * 0.3); g.lineTo(-rx * 0.7, -ry * 0.3); g.moveTo(0, ry * 0.3); g.lineTo(rx * 0.7, -ry * 0.3); g.moveTo(0, -ry * 0.2); g.lineTo(-rx * 0.5, -ry * 0.75); g.moveTo(0, -ry * 0.2); g.lineTo(rx * 0.5, -ry * 0.75); g.stroke();
+      g.restore();
+    }
+  }
   return new THREE.CanvasTexture(c);
 }
 // the soft halo + the sparkle trail: a plain radial glow, kept well away from the figure art
@@ -2164,9 +3086,16 @@ function fairyGlowTex() {
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
-let fairyGlow = null;
+let fairyGlow = null, fairyWings = null, fairyPrevX = 0, fairyDustAcc = 0;
 function buildFairy() {
   const gtex = fairyGlowTex();
+  // v2: fluttering wings, between the halo and the body
+  fairyWings = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: fairyWingTex(), transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+  fairyWings.scale.set(0.62, 0.62, 1);
+  fairyWings.position.set(SHOOTER_X, SHOOTER_Y + 0.7, 0.295);
+  fairyWings.renderOrder = 0;
+  scene.add(fairyWings);
   // halo first and BEHIND him: additive, but at a third of the old strength, and it no
   // longer has to double as the character.
   fairyGlow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -2181,7 +3110,7 @@ function buildFairy() {
   fairy = new THREE.Sprite(new THREE.SpriteMaterial({
     map: fairyTex(), color: 0xffffff, transparent: true, opacity: 1,
     depthWrite: false, blending: THREE.NormalBlending }));
-  fairy.scale.set(0.62, 0.62, 1);
+  fairy.scale.set(0.9, 0.9, 1);
   fairy.position.set(SHOOTER_X, SHOOTER_Y + 0.7, 0.3);
   fairy.renderOrder = 1;
   fairyTX = fairy.position.x; fairyTY = fairy.position.y;
@@ -2229,16 +3158,34 @@ function updateFairy(dt) {
   // flicker (that was the old blob's shimmer). The HALO does the magic instead. ---
   const flash = popping ? (fairyPopT / 0.45) : 0;
   const flick = 0.96 + 0.04 * Math.sin(t * 6.0);
-  const s = 0.62 * flick * (1 + flash * 0.5);
+  const s = 0.9 * flick * (1 + flash * 0.35);   // v2: bigger, so the new drawing reads on a phone
   fairy.scale.set(s, s, 1);
   fairy.material.opacity = 0.97;
-  // wings flutter: quick tiny roll
-  fairy.material.rotation = Math.sin(t * 9.0) * 0.06;
+  // v2: lean into the direction he's flying, gentle bob-roll, and a full twirl when he pops a match
+  const vx = dt > 0 ? (fairy.position.x - fairyPrevX) / dt : 0; fairyPrevX = fairy.position.x;
+  const lean = Math.max(-0.35, Math.min(0.35, -vx * 0.05));
+  const twirl = popping ? (1 - fairyPopT / 0.45) * Math.PI * 2 : 0;
+  fairy.material.rotation = lean + Math.sin(t * 3.1) * 0.05 + twirl;
+  if (fairyWings) {
+    const flap = 0.35 + 0.65 * Math.abs(Math.sin(t * 24));
+    fairyWings.position.set(fairy.position.x, fairy.position.y + s * 0.02, 0.295);
+    fairyWings.scale.set(s * 1.25 * flap, s * 1.08, 1);
+    fairyWings.material.rotation = fairy.material.rotation;
+    fairyWings.material.opacity = Math.min(1, 0.9 + 0.1 * Math.sin(t * 5) + flash * 0.3);
+  }
+  // pixie dust drifting off him
+  fairyDustAcc += dt * (fxTier === 'low' ? 4 : 10) * (1 + flash * 3);
+  while (fairyDustAcc >= 1) {
+    fairyDustAcc -= 1;
+    fxSpawn({ tex: starTex, x: fairy.position.x + (Math.random() - 0.5) * 0.25, y: fairy.position.y - 0.12, z: 0.28,
+      col: Math.random() < 0.5 ? 0xfff2b0 : 0x9ff8ff, s0: 0.07 + Math.random() * 0.06, s1: 0.01, life: 0.6 + Math.random() * 0.4,
+      vx: (Math.random() - 0.5) * 0.3, vy: -0.35 - Math.random() * 0.3, tw: 14 });
+  }
   if (fairyGlow) {
     fairyGlow.position.set(fairy.position.x, fairy.position.y, 0.29);
-    const gs = 0.78 * (0.9 + 0.1 * Math.sin(t * 10.0)) * (1 + flash * 1.6);
+    const gs = 1.05 * (0.9 + 0.1 * Math.sin(t * 10.0)) * (1 + flash * 1.4);
     fairyGlow.scale.set(gs, gs, 1);
-    fairyGlow.material.opacity = 0.26 + 0.06 * Math.sin(t * 8.0) + flash * 0.5;
+    fairyGlow.material.opacity = 0.2 + 0.05 * Math.sin(t * 8.0) + flash * 0.45;
   }
   // --- trail: each spark lags behind the last, fading out ---
   let px = fairy.position.x, py = fairy.position.y;
@@ -2384,11 +3331,14 @@ function dropMesh(id) {
   const m = meshById.get(id);
   if (m) { scene.remove(m); meshById.delete(id); }
 }
+let fxFallIdx = 0;   // polish pass: staggers the chime "rain" of one cascade
+let fxPopMax = 0;    // v4: longest domino delay in this drain (falls wait for the last pop)
 // read the sim's events → visuals/audio
 function drainSimEvents() {
   const s = simState;
   if (!s || !s.events.length) return;
   const evs = s.events.splice(0);
+  fxFallIdx = 0; fxPopMax = 0;
   for (const e of evs) {
     switch (e.type) {
       case 'board':
@@ -2396,15 +3346,22 @@ function drainSimEvents() {
         meshById.clear();
         for (const b of fallingBubbles) scene.remove(b.mesh);
         fallingBubbles = [];
+        fxIntroT = 0; fxIntroRows.clear();   // polish v4: the new board pops in row by row
         break;
       case 'fire': {
         const m = meshFor(e.id, e.color);
         m.position.set(e.x, e.y, 0);
         gnomeFire();
         sfx.shot(e.power);
+        fxMuzzle(e.x, e.y, e.color, e.power);
         break;
       }
-      case 'bounce': sfx.bounce(); break;
+      case 'bounce': {
+        const ab = activeBubbles[0];
+        sfx.bounce(ab ? ab.x : undefined);
+        if (ab) fxWallSpark(ab.x, ab.y);
+        break;
+      }
       case 'lost': {
         const m = meshById.get(e.id);
         if (m) m.visible = false;    // ball lost at the wall (Master: no bank shots)
@@ -2415,29 +3372,39 @@ function drainSimEvents() {
         const m = meshById.get(e.id);
         if (m) m.position.set(e.x, e.y, 0);
         lastStuckPos = { x: e.x, y: e.y, r: e.r, c: e.c };
-        sfx.stick();
+        sfx.stick(e.power, e.x);
         shake(0.05 + 0.05 * e.power);
+        fxImpact(e.x, e.y, e.color === undefined ? (m ? bubbleMats.indexOf(m.children[0].material) : 0) : e.color, e.power);
         break;
       }
       case 'pop': {
-        spawnBurst({ x: e.x, y: e.y }, e.color, 8, 3.2, true);
-        dropMesh(e.id);
+        // polish v4: domino pop. The sim already removed this cell (score and grid are final);
+        // we just hold its mesh a beat and pop it in a ripple outward from where the ball hit.
+        const m = meshById.get(e.id);
+        if (m) meshById.delete(e.id);
+        const o = lastStuckPos || e;
+        const delay = Math.min(0.55, Math.hypot(e.x - o.x, e.y - o.y) / COL_W * 0.055);
+        fxPopQ.push({ m, x: e.x, y: e.y, color: e.color, t: -delay });
+        fxPopMax = Math.max(fxPopMax, delay);
         break;
       }
       case 'fall': {
         const m = meshById.get(e.id);
         if (m) {
           meshById.delete(e.id);
-          fallingBubbles.push({ mesh: m, x: e.x, y: e.y, vy: -2 - Math.random() * 2, vx: (Math.random() - 0.5) * 2, spin: (Math.random() - 0.5) * 6 });
+          fallingBubbles.push({ mesh: m, x: e.x, y: e.y, vy: -2 - Math.random() * 2, vx: (Math.random() - 0.5) * 2, spin: (Math.random() - 0.5) * 6, color: e.color, wait: fxPopMax + 0.05 });
         }
-        sfx.fall();
+        sfx.fall(fxFallIdx++, e.x, fxPopMax + 0.05);
         break;
       }
       case 'match': {
         const n = e.matched;
         if (n >= 5) try { window.DSDA && window.DSDA.badge && window.DSDA.badge('elves-master'); } catch (x) {} // badge: Master Spark
         if (n >= 10) try { window.DSDA && window.DSDA.badge && window.DSDA.badge('elves-phenom'); } catch (x) {} // badge: Phenomenal
-        sfx.pop(n);
+        sfx.popHit(n, e.cx);
+        fxCombo(n, e.cx, e.cy);
+        if (n >= 5) { fxHitStop = n >= 10 ? 0.11 : 0.06; fxZoomKick = n >= 10 ? 0.05 : 0.03; }
+        fxPendingFloat = { x: e.cx, y: e.cy, n, col: n >= 10 ? 0xff2d95 : n >= 5 ? 0xffd24d : 0x00e5ff };
         if (n >= 10) {
           sfx.phenom(); voices.play('phenomenal'); shake(0.42);
           showBanner('PHENOMENAL SPARK ✦✦✦', '+' + e.bonus + ' · ' + n + ' in one!');
@@ -2459,6 +3426,8 @@ function drainSimEvents() {
         sfx.punch();
         voices.play('fall' + bucket);
         showBanner('DOUBLE PUNCH ✦✦', e.fell + ' fell!');
+        if (e.pts) floater(lastStuckPos ? lastStuckPos.x : 0, lastStuckPos ? lastStuckPos.y : 7, '+' + e.pts, 0xff2d95, 'big', 'DOUBLE PUNCH');
+        flashScreen('#ffb3d9', 0.28, 0.45);
         shake(0.16);
         break;
       }
@@ -2471,6 +3440,7 @@ function drainSimEvents() {
         for (let i = 0; i < 7; i++) spawnBurst({ x: (Math.random() - 0.5) * 7, y: 3 + Math.random() * 8 }, i % 6, 10, 5, true);
         showBanner('GRID CLEARED ✦', '+' + e.bonus + ' · next level');
         setDanger(false);
+        fxClear();
         break;
       }
       case 'level':
@@ -2560,6 +3530,7 @@ function gameOver() {
   track('game_over', { final_score: score, level_reached: level });
   phase = 'over';
   sfx.over();
+  fxOver();
   // radio keeps playing (Dec 12): only the player's radio buttons stop it
   shake(0.55);
   setDanger(false);
@@ -3085,7 +4056,9 @@ function playAgain() {
 let lastHudScore = 0;
 function updateHud() {
   if (score !== lastHudScore) {
-    elScore.textContent = score;
+    // polish pass: the number rolls up to the real score in fxUpdate (a new game snaps back)
+    hudTarget = score;
+    if (score < hudShown || fxDead) { hudShown = score; elScore.textContent = score; }
     elScore.classList.remove('pop'); void elScore.offsetWidth; elScore.classList.add('pop');
     lastHudScore = score;
   }
@@ -3100,7 +4073,11 @@ function updateHud() {
 function showBanner(title, sub) {
   elBannerTitle.textContent = title;
   elBannerSub.textContent = sub || '';
-  elBanner.classList.add('show');
+  // polish pass: each callout has its own palette, and a new one restarts the animation
+  const tier = /PHENOMENAL/.test(title) ? 't-phenom' : /MASTER/.test(title) ? 't-master' : /PUNCH/.test(title) ? 't-punch' : /CLEAR/.test(title) ? 't-clear' : 't-spark';
+  elBanner.classList.remove('show', 't-phenom', 't-master', 't-punch', 't-clear', 't-spark');
+  void elBanner.offsetWidth;
+  elBanner.classList.add('show', tier);
   bannerTimer = 1.9;
 }
 function hideBanner() { elBanner.classList.remove('show'); }
@@ -3192,7 +4169,7 @@ function screenToWorld(clientX, clientY) {
   const r = sceneEl.getBoundingClientRect();
   const nx = ((clientX - r.left) / r.width) * 2 - 1;
   const ny = ((clientY - r.top) / r.height) * 2 - 1;
-  return { x: nx * _halfW, y: 6.5 + ny * _halfH };
+  return { x: nx * _halfW, y: camBaseY + ny * _halfH };
 }
 function aimFromWorld(w) {
   const dx = w.x - SHOOTER_X, dy = w.y - SHOOTER_Y;
@@ -3260,14 +4237,14 @@ function updateMusicUI() {
 
 // ---------------- main loop ----------------
 function update(dt) {
-  updateParticles(dt);
+  updateParticles(fxHitStop > 0 ? 0 : dt);   // v4: hit-stop freezes the sparkle for a beat
   updatePetals(dt);
   menuTime += dt;
   updateAurora(dt);
   updateCrystals(dt);
   if (fireflies) {
     fireflies.rotation.z += dt * 0.02;
-    fireflies.material.opacity = 0.55 + 0.2 * Math.sin(menuTime * 1.3);
+    fireflies.material.opacity = 0.3 + 0.12 * Math.sin(menuTime * 1.3);
   }
   // wand sparkles orbit the tip
   if (wandSparkles) wandSparkles.rotation.z += dt * 2.2;
@@ -3282,7 +4259,7 @@ function update(dt) {
   if (charging && phase === 'play') {
     const was = power;
     power = Math.min(1, power + dt / CHARGE_TIME);
-    if (was < FULL_POWER && power >= FULL_POWER) sfx.ready();
+    if (was < FULL_POWER && power >= FULL_POWER) { sfx.ready(); const tp = wandTipWorld(); spawnRing(tp, 0xfff2b0, 1.6, 0.35, { z: 0.32 }); }
     updateWandTip();
   }
   // danger proximity (vignette + pulse SFX)
@@ -3291,58 +4268,25 @@ function update(dt) {
   // falling bubbles
   for (let i = fallingBubbles.length - 1; i >= 0; i--) {
     const b = fallingBubbles[i];
+    if (b.wait > 0) { b.wait -= (fxHitStop > 0 ? 0 : dt); continue; }   // v4: hang until the dominoes finish
     b.vy -= 14 * dt;
     b.x += b.vx * dt; b.y += b.vy * dt;
     b.mesh.position.set(b.x, b.y, 0);
     b.mesh.rotation.z += b.spin * dt;
-    if (b.y < -1.5) { scene.remove(b.mesh); fallingBubbles.splice(i, 1); }
+    if (b.y < -1.5) { scene.remove(b.mesh); fallingBubbles.splice(i, 1); fxSplash(b.x, b.color); sfx.land(b.x); }
   }
   // the sim runs on real time (0.1 s cap + 6-step backlog) so slow devices don't
   // play in slow motion; harness frame(dt) calls fall back to the visual dt
   if (phase === 'play' || phase === 'clearing') stepSim(simFrameDt != null ? simFrameDt : dt);
   simFrameDt = null;
   updateGuide();
+  fxUpdate(dt);
 }
-// ── Loading screen: stays up a minimum of 3s while the gauge fills 0→100%,
-//    then hides once the first frame is rendered AND display fonts are ready.
-//    The gauge fills to 95% over the 3s window and completes to 100% when
-//    ready (so a slow load holds at 95% instead of sitting at a fake 100%).
-//    Safety timeout guarantees it never sticks if something goes wrong.
-const LOADER_MIN_MS = 3000;
-let __loaderReady = false, __loaderStart = 0, __loaderPct = 0;
-const __gaugeFill = document.getElementById('gaugeFill');
-const __gaugePct = document.getElementById('gaugePct');
-function hideLoader() {
-  if (window.__loaderHidden) return;
-  window.__loaderHidden = true;
-  if (__gaugeFill) __gaugeFill.style.width = '100%';
-  if (__gaugePct) __gaugePct.textContent = '100%';
-  const L = document.getElementById('loader');
-  if (L) L.classList.add('hidden');
-}
-function loaderTick() {
-  if (window.__loaderHidden) return;
-  const elapsed = performance.now() - __loaderStart;
-  const target = __loaderReady ? 100 : 95;
-  const linear = Math.min(elapsed / LOADER_MIN_MS, 1) * target;
-  __loaderPct = Math.max(__loaderPct, linear);
-  if (__gaugeFill) __gaugeFill.style.width = __loaderPct + '%';
-  if (__gaugePct) __gaugePct.textContent = Math.floor(__loaderPct) + '%';
-  if (__loaderReady && __loaderPct >= 100) { hideLoader(); return; }
-  requestAnimationFrame(loaderTick);
-}
-function kickLoader() {
-  // called on the first rendered frame — mark ready once fonts are ready too
-  if (window.__loaderHidden) return;
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(() => { __loaderReady = true; }).catch(() => { __loaderReady = true; });
-  } else {
-    __loaderReady = true;
-  }
-}
-__loaderStart = performance.now();
-requestAnimationFrame(loaderTick);
-setTimeout(hideLoader, 8000); // global safety: hide even if animate never runs
+// Loading screen removed (polish pass v4, Dec 20): the 3D scene fades in by itself and the
+// menu waits for the display font (max ~0.9 s, see the fonts-wait script), so nothing flashes
+// in a fallback font. hideLoader/kickLoader stay as no-ops for the code that still calls them.
+function hideLoader() { window.__loaderHidden = true; }
+function kickLoader() {}
 
 let simFrameDt = null;   // raw frame time for the 60 Hz sim (visuals keep the 0.05 clamp)
 function animate() {
@@ -3351,7 +4295,7 @@ function animate() {
   const raw = clock.getDelta();
   const dt = Math.min(raw, 0.05);
   simFrameDt = Math.min(raw, 0.1);
-  if (phase !== 'paused') update(dt);
+  if (phase !== 'paused') update(dt); else sfx.hum(-1);
   if (renderer) {
     // decaying camera shake (visual only)
     if (shakeAmp > 0.001) {
@@ -3370,17 +4314,22 @@ function animate() {
 let camBaseX = 0, camBaseY = 6.5;
 function fitCamera() {
   const w = window.innerWidth, h = window.innerHeight;
+  // zero-size guard (hidden iframe / mid-rotation): keep the last good frustum and retry
+  if (!(w > 1 && h > 1)) { clearTimeout(fitCamera._t); fitCamera._t = setTimeout(fitCamera, 150); return; }
   const aspect = w / h;
-  const halfH = Math.max(7, 6.5 / aspect);
+  // polish v4: on tall screens frame the play field edge to edge (walls + a hair) instead of
+  // the old 6.5-unit width that left the lattice in the middle third. Wide screens unchanged.
+  const halfH = Math.max(7, 5.2 / aspect);
   const halfW = halfH * aspect;
+  const camY = 6.5 + Math.min(0.5, Math.max(0, (halfH - 7) * 0.25));
   camera.left = -halfW; camera.right = halfW;
   camera.top = halfH; camera.bottom = -halfH;
   camera.near = 0.1; camera.far = 100;
-  camera.position.set(0, 6.5, 10);
-  camera.lookAt(0, 6.5, 0);
+  camera.position.set(0, camY, 10);
+  camera.lookAt(0, camY, 0);
   camera.updateProjectionMatrix();
   _halfW = halfW; _halfH = halfH;
-  camBaseX = 0; camBaseY = 6.5;
+  camBaseX = 0; camBaseY = camY;
   if (renderer) { renderer.setSize(w, h); if (composer) composer.setSize(w, h); }
   else if (sceneEl) { sceneEl.width = w; sceneEl.height = h; }
 }
@@ -3389,6 +4338,8 @@ function fitCamera() {
 // render with bloom composer when available, else plain renderer (fallback)
 function renderScene() {
   if (!renderer) return;
+  const cv = renderer.domElement;
+  if (!cv || !(cv.width > 0 && cv.height > 0)) return;   // zero-size canvas: skip the frame, the loop keeps running
   // On the game-over screen, drop the bloom pass (the most expensive effect)
   // so the overlay stays crisp and the frame rate high.
   if (composer && phase !== 'over') { composer.render(); }
@@ -3413,6 +4364,7 @@ function boot() {
         renderer.setSize(window.innerWidth, window.innerHeight);
         if (window.__meDirLight) window.__meDirLight.castShadow = P.shadows !== 'off' && renderer.shadowMap.enabled;
         renderer.shadowMap.enabled = P.shadows !== 'off';
+        fxSetTier(P.tier);   // polish pass: particle budget + reverb follow the GFX setting
       };
       DSDAGfx.watch({ game: 'machine-elves', onLow: applyGfx });
       DSDAGfx.onChange(applyGfx);
@@ -3485,9 +4437,14 @@ function boot() {
 
   buildBackground();
   buildAurora();
+  buildMandala();
+  buildGround();
+  buildFrame();
   buildCrystals();
   buildFireflies();
   buildPetals();
+  // parallax: everything behind the play plane except the things that move themselves
+  collectParallax(new Set([...(aurora || []).map(a => a.s), ...(petals || []).map(p => p.s), fireflies, groundSpores, dangerBand, shootStar].filter(Boolean)));
   buildWand();
   buildGnome();
   buildFairy();
@@ -3496,10 +4453,15 @@ function boot() {
   // aim guide line + target reticle
   guideLine = new THREE.Line(guideGeo, guideMat);
   guideLine.frustumCulled = false;
+  // fixed bounds: the guide's positions are x,y pairs, and three's depth sort used to
+  // compute a NaN sphere from them (the one console error this page threw)
+  guideGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 7, 0), 60);
   scene.add(guideLine);
   makeReticle();
 
   window.addEventListener('resize', fitCamera);
+  window.addEventListener('orientationchange', () => setTimeout(fitCamera, 120));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sfx.hum(-1); });
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onWindowBlur);
@@ -3592,6 +4554,23 @@ function boot() {
       }
     }
   });
+
+  // polish v4: every button gets a tactile press + ripple; title letters get a glint index
+  ltEls.forEach((el, i) => el.style.setProperty('--i', i));
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('.mbtn, .card button, .diff-btn');
+    if (!b || b.disabled) return;
+    const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2.2;
+    const rp = document.createElement('span'); rp.className = 'ripple';
+    rp.style.cssText = 'left:' + (e.clientX - r.left) + 'px;top:' + (e.clientY - r.top) + 'px;width:' + d + 'px;height:' + d + 'px';
+    b.appendChild(rp); setTimeout(() => rp.remove(), 650);
+  }, true);
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('.mbtn, .card button, .diff-btn');
+    if (!b) return;
+    b.classList.remove('pressed'); void b.offsetWidth; b.classList.add('pressed');
+    setTimeout(() => b.classList.remove('pressed'), 360);
+  }, true);
 
   // menu legend
   const ml = $('menuLegend');
@@ -3800,6 +4779,17 @@ window.__tl = {
     return { ctx: !!AudioEngine.ctx, on: sfx.on, pending: voices._pending.length, st };
   },
   playVoice: (k) => { voices.play(k); return { played: !!voices.buf[k] }; },
+  // polish pass harness: fire one SFX by name; measure the peak on the master bus
+  sfxTest: (name, a, b2) => { sfx.ensure(); if (typeof sfx[name] !== 'function') return 'no:' + name; sfx[name](a, b2); return 'ok'; },
+  audioPeak: (ms) => new Promise(res => {
+    const C = AudioEngine.ensure(); if (!C) return res(null);
+    const an = C.createAnalyser(); an.fftSize = 2048; AudioEngine.master.connect(an);
+    const buf = new Float32Array(an.fftSize); let peak = 0; const t0 = performance.now();
+    const tick = () => { an.getFloatTimeDomainData(buf); for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
+      if (performance.now() - t0 < ms) setTimeout(tick, 15); else { AudioEngine.master.disconnect(an); res({ peak: +peak.toFixed(3), state: C.state }); } };
+    tick();
+  }),
+  fxInfo: () => ({ tier: fxTier, dead: fxDead, live: particles.length, pool: fxFree.length, popQ: fxPopQ.length, intro: fxIntroT, zoom: camera.zoom }),
   debugGnome: () => {
     const wp = new THREE.Vector3();
     let knobPos = null;
