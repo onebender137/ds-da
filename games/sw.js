@@ -163,7 +163,8 @@
 // v134: hall shoutbox — mouse wheel/drag stay in the room, controller can react (Y) (shoutbox.js v8).
 // v135: 3D hall — the mouse wheel lets go of the controller's pick instead of fighting it.
 // v136: hall shoutbox — quick replies wrap on desktop, wheel + fade on the phone row (shoutbox.js v9).
-const CACHE = 'dsda-arcade-v136';
+// v137: leaderboards page gets the Overall season board; profile points chart: hover/tap readout + 24H/7D/30D.
+const CACHE = 'dsda-arcade-v137';
 const CORE = [
   './',
   './manifest.webmanifest',

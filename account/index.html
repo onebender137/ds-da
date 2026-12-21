@@ -284,7 +284,19 @@
   .chart-box { background:rgba(12,19,32,0.5); backdrop-filter:blur(10px); border:1px solid rgba(201,162,39,0.12); border-radius:12px; padding:14px; box-shadow:0 4px 16px rgba(0,0,0,0.2); }
   .chart-box .k { font-size:8.5px; letter-spacing:2px; color:var(--muted); margin-bottom:10px; display:flex; justify-content:space-between; align-items:baseline; }
   .chart-box .k .range { font-size:8px; color:var(--gold); letter-spacing:1px; }
-  .chart-canvas { width:100%; height:120px; display:block; }
+  .chart-canvas { width:100%; height:120px; display:block; touch-action:pan-y; cursor:crosshair; }
+  .chart-box { position:relative; }
+  .chart-box .k { align-items:center; gap:8px; }
+  .chart-box .k .range { margin-left:auto; }
+  .chart-ranges { display:inline-flex; gap:2px; padding:2px; border-radius:999px; border:1px solid rgba(201,162,39,.25); flex-shrink:0; }
+  .chart-ranges button { all:unset; box-sizing:border-box; cursor:pointer; padding:0 10px; min-height:26px; line-height:26px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:.5px; color:var(--muted); }
+  .chart-ranges button[hidden] { display:none; }
+  .chart-ranges button.on { background:rgba(201,162,39,.2); color:#ffd54a; }
+  .chart-ranges button:focus-visible { outline:2px solid #35e0ff; }
+  html[data-theme="light"] .chart-ranges button.on { color:#7a5f10; }
+  .chart-tip { position:absolute; z-index:3; pointer-events:none; white-space:nowrap; padding:7px 10px; border-radius:9px; background:rgba(8,13,22,.95); border:1px solid rgba(201,162,39,.45); color:#e8e6df; font-size:11px; line-height:1.45; }
+  .chart-tip[hidden] { display:none; }
+  .chart-tip .d { color:#a9b3c4; } .chart-tip .p { color:#ffd54a; font-weight:700; font-size:13px; } .chart-tip .m { color:#c5ccd8; }
   .chart-empty { font-size:10px; color:var(--muted); text-align:center; padding:30px 0; font-style:italic; }
   html[data-theme="light"] .chart-box { background:rgba(255,255,255,0.6); border-color:rgba(154,123,26,0.2); box-shadow:0 4px 16px rgba(0,0,0,0.06); }
   html[data-theme="light"] .chart-box .k { color:#8a7a5a; }
@@ -1511,11 +1523,12 @@
               <div class="rankline" id="c-rankline" style="display:none">🏆 <span>Season rank <b id="c-rank">#—</b> <span class="of">of <span id="c-ranktotal">—</span> players</span></span></div>
             </div>
             <div class="chart-box" id="c-chart-box">
-              <div class="k"><span>POINTS SCORED</span><span class="range" id="c-chart-range">30 days</span></div>
-              <canvas class="chart-canvas" id="c-chart"></canvas>
+              <div class="k"><span>POINTS SCORED</span><span class="range" id="c-chart-range"></span><span class="chart-ranges" id="c-chart-ranges" role="group" aria-label="Chart range"><button type="button" data-r="1" aria-label="Last 24 hours" hidden>24H</button><button type="button" data-r="7" aria-label="Last 7 days">7D</button><button type="button" data-r="30" aria-label="Last 30 days">30D</button></span></div>
+              <canvas class="chart-canvas" id="c-chart" role="img"></canvas>
+              <div class="chart-tip" id="c-chart-tip" hidden></div>
             </div>
             <div class="global-board" id="c-global-board">
-              <div class="k"><span>GLOBAL LEADERBOARD</span><a href="/games/leaderboards/">FULL →</a><span class="note">TOP 10 · SEASON</span></div>
+              <div class="k"><span>GLOBAL LEADERBOARD</span><a href="/games/leaderboards/#overall">FULL →</a><span class="note">TOP 10 · SEASON</span></div>
               <ol class="gb-list" id="c-gb-list"><li class="gb-empty">Loading…</li></ol>
             </div>
             <div class="top-games" id="c-top-games" style="display:none">
@@ -2491,14 +2504,14 @@
       } else { more.style.display = 'none'; }
       $('c-recent-games').style.display = 'block';
     }
-    // score chart — 30-day cumulative from the full history (scoreHistory),
+    // score chart — 24h / 7 / 30-day cumulative from the full history (scoreHistory),
     // falling back to the recent-20 list if the backend hasn't shipped it yet.
     if (window._drawChart) {
       var chartGames = (profile.scoreHistory && profile.scoreHistory.length ? profile.scoreHistory : recentGames);
       window._drawChart(chartGames.map(function (rg) {
         var ts = typeof rg.created === 'number' && rg.created < 1e12 ? rg.created * 1000 : rg.created;
         return { date: new Date(ts).toISOString(), score: Number(rg.score) || 0 };
-      }));
+      }), isOwner);
     }
     // banner image
     if (window._setBannerUrl) {
@@ -3665,7 +3678,7 @@
   (function () {
     var canvas = $('c-chart');
     var ctx = canvas.getContext('2d');
-    var data = [];
+    var data = [], emptyMsg = '';
 
     // 950 · 12.5k · 384k · 1.3M · 24M — at most 4 characters of number
     function chartNum(v) {
@@ -3688,7 +3701,8 @@
         ctx.fillStyle = 'rgba(139,147,163,0.6)';
         ctx.font = '11px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Play a few games to see your chart', w / 2, h / 2);
+        ctx.fillText(emptyMsg, w / 2, h / 2);
+        geo = null; showTip();
         return;
       }
 
@@ -3732,8 +3746,7 @@
       ctx.textAlign = 'center';
       for (var j = 0; j < data.length; j += step) {
         var x = pad.left + (plotW / (data.length - 1)) * j;
-        var parts = data[j].date.split('T')[0].split('-');
-        var label = parts[1] + '/' + parts[2];
+        var label = data[j].label;
         ctx.fillStyle = 'rgba(139,147,163,0.6)';
         ctx.font = '8px Inter, sans-serif';
         ctx.fillText(label, x, h - 6);
@@ -3762,7 +3775,19 @@
       ctx.fillStyle = grad;
       ctx.fill();
 
-      // Endpoint dot — marks the current 30-day total at the right edge
+      geo = { left: pad.left, w: plotW, x: function (i) { return pad.left + (plotW / (data.length - 1)) * i; } };
+      // hover / tap: guide line + dot on the picked day
+      if (sel >= 0) {
+        var sx = geo.x(sel), sy = pad.top + plotH - (data[sel].score / maxScore) * plotH;
+        ctx.strokeStyle = 'rgba(201,162,39,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(sx, pad.top); ctx.lineTo(sx, h - pad.bottom); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(sx, sy, 4.5, 0, Math.PI * 2); ctx.fillStyle = '#ffd54a'; ctx.fill();
+        ctx.strokeStyle = 'rgba(10,15,26,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      showTip();
+      if (sel === data.length - 1) return;
+
+      // Endpoint dot — marks the current range's total at the right edge
       var ex = pad.left + plotW;
       var ey = pad.top + plotH - (data[data.length - 1].score / maxScore) * plotH;
       ctx.beginPath();
@@ -3774,42 +3799,90 @@
       ctx.stroke();
     }
 
-    // Expose for the card loader.
-    // games: array of {date, score} (date = ISO string). We build a fixed
-    // 30-day window ending today (local time) and plot CUMULATIVE points, so
-    // the line is a gradual rising slope that flattens on days with no games —
-    // not a per-day spike chart that only spans the days that have data.
-    function dayKey(tsMs) {
-      // UTC day (not local): the server rounds PUBLIC scoreHistory timestamps
-      // to start-of-day UTC, so bucketing by local day would shift a public
-      // score into the previous day for negative-UTC zones. UTC keeps owner
-      // and public views bucketing identically.
-      var d = new Date(tsMs);
-      return d.getUTCFullYear() + '-' +
-        String(d.getUTCMonth() + 1).padStart(2, '0') + '-' +
-        String(d.getUTCDate()).padStart(2, '0');
-    }
-    window._drawChart = function (games) {
-      var byDay = {};
-      (games || []).forEach(function (g) {
-        if (!g.date || !g.score) return;
-        var key = dayKey(new Date(g.date).getTime());
-        byDay[key] = (byDay[key] || 0) + g.score;
-      });
-      data = [];
-      var run = 0;
-      // Build the window in UTC (matching dayKey) so the right edge is
-      // UTC-today and every bucket aligns with the UTC-day score keys.
-      var nowD = new Date();
-      var baseUtc = Date.UTC(nowD.getUTCFullYear(), nowD.getUTCMonth(), nowD.getUTCDate());
-      for (var i = 30 - 1; i >= 0; i--) {
-        var key = dayKey(baseUtc - i * 86400000);
-        run += byDay[key] || 0;
-        data.push({ date: key, score: run });
+    // ---- ranges + readout ----
+    // Every point is one bucket: { label (x axis), title (readout), pts, runs, best, score = running
+    // total inside the range }. 7D/30D = days, 24H = hours. On your OWN card the buckets are your local
+    // days (full timestamps). Someone else's card only has day-rounded UTC timestamps (the server hides
+    // exact play times), so it stays on UTC days and has no 24H view.
+    var RANGE_KEY = 'dsda-chart-range', RANGES = { 1: '24 hours', 7: '7 days', 30: '30 days' };
+    var games = [], owner = false, range = 30, sel = -1, geo = null;
+    try { var sv = +localStorage.getItem(RANGE_KEY); if (RANGES[sv]) range = sv; } catch (e) {}
+    var tipEl = $('c-chart-tip'), btns = document.querySelectorAll('#c-chart-ranges button');
+
+    function buckets(r) {
+      var out = [], now = new Date(), i, d;
+      function add(start, end, label, title) { out.push({ start: start, end: end, label: label, title: title, pts: 0, runs: 0, best: 0, score: 0 }); }
+      if (r === 1) {
+        for (i = 23; i >= 0; i--) {
+          d = new Date(now); d.setMinutes(0, 0, 0);
+          var h0 = d.getTime() - i * 3600e3, hd = new Date(h0);
+          var hr = hd.toLocaleTimeString('en-US', { hour: 'numeric' });
+          add(h0, h0 + 3600e3, hr.replace(' ', ''), hd.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + hr);
+        }
+      } else {
+        for (i = r - 1; i >= 0; i--) {
+          var tz = owner ? undefined : 'UTC', a, b;
+          if (owner) { a = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i).getTime(); b = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1).getTime(); }
+          else { a = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i); b = a + 864e5; }
+          d = new Date(a);
+          add(a, b, d.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', timeZone: tz }), d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }));
+        }
       }
-      $('c-chart-range').textContent = 'every run · 30 days';
+      games.forEach(function (g) {
+        for (var k = 0; k < out.length; k++) if (g.t >= out[k].start && g.t < out[k].end) { out[k].pts += g.s; out[k].runs++; out[k].best = Math.max(out[k].best, g.s); break; }
+      });
+      var run = 0; out.forEach(function (b) { run += b.pts; b.score = run; });
+      return out;
+    }
+    function rebuild() {
+      var r = owner || range !== 1 ? range : 7;
+      Array.prototype.forEach.call(btns, function (b) {
+        var v = +b.getAttribute('data-r'); b.hidden = v === 1 && !owner;
+        b.classList.toggle('on', v === r); b.setAttribute('aria-pressed', String(v === r));
+      });
+      data = buckets(r); sel = -1;
+      var tot = data[data.length - 1].score, runs = data.reduce(function (n, b) { return n + b.runs; }, 0);
+      $('c-chart-range').textContent = fmt(tot) + ' pts · ' + runs + (runs === 1 ? ' run' : ' runs');
+      emptyMsg = games.length ? 'No runs in the last ' + RANGES[r] : 'Play a few games to see your chart';
+      canvas.setAttribute('aria-label', 'Points scored over the last ' + RANGES[r] + ': ' + fmt(tot) + ' points in ' + runs + ' runs');
       drawChart();
+    }
+    // Card loader entry. list: [{ date: ISO string, score }]; own = it's your card.
+    window._drawChart = function (list, own) {
+      owner = !!own;
+      games = (list || []).map(function (g) { return { t: new Date(g.date).getTime(), s: g.score }; }).filter(function (g) { return g.t && g.s > 0; });
+      rebuild();
     };
+    Array.prototype.forEach.call(btns, function (b) {
+      b.addEventListener('click', function () { range = +b.getAttribute('data-r'); try { localStorage.setItem(RANGE_KEY, String(range)); } catch (e) {} rebuild(); });
+    });
+
+    // mouse over, or tap / slide a finger: the nearest day (or hour) in a readout
+    function showTip() {
+      var b = geo && sel >= 0 ? data[sel] : null;
+      tipEl.hidden = !b; if (!b) return;
+      tipEl.textContent = '';
+      function line(cls, t) { var e = document.createElement('div'); e.className = cls; e.textContent = t; tipEl.appendChild(e); }
+      line('d', b.title);
+      line('p', b.runs ? '+' + fmt(b.pts) + ' pts' : 'No runs');
+      if (b.runs) line('m', b.runs + (b.runs === 1 ? ' run' : ' runs · best ' + fmt(b.best)));
+      line('m', 'Total ' + fmt(b.score));
+      var x = canvas.offsetLeft + geo.x(sel), w = tipEl.offsetWidth, max = canvas.parentNode.clientWidth - w - 6;
+      var left = x + 12; if (left > max) left = x - w - 12;          // flips to the other side near the edge
+      tipEl.style.left = Math.max(6, Math.min(max, left)) + 'px';
+      tipEl.style.top = canvas.offsetTop + 'px';
+    }
+    function pick(e) {
+      if (!geo) return;
+      var r = canvas.getBoundingClientRect(), n = data.length - 1;
+      var i = Math.max(0, Math.min(n, Math.round((e.clientX - r.left - geo.left) / geo.w * n)));
+      if (i !== sel) { sel = i; drawChart(); }
+    }
+    function unpick() { if (sel >= 0) { sel = -1; drawChart(); } }
+    canvas.addEventListener('pointerdown', pick);
+    canvas.addEventListener('pointermove', pick);
+    canvas.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') unpick(); });
+    document.addEventListener('pointerdown', function (e) { if (e.target !== canvas) unpick(); });
 
     // Redraw whenever the canvas is (re)laid out — including the INITIAL
     // layout, which can land AFTER the card loader first calls _drawChart
