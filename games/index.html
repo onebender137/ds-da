@@ -545,7 +545,7 @@
     (function () {
       var a = document.getElementById('hero'), k = document.getElementById('heroK'), t = document.getElementById('heroT');
       if (!a) return;
-      var cfg = null, live = null, timer = null;
+      var cfg = null, live = null, timer = null, champ = null, turn = 0;
       function left(ms) {
         var m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60), d = Math.floor(h / 24);
         return d >= 1 ? d + 'd ' + (h % 24) + 'h left' : h >= 1 ? h + 'h ' + (m % 60) + 'm left' : m + 'm left';
@@ -565,7 +565,16 @@
           a.href = '../challenge/?c=' + encodeURIComponent(b.challenge);
           a.hidden = false; return;
         }
+        // no live bounty: yesterday's Daily Champ takes turns with the featured cabinet
         var f = cfg && cfg.featured;
+        if (champ && (!f || turn % 2 === 0)) {
+          a.classList.add('calm');
+          k.appendChild(document.createElement('i')); k.appendChild(document.createTextNode('DAILY CHAMP'));
+          t.appendChild(el('b', '👑 ' + (champ.h || 'player')));
+          t.appendChild(document.createTextNode(' '));
+          t.appendChild(el('em', '· yesterday’s Daily Champ'));
+          a.href = '#dailies'; a.hidden = false; return;
+        }
         if (!f) { a.hidden = true; return; }
         a.classList.add('calm');
         var d2 = document.createElement('i'); k.appendChild(d2); k.appendChild(document.createTextNode(f.label || 'FEATURED'));
@@ -575,6 +584,7 @@
         a.href = f.url;
         a.hidden = false;
       }
+      window.dsdaHeroChamp = function (c) { champ = c || null; paint(); };
       fetch('featured.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         cfg = j || {};
         var b = cfg.bounty;
@@ -593,13 +603,14 @@
               paint();
             }).catch(function () {});
         } else paint();
-        timer = setInterval(paint, 30000);
+        timer = setInterval(function () { turn++; paint(); }, 10000);
       }).catch(function () { a.hidden = true; });
     })();
     </script>
     <div id="passOv" role="dialog" aria-modal="true" aria-label="Your arcade passport"><div class="pp" id="passPanel"></div></div>
     <script src="arcade-social.js?v=40"></script>
-    <script src="dailies.js?v=2"></script><!-- 📅 today's dailies checklist (DAILY pill) -->
+    <script src="dailies.js?v=3"></script><!-- 📅 today's dailies checklist (DAILY pill) -->
+    <script>if (window.DSDADailies && window.dsdaHeroChamp) DSDADailies.champ(function (j) { dsdaHeroChamp(j.champ); });</script><!-- hero: yesterday's Daily Champ -->
     <script src="arcade-notify.js?v=8" defer></script>
     <script src="osk.js?v=1" defer></script><!-- on-screen keyboard: shoutbox typing with a pad -->
     <script src="shoutbox.js?v=6" defer></script><!-- 📣 hall shoutbox (pill + room) -->

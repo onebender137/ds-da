@@ -1022,6 +1022,12 @@ function dailyApi(){return window.DSDA&&DSDA.daily&&DSDA.daily.used?DSDA.daily:n
 let dailyShot=false;   // a nerd has flown in this Daily: the one shot is spent
 // a started Daily that's restarted or quit is over: it counts with what it has
 function endDaily(){if(mode!==MODE.DAILY||!dailyShot||state==='title'||state==='lost'||state==='won')return false;paused=false;showLose();return true;}
+// the Daily's own board (angry-nerds-dYYYYMMDD): one post per day, win or lose; it counts toward Daily Champ
+function postDaily(sc,k){
+  const m=memberHandle(),i=m?DSDA.memberInits():getInits(),D=dailyApi();if(!(sc>0)||!i||!D)return;
+  fetchTimeout(BOARD_API+'/score',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initials:i,score:Math.round(sc),secret:SCORE_SECRET,game:D.board(GAME_ID,k)})},5000)
+    .then(r=>{toast(r.ok?'📅 On today\'s Daily board'+(m?' as '+m+' ◆':''):'📅 Daily board offline');}).catch(()=>toast('📅 Daily board offline'));
+}
 function refreshDaily(){const D=dailyApi(),b=$('dailyBtn');if(!D||!b)return;const u=D.used(AN),s=D.best(AN);b.innerHTML='<span>📅</span>'+(u?'DAILY ✓'+(s?' '+s.toLocaleString():''):'DAILY');if(u)b.classList.remove('dlyGlow');}
 function startDaily(){
   const D=dailyApi();if(D&&D.used(AN)){D.locked(AN);if(state!=='title')gotoTitle();return;}   // one shot a day
@@ -1226,7 +1232,7 @@ function finishWin(){
 function showWin(){
   const daily=mode===MODE.DAILY;
   nerdTrack('game_over',{mode:daily?'daily':'campaign',result:'win',final_score:score,level_reached:daily?undefined:levelIdx+1});
-  if(daily&&window.DSDA&&DSDA.daily)DSDA.daily.finish('angry-nerds',score,dailyDate.replace(/-/g,''));
+  if(daily&&window.DSDA&&DSDA.daily){const k=dailyDate.replace(/-/g,'');DSDA.daily.finish(AN,score,k);postDaily(score,k);}
   $('winRetryBtn').style.display=daily?'none':'';
   const L=LEVELS[levelIdx],stars=daily?0:(score>=L.stars[1]?3:score>=L.stars[0]?2:1);
   const isBest=daily?(!save.daily||save.daily.date!==dailyDate||score>(save.daily.score||0)):score>=(save.best[levelIdx]||0);
@@ -1240,8 +1246,7 @@ function showWin(){
   $('newRecord').classList.toggle('hidden',!isBest);
   $('winstars').style.display=daily?'none':'flex';
   if(daily){
-    /* Daily is a local best only. The arcade keeps one board per cabinet, and
-       minting a board id per calendar day would leave orphan rows in D1 forever. */
+    /* posted to its own dated board by postDaily(); old daily boards are pruned after 30 days */
     save.daily={date:dailyDate,score:Math.max(score,(save.daily&&save.daily.date===dailyDate)?save.daily.score||0:0)};persist();
     $('winNextBtn').innerHTML='🏆 BOARD';
   }else{
@@ -1257,7 +1262,7 @@ function showWin(){
 function showLose(){
   state='lost';S.lose();
   const dl=mode===MODE.DAILY;
-  if(dl&&dailyApi())DSDA.daily.finish(AN,score,dailyDate.replace(/-/g,''));   // one shot: a loss counts too
+  if(dl&&dailyApi()){const k=dailyDate.replace(/-/g,'');DSDA.daily.finish(AN,score,k);postDaily(score,k);}   // one shot: a loss counts too
   $('loseRetryBtn').style.display=dl?'none':'';
   if(mode!==MODE.ENDLESS)nerdTrack('game_over',{mode:mode===MODE.DAILY?'daily':'campaign',result:'loss',final_score:score,level_reached:mode===MODE.DAILY?undefined:levelIdx+1,no_share:true});
   if(mode===MODE.ENDLESS){endRun();return;}
@@ -1333,7 +1338,7 @@ $('levelsBtn').addEventListener('click',()=>{wake();buildLevelGrid();showScreen(
 $('endlessBtn').addEventListener('click',()=>{wake();startEndless();});
 $('dailyBtn').addEventListener('click',()=>{wake();startDaily();});
 function wireDaily(){const D=dailyApi();if(!D)return;
-  D.watch(AN,()=>mode===MODE.DAILY&&dailyShot&&state!=='title'&&state!=='lost'&&state!=='won'?{k:dailyDate.replace(/-/g,''),s:score,on:true}:null);
+  D.watch(AN,()=>mode===MODE.DAILY&&dailyShot&&state!=='title'&&state!=='lost'&&state!=='won'?{k:dailyDate.replace(/-/g,''),s:score,on:true}:null,postDaily);
   refreshDaily();addEventListener('DSDA:passport-synced',refreshDaily);}
 if(document.readyState==='complete')wireDaily();else addEventListener('load',wireDaily);   // this module can finish booting after load
 /* arrived from the hall's dailies list (?daily=1): the DAILY button glows and takes focus */

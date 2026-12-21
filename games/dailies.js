@@ -47,7 +47,7 @@
     { id: 'myco-merge', title: 'Daily Jar', goal: 'One shot · same jar for everyone', play: 'myco-merge/?daily=1', board: true },
     { id: 'links', title: 'Daily Pin', goal: 'One shot · closest to the cup', play: 'links/?daily=1', board: true, fmt: pinFmt,
       local: function (k) { var v = ls('links_pin_' + k); return v ? { score: +v.s || 0 } : null; } },
-    { id: 'angry-nerds', title: 'Daily Challenge', goal: 'One shot · clear today’s lab', play: 'angry-nerds/?daily=1' },
+    { id: 'angry-nerds', title: 'Daily Challenge', goal: 'One shot · clear today’s lab', play: 'angry-nerds/?daily=1', board: true },
     { id: '137', title: 'Daily 137', goal: 'One shot · same numbers for everyone', play: '137/?daily=1', board: true }
   ];
 
@@ -87,6 +87,29 @@
       .catch(function () { clearTimeout(kill); });
   }
 
+  /* ---- Daily Champ: yesterday's winner + today's standings, every Daily added up ----
+     Places pay points (1st 10 · 2nd 7 · 3rd 5 · 4th 3 · playing 1); the Worker does the
+     sums and crowns yesterday's champ just after midnight (dsda-board src/daily.js).
+     null until it answers, and if it never does nothing is shown. */
+  var champ = null, champAt = 0;
+  function loadChamp(done) {
+    if (champ && Date.now() - champAt < 60e3) { done(champ); return; }
+    fetch((window.DSDA_API_BASE || '') + '/api/board/daily-champ', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && j.ok) { champ = j; champAt = Date.now(); done(j); } })
+      .catch(function () {});
+  }
+  function card(a) { return '/account/?player=' + encodeURIComponent(a); }
+  function paintChamp(j) {
+    var box = panel && panel.querySelector('#dlyChamp'); if (!box) return;
+    var h = '', c = j.champ, t = j.today || {}, top = t.day === D.daily.key() ? (t.top || []) : [];
+    if (c) h += '<a class="dly-crown" href="' + esc(card(c.a)) + '"><span class="i">👑</span><span class="t"><small>YESTERDAY’S DAILY CHAMP</small><b>' + esc(c.h || 'player') + '</b>' +
+      '<small>' + fmt(c.points) + ' pts · ' + fmt(c.games) + (c.games === 1 ? ' daily' : ' dailies') + (c.wins > 1 ? ' · ' + fmt(c.wins) + ' crowns' : '') + '</small></span></a>';
+    if (top.length) h += '<div class="dly-race"><small>TODAY’S RACE</small>' + top.map(function (p, i) {
+      return '<a href="' + esc(card(p.a)) + '"><i>' + (i + 1) + '</i><b>' + esc(p.h || 'player') + '</b><span>' + fmt(p.points) + ' pts · ' + fmt(p.games) + '/' + live().length + '</span></a>'; }).join('') + '</div>';
+    box.innerHTML = h;
+  }
+
   /* ---- sheet ---- */
   var css = '' +
     '#dlyOv{position:fixed;inset:0;z-index:2000;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(4,10,20,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}' +
@@ -110,6 +133,11 @@
     '.dly-row .g.ok{color:#04201a;background:#2fd6a0}' +
     '.dly-row.done{background:rgba(47,214,160,.06);border-color:rgba(47,214,160,.3)}' +
     '.dly-row.done .t b{color:#d1fae5}' +
+    '.dly-crown{display:flex;align-items:center;gap:12px;padding:12px;margin-bottom:10px;border-radius:12px;text-decoration:none;color:inherit;background:linear-gradient(120deg,rgba(255,213,74,.2),rgba(255,61,242,.1));border:1px solid rgba(255,213,74,.55)}' +
+    '.dly-crown .i{font-size:1.9rem;flex:none;width:34px;text-align:center}.dly-crown small{display:block;color:#cbd5e1;font-size:.72rem;letter-spacing:.04em}.dly-crown b{display:block;font-size:1.1rem;color:#ffd54a;overflow-wrap:anywhere}' +
+    '.dly-race{margin-bottom:12px;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)}.dly-race>small{color:#c9a227;font-size:.66rem;font-weight:700;letter-spacing:.14em}' +
+    '.dly-race a{display:flex;gap:10px;align-items:baseline;padding:5px 0;color:inherit;text-decoration:none;font-size:.84rem}.dly-race i{font-style:normal;color:#94a3b8;width:1em}.dly-race b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dly-race span{color:#94a3b8;font-size:.76rem;white-space:nowrap}' +
+    '.dly-crown.padsel,.dly-crown:focus-visible,.dly-race a.padsel,.dly-race a:focus-visible{outline:2px solid #ffd54a;outline-offset:1px}' +
     '#dlyOv .foot{color:#94a3b8;font-size:.72rem;margin-top:6px;line-height:1.45}' +
     '#dlyOv .foot a{color:#ffd54a}' +
     '#dlyOv .cl{margin-top:12px;width:100%;padding:11px;border-radius:10px;border:1px solid rgba(201,162,39,.45);background:transparent;color:#fafaf8;font:600 .8rem Inter,sans-serif;letter-spacing:2px;cursor:pointer}' +
@@ -138,6 +166,7 @@
     var h = '<h2>Today’s Dailies</h2><div class="sub">Daily #' + s.number + ' · <b>' + s.done + '/' + s.total + '</b> done' +
       (s.streak ? ' · 🔥 ' + s.streak + '-day streak' : '') + ' · new dailies in ' + left(D.daily.msToNext()) + '</div>' +
       '<div class="dly-bar"><i style="width:' + (s.total ? Math.round(100 * s.done / s.total) : 0) + '%"></i></div>';
+    h += '<div id="dlyChamp"></div>';
     // what's left first, then what's done (same order inside each)
     var rows = s.rows.filter(function (r) { return !r.done; }).concat(s.rows.filter(function (r) { return r.done; }));
     rows.forEach(function (r) {
@@ -150,11 +179,12 @@
         '<span class="g ' + (r.done ? 'ok' : 'go') + '">' + (r.done ? '✓ DONE' : 'PLAY ▶') + '</span></a>';
     });
     h += '<div class="foot">' + (signedIn()
-      ? 'Synced to your card, so every device sees the same checks. The streak grows on any day you finish a Daily.'
-      : 'Saved on this device. <a href="../account/">Log in</a> to keep your checks and streak on every device.') + '</div>' +
+      ? 'Synced to your card on every device.'
+      : 'Saved on this device. <a href="../account/">Log in</a> to race for Daily Champ and keep your streak on every device.') + '<br>👑 Daily Champ: in each Daily 1st pays 10 pts, 2nd 7, 3rd 5, 4th 3, and playing pays 1. Most points by midnight (Atlantic) takes the crown.</div>' +
       '<button class="cl" id="dlyClose">Close</button>';
     panel.innerHTML = h;
     panel.querySelector('#dlyClose').onclick = close;
+    loadChamp(paintChamp);
     // today's #1 per board, filled in as each read lands
     rows.forEach(function (r) {
       var e = r.e; if (!e.board) return;
@@ -167,7 +197,7 @@
     });
   }
 
-  function items() { return panel ? Array.prototype.slice.call(panel.querySelectorAll('.dly-row, .cl')) : []; }
+  function items() { return panel ? Array.prototype.slice.call(panel.querySelectorAll('.dly-row, .dly-crown, .dly-race a, .cl')) : []; }
   function move(dir) {
     var list = items(); if (!list.length) return;
     var i = list.indexOf(document.activeElement);
@@ -181,7 +211,7 @@
   function open() {
     build(); lastFocus = document.activeElement; render(); ov.classList.add('on');
     clearInterval(tick); tick = setInterval(function () { if (isOpen()) render(); }, 60e3);
-    var first = items()[0]; if (first) first.focus({ preventScroll: true });
+    var first = panel.querySelector('.dly-row') || items()[0]; if (first) first.focus({ preventScroll: true });
     try { if (typeof gtag === 'function') gtag('event', 'dailies_open', { done: status().done }); } catch (e) {}
   }
   function close() {
@@ -202,5 +232,5 @@
   window.addEventListener('DSDA:passport-synced', refreshOpen);
   window.addEventListener('storage', function (e) { if (e.key === 'dsda-passport') refreshOpen(); });
 
-  window.DSDADailies = { open: open, close: close, isOpen: isOpen, pad: pad, list: LIST, status: status };
+  window.DSDADailies = { champ: loadChamp, open: open, close: close, isOpen: isOpen, pad: pad, list: LIST, status: status };
 })();

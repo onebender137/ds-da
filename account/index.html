@@ -1634,6 +1634,7 @@
           <div class="trophy-case" id="c-trophy-case">
             <div class="k">🏆 TROPHY CASE</div>
             <div class="tc-slot">1Sat on-chain trophies land here when anchoring ships.</div>
+            <div id="c-daily-champ" style="margin-bottom:12px" hidden></div>
             <div class="tc-list" id="c-trophy-list"></div>
           </div>
         </div>
@@ -2137,6 +2138,27 @@
     $('c-hero-meta').innerHTML = 'Your arcade dashboard — pick a cabinet to fire it up.';
     $('c-hero-actions').style.display = 'none';
     if (profile && profile.bannerUrl) heroShow(profile.bannerUrl);
+  }
+
+  // 👑 Daily Champ trophy: one card per player, with how many times they've taken it
+  function dailyCrowns(id) {
+    var box = $('c-daily-champ'); if (!box) return;
+    var slot = document.querySelector('#c-trophy-case .tc-slot'); if (slot) slot.style.display = '';
+    box.hidden = true; box.textContent = ''; box.dataset.for = id || '';
+    if (!id) return;
+    fetch((window.DSDA_API_BASE || '') + '/api/board/daily-champ?player=' + encodeURIComponent(id))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !(j.wins > 0) || box.dataset.for !== id) return;
+        function el(c, t) { var e = document.createElement('div'); e.className = c; e.textContent = t; return e; }
+        function day(k) { return new Date(Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8))).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short', day: 'numeric' }); }
+        var c = el('tc-card', ''), art = el('tc-art', '👑'), body = el('tc-body', ''), last = j.crowns[0];
+        art.style.cssText = 'display:flex;align-items:center;justify-content:center;font-size:56px;line-height:1';
+        body.appendChild(el('tc-name', 'Daily Champ' + (j.wins > 1 ? ' ×' + j.wins : '')));
+        body.appendChild(el('tc-amt', 'Best of the day across every Daily'));
+        body.appendChild(el('tc-pending', 'Latest: ' + day(last.day) + ' · ' + last.points + ' pts · ' + last.games + (last.games === 1 ? ' daily' : ' dailies')));
+        c.appendChild(art); c.appendChild(body); box.appendChild(c); box.hidden = false; if (slot) slot.style.display = 'none';
+      }).catch(function () {});
   }
 
   // per-game live board drop-down (Y / 🏆 BOARDS) — existing endpoint, cached per game
@@ -2647,6 +2669,7 @@
     show('login'); msg('That account belongs to a different wallet. Sign in with this one.', 'err');
   });
   function loadTips(playerId, isOwner) {
+    dailyCrowns(playerId);
     var T = window.DSDA && window.DSDA.tips;
     if (!T) return;
     T.renderSats($('c-sats'), playerId).catch(function () {});
