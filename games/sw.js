@@ -151,7 +151,8 @@
 //       Cookie Frog, Chicken, MYCO MERGE, Angry Nerds join Links + 137 (dailies.js v2).
 // v123: 👑 Daily Champ — hall hero, reigning-champ streak, dailies sheet (dailies.js v4), card trophy; Angry Nerds Daily board.
 // v125: Angry Nerds v3 overhaul — new cabinet screenshot.png.
-const CACHE = 'dsda-arcade-v125';
+// v126: Angry Nerds gets a real controller scheme — stick = slingshot (gamepad.js v60 there, 'analog' layouts).
+const CACHE = 'dsda-arcade-v126';
 const CORE = [
   './',
   './manifest.webmanifest',

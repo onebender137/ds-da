@@ -128,7 +128,11 @@
       confirm: ['#sumNext', '#sumRetry', '#resumeBtn', '#howClose', '#setClose', '#carGo', '#careerBtn', '#startBtn']
     },
     'angry-nerds': {
-      menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#boardScr', '#pauseScr'], cursor: true, dpad: 'cursor', BACK: 'm', pause: '#pauseBtn' },
+      // analog: the game reads the raw sticks itself through window.DSDAPadGame (slingshot
+      // pull on the left stick, fine aim on the right stick / D-pad, A or RT = launch / power)
+      menus: ['#titleScr', '#levelScr', '#winScr', '#loseScr', '#runScr', '#boardScr', '#pauseScr', '#glScr'],
+      analog: true, stick: 'none', BACK: 'm', pause: '#pauseBtn',
+      confirm: ['#resumeBtn', '#winNextBtn', '#loseRetryBtn', '#runRetryBtn', '#levelGrid .lvcard[role="button"]', '#playBtn'] },
     'poke-it': {
       menus: ['#menu', '#pause', '#roundend', '#board'], cursor: true, dpad: 'cursor', pause: '#btn-pause' },
     'plumber-bob': {
@@ -1077,6 +1081,7 @@
       if (!down && prev._radio) { delete prev._radio; var tapped = prev._selAt; prev._selAt = 0; if (tapped) radioNext(); return; }
     }
     if (cab.cursor && name === 'A') { cursorButton(down); return; }
+    if (cab.analog && window.DSDAPadGame && !inMenu && window.DSDAPadGame.button(name, down)) return;
     if (name === 'A' || name === 'START') {
       if (down && confirmMenu()) { prev['_confirmed_' + name] = true; return; }
       if (!down && prev['_confirmed_' + name]) { delete prev['_confirmed_' + name]; return; }
@@ -1144,6 +1149,7 @@
     if (!announced) {
       announced = true;
       toast(cab.page ? '🎮 Controller · A = select · B = back · LB/RB = tabs · right stick = scroll'
+          : cab.analog && window.DSDAPadGame ? window.DSDAPadGame.toast
           : cab.cursor ? '🎮 Controller connected · stick = cursor · hold A = click · ☰ = boards · Select = radio (hold = stations) · 🏠 = profile'
                        : '🎮 Controller connected · A = select · B = back · ☰ = pause / boards · Select = radio (hold = stations) · 🏠 = profile');
       // the reveal press is swallowed: mark everything currently down as seen
@@ -1250,6 +1256,12 @@
       }
       requestAnimationFrame(frame); return;
     } else { frame.wasMenu = false; if (focusEl && !menuActive()) setFocus(null); }
+    if (cab.analog && window.DSDAPadGame) {
+      window.DSDAPadGame.frame({ lx: gp.axes[0] || 0, ly: gp.axes[1] || 0, rx: gp.axes[2] || 0, ry: gp.axes[3] || 0,
+        dx: (pressed(gp, BTN.RIGHT) ? 1 : 0) - (pressed(gp, BTN.LEFT) ? 1 : 0),
+        dy: (pressed(gp, BTN.UP) ? 1 : 0) - (pressed(gp, BTN.DOWN) ? 1 : 0) }, dt);
+      requestAnimationFrame(frame); return;
+    }
     if (cab.cursor) {
       // left stick: fast cursor (squared response), right stick: fine aim
       var sz = Math.min(innerWidth, innerHeight);
