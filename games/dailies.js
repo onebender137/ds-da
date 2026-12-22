@@ -61,6 +61,9 @@
       var done = Object.prototype.hasOwnProperty.call(day, e.id) || !!(D.daily.used && D.daily.used(e.id, k)), score = done ? +day[e.id] || 0 : 0;
       var loc = e.local ? e.local(k) : null;
       if (loc) { done = true; score = Math.max(score, loc.score || 0); }
+      // signed in: the score that counts is the one on the board (first post stands), not the best seen here
+      var posted = signedIn() && p.boards ? +p.boards[D.daily.board(e.id, k)] || 0 : 0;
+      if (posted) { done = true; score = posted; }
       return { e: e, done: done, score: score };
     });
     return { key: k, number: D.daily.number(k), streak: D.daily.streak(), rows: rows,

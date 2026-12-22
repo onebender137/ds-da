@@ -460,6 +460,8 @@
     var now = performance.now();
     if (now - menuCache.t < 150) return menuCache.top;
     menuCache.t = now; menuCache.top = null;
+    // the arcade-wide "You've been logged out" notice sits over everything (arcade-account.js)
+    var exp = document.getElementById('dsda-expired'); if (exp) { menuCache.top = exp; if (exp !== lastMenuTop) { lastMenuTop = exp; menuSince = now; } return exp; }
     var list = cab.menus || [];
     for (var i = 0; i < list.length; i++) {
       var els = document.querySelectorAll(list[i]);
@@ -477,6 +479,7 @@
   function menuActive() { return !!menuTop(); }
   // keyMenus: true = every menu runs its own keyboard nav; an array = only those screens do
   function keyMenu() {
+    if (document.getElementById('dsda-expired')) return false;
     var k = cab.keyMenus; if (!k) return false; if (k === true) return true;
     var top = menuTop(); if (!top) return false;
     for (var i = 0; i < k.length; i++) { try { if (top.matches(k[i])) return true; } catch (e) {} }
