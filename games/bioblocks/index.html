@@ -950,6 +950,7 @@ const G={
  combo:-1,b2bChain:0,lastTetris:false,danger:false,
  gravAcc:0,lockT:0,resets:0,grounded:false,lowestY:0,
  clearT:0,clearRows:[],countT:0,countI:-1,countSeq:['3','2','1','GO'],countStep:.62,countFresh:true,
+ goT:0, // solo resume: frozen-GO display timer (seconds); >0 = showing GO without stepping the sim
  overT:0,time:0,timeAcc:0,
  stats:{pieces:0,tetrises:0,maxCombo:0,perfects:0},
  trauma:0,punch:0,bump:0,slam:0,side:0,bloomPulse:0,timeScale:1,shakePhase:0,
@@ -981,6 +982,7 @@ window.__dsdaTick = () => (simState && simState.tick != null) ? simState.tick : 
 // edges land in pendingPress, levels in the held flags.
 const pendingPress = new Set();
 let heldL = false, heldR = false, softHeld = false;
+let releaseTick = false;   // solo resume: the first live tick is logged as "all keys up" (see frameBody)
 let lastKeyT = 0, lastDownT = 0;
 const KEY_TIMEOUT = 1.5; // self-heals phantom keys (lost keyups happen on remote sessions)
 // 12-bit mask (sim.js header): bit0 L-press · bit1 L-hold · bit2 R-press · bit3 R-hold
@@ -1276,16 +1278,25 @@ function syncFromSim(){
  // countdown DOM (sim owns the sequence; renderer just mirrors the label)
  {
   const cd=$('countdown');
-  if(s.mode==='countdown'){
-   cd.classList.remove('hidden');
-   const n=$('countNum');
-   const label=s.countSeq[Math.max(0,s.countI)];
-   if(n.textContent!==label){
-    n.textContent=label;
-    n.classList.remove('tick');void n.offsetWidth;n.classList.add('tick');
-   }
+  if(G.goT>0){
+    // solo resume: frozen GO — the sim is NOT in countdown mode (BioSim.resume was
+    // bypassed so those ticks never advance), so draw GO from the page timer instead.
+    cd.classList.remove('hidden');
+    const n=$('countNum');
+    if(n.textContent!=='GO'){
+     n.textContent='GO';
+     n.classList.remove('tick');void n.offsetWidth;n.classList.add('tick');
+    }
+  }else if(s.mode==='countdown'){
+    cd.classList.remove('hidden');
+    const n=$('countNum');
+    const label=s.countSeq[Math.max(0,s.countI)];
+    if(n.textContent!==label){
+     n.textContent=label;
+     n.classList.remove('tick');void n.offsetWidth;n.classList.add('tick');
+    }
   }else if(!cd.classList.contains('hidden')){
-   cd.classList.add('hidden');
+    cd.classList.add('hidden');
   }
  }
  // queue/hold UI
@@ -1325,6 +1336,8 @@ function resetVisuals(){
 }
 async function startGame(){
  audio.ensure();audio.startMusic();audio.duck(false);
+ releaseTick=false;
+ G.goT=0; // a restart (KeyR) can land mid frozen-GO; never let a stale timer touch the new sim
  // Seed source: challenge runs (Phase 1) await the seed provider, which burns
  // an attempt on the Worker and returns the per-attempt seed. Normal play
  // seeds from crypto.getRandomValues() per run.
@@ -1358,19 +1371,35 @@ async function startGame(){
 }
 function pauseGame(){
  if(G.mode!=='PLAYING'&&G.mode!=='CLEARING')return;
+ // solo pause fix: drop held keys + queued edges so they leave the [tick,bits] run log.
+ // (sim.pause() already clears its own DAS state; without this the renderer keeps
+ // emitting held bits the replay can't reconcile.) versus keeps its DO-driven path.
+ if(!(window.__bbVs&&window.__bbVs.active))clearInput();
  BioSim.pause(simState);
  G.mode='PAUSED';
  $('pause').classList.remove('hidden');audio.duck(true);audio.ui();refreshPauseBtn();
 }
 function resumeGame(){
- if(G.mode!=='PAUSED')return;
- BioSim.resume(simState);
- G.mode='COUNTDOWN';
+ if(G.mode!=='PAUSED'||G.goT>0)return;
+ if(window.__bbVs&&window.__bbVs.active){
+   // versus: shared resume path untouched (sim-driven GO countdown).
+   BioSim.resume(simState);
+   G.mode='COUNTDOWN';
+   $('pause').classList.add('hidden');audio.duck(false);audio.ui();
+   $('countdown').classList.remove('hidden');
+   refreshPauseBtn();
+   return;
+ }
+ // solo resume fix: frozen GO — show GO for 0.5 s WITHOUT stepping the sim, then go
+ // straight back to prevMode. Deliberately NOT calling BioSim.resume(): its GO ticks
+ // advance sim.tick while the piece is frozen, which the [tick,bits] log can't express
+ // and the replay then drifts off (pause → rejected). syncFromSim draws the GO from G.goT.
+ G.goT=0.5;
  $('pause').classList.add('hidden');audio.duck(false);audio.ui();
- $('countdown').classList.remove('hidden');
  refreshPauseBtn();
 }
 function quitToMenu(){
+ G.goT=0; // drop any frozen-GO timer before the sim is replaced
  $('pause').classList.add('hidden');$('over').classList.add('hidden');$('scoresOv').classList.add('hidden');
  resetVisuals();
  simState = BioSim.init(lastSeed != null ? lastSeed : cryptoSeed(), { startLevel: G.startLevel });
@@ -1825,7 +1854,18 @@ document.querySelectorAll('.diffBtn').forEach(b=>{
  if(parseInt(b.dataset.lv,10)===G.startLevel){document.querySelectorAll('.diffBtn').forEach(x=>x.classList.remove('active'));b.classList.add('active');}
 });
 window.addEventListener('pointerdown',()=>{audio.ensure();if(!audio.muted)audio.startMusic();},{once:true});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&(G.mode==='PLAYING'||G.mode==='CLEARING'))pauseGame();});
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)return;
+ // screen-lock/app-switch DURING the frozen GO: snap out of it (restore prevMode) and
+ // pause for real, so returning players land on the pause overlay instead of the game
+ // auto-resuming behind their back. (G.mode still mirrors 'paused' here, so the plain
+ // PLAYING/CLEARING check below wouldn't catch it — hence the explicit goT snap.)
+ if(G.goT>0){
+   G.goT=0;simState.mode=simState.prevMode||'playing';simAcc=0;
+   G.mode=simState.mode.toUpperCase();
+ }
+ if(G.mode==='PLAYING'||G.mode==='CLEARING')pauseGame();
+});
 canvas.addEventListener('webglcontextlost',e=>{
  e.preventDefault();
  if(document.visibilityState!=='visible')return;   /* backgrounded/leaving — the browser reclaims GL; not a crash */
@@ -1938,8 +1978,14 @@ function frameBody(){
   simAcc+=dtRaw;
   let steps=0;
   while(simAcc>=BioSim.TICK&&steps<6){
-   BioSim.step(simState,encodeBits());
-   pendingPress.clear();   // edges apply to the tick in which the keydown occurred
+   // sim.pause() let go of every key inside the sim. The run log only stores CHANGES in the bits, so a key
+   // that is down before AND after a pause would never show that release and the replay would keep sliding.
+   // One tick of zero bits writes it down. Edges pressed this very frame wait one tick, they are not lost.
+   if(releaseTick){releaseTick=false;BioSim.step(simState,0);}
+   else{
+    BioSim.step(simState,encodeBits());
+    pendingPress.clear();   // edges apply to the tick in which the keydown occurred
+   }
    simAcc-=BioSim.TICK;
    steps++;
    if(simState.mode==='over')break; // dead game: freeze the tick at the game-over tick
@@ -1947,6 +1993,25 @@ function frameBody(){
   if(steps===6)simAcc=0; // can't keep up — drop the frame
   handleSimEvents();
   garbageSyncPass();
+ }
+ /* ---- frozen-frame input scrub + solo GO countdown (pause fix) ---- */
+ // SOLO ONLY (versus is left completely untouched): while frozen (PAUSED covers the
+ // held pause and the solo GO window, since the sim stays 'paused' until GO expires),
+ // scrub queued inputs every frame so a key pressed mid-freeze can't fire as a surprise
+ // on the first live tick (ArrowDown has no e.repeat guard, so a held soft-drop would
+ // otherwise re-assert itself). Versus routes its own pause through the DO and keeps its
+ // historical input behavior, so it is explicitly excluded here.
+ if(G.goT>0||(G.mode==='PAUSED'&&!(window.__bbVs&&window.__bbVs.active))){
+  clearInput();   // left/right too: a key re-pressed while frozen must be pressed again to slide
+  if(G.goT>0){
+   G.goT-=dtRaw;
+   if(G.goT<=0){
+    G.goT=0;
+    simState.mode=simState.prevMode||'playing'; // straight back; no BioSim.resume() GO ticks
+    G.mode=simState.mode.toUpperCase();refreshPauseBtn();   // or the header keeps showing PLAY
+    simAcc=0;releaseTick=true;
+   }
+  }
  }
  syncFromSim();
  if(window.__bbVs && window.__bbVs.onFrame) window.__bbVs.onFrame(); // versus: ping + mirror snap
