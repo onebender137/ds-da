@@ -3,12 +3,12 @@
 // Real rAF loop + real KeyboardEvents + real pauseGame/resumeGame + real recorder.
 // Bot: flat-stack (steer each piece over the lowest column, then hard drop) so rows
 // actually fill -> line clears happen; occasional bad moves so it still tops out.
-// Each run: 1-3 pauses at random ticks (some wait for a line clear), held keys into
-// the pause, keys pressed while paused and during GO. The first pause ALWAYS holds a
-// key THROUGH resume — released only after the first live tick steps — so the
-// "pressed while frozen, STILL HELD when play resumes" case (the releaseTick boundary)
-// is exercised on every run. Captures {seed, events, score, ticks, grid} -> JSONL.
-// compare-replays.js then replays each and compares.
+// Each run: 1-3 pauses at random ticks (some wait for a line clear). The first pause
+// ALWAYS RE-PRESSES a held key while frozen (pauseGame() drops it via clearInput, so a
+// straight hold tests nothing) and holds it through resume, released only after the
+// first live tick — the "pressed while frozen, STILL HELD when play resumes" bug case.
+// Held soft keys get real auto-repeat keydowns (repeat:true ~15ms). Captures {seed,
+// events, score, ticks, grid} -> JSONL; compare-replays.js replays each vs the sim.
 'use strict';
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -50,7 +50,14 @@ async function pageDrive(page, spec) {
   return page.evaluate(async (spec) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const KEY = { left: 'ArrowLeft', right: 'ArrowRight', soft: 'ArrowDown', space: 'Space', rotR: 'ArrowUp', rotL: 'KeyZ' };
-    const key = (name, type) => { try { window.dispatchEvent(new KeyboardEvent(type, { code: KEY[name], cancelable: true, bubbles: true })); } catch (e) {} };
+    // NB: event type must be 'keydown'/'keyup' — the page listens for those. Dispatching
+    // 'down'/'up' matches nothing and (wrapped in an empty catch) failed silently.
+    const key = (name, type) => { window.dispatchEvent(new KeyboardEvent('key' + type, { code: KEY[name], cancelable: true, bubbles: true })); };
+    // real keyboards auto-repeat a held key; ArrowDown has NO !e.repeat guard (index.html
+    // ~1720), so a held soft key needs repeat:true keydowns or its drop timing goes stale
+    let softRepeatTimer = null;
+    const startSoftRepeat = () => { if (!softRepeatTimer) softRepeatTimer = setInterval(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown', repeat: true, cancelable: true, bubbles: true })); }, 15); };
+    const stopSoftRepeat = () => { if (softRepeatTimer) { clearInterval(softRepeatTimer); softRepeatTimer = null; } };
     const gmode = () => window.__bbGmode();
     const tick = () => window.__dsdaTick();
     const gridCanon = () => { try { return JSON.stringify(window.__bbSim.state.grid.map((r) => r.map((c) => (c ? c.type : null)))); } catch (e) { return null; } };
@@ -105,22 +112,27 @@ async function pageDrive(page, spec) {
     }
 
     async function doPause(P) {
-      if (P.hold) { key(P.hold, 'down'); holdsFired++; }
+      if (P.hold) { key(P.hold, 'down'); holdsFired++; if (P.hold === 'soft') startSoftRepeat(); }
       await sleep(130);
       try { window.__tl.pause(); } catch (e) { errors.push('pause:' + e.message); }
       await sleep(60);
       if (P.pressPause) { pressPauseFired++; key(P.pressPause, 'down'); await sleep(90); key(P.pressPause, 'up'); }
       await sleep(P.pauseMs);
+      // THE BUG CASE: RE-PRESS while frozen. pauseGame() already dropped the held key
+      // (clearInput), so holding straight through tests nothing — the key has to be
+      // pressed AGAIN during the freeze, then held through resume.
+      if (P.hold) {
+        if (P.hold === 'soft') stopSoftRepeat();
+        key(P.hold, 'up'); await sleep(50);
+        key(P.hold, 'down'); if (P.hold === 'soft') startSoftRepeat();
+        await sleep(60);
+      }
       const ticksBeforeResume = tick();
       try { window.__tl.resume(); } catch (e) { errors.push('resume:' + e.message); }
       if (P.pressGO) { pressGOFired++; await sleep(120); key(P.pressGO, 'down'); await sleep(90); key(P.pressGO, 'up'); }
+      // held through resume: release only after the game is live again (first live tick
+      // steps), a few ticks later, so the release lands after the boundary.
       if (P.hold) {
-        // "pressed while frozen, STILL HELD when play resumes": never release the held
-        // key at resume. Wait until the game is live again (first live tick steps) — the
-        // key stays held through the whole frozen GO — then release a few ticks later so
-        // the release lands AFTER the resume boundary and the recorder captures the
-        // releaseTick re-sync. (Old code released at a fixed 680ms and could skip the
-        // boundary entirely — that was the blind spot this case closes.)
         let waited = 0, sawLiveTick = false;
         while (waited < 3000) {
           const gm2 = gmode();
@@ -130,7 +142,7 @@ async function pageDrive(page, spec) {
         }
         heldAtResume++; if (sawLiveTick) heldAtResumeLive++;
         await sleep(60 + Math.floor(rnd() * 140)); // a few live ticks, key still held
-        key(P.hold, 'up');                          // release AFTER the resume boundary
+        key(P.hold, 'up'); if (P.hold === 'soft') stopSoftRepeat();
       } else {
         await sleep(680);
       }
@@ -175,13 +187,18 @@ async function pageDrive(page, spec) {
     await sleep(300);
     let log = null;
     try { log = window.__dsdaGetRunLog(); } catch (e) { errors.push('getlog:' + e.message); }
+    // count HELD BITS in the recorded log (2=left, 8=right, 16=soft) — proof the keys
+    // actually registered in the sim, not merely that key() was called
+    let hbLeft = 0, hbRight = 0, hbSoft = 0;
+    if (log && log.events) { for (const ev of log.events) { const b = ev[1] | 0; if (b & 2) hbLeft++; if (b & 8) hbRight++; if (b & 16) hbSoft++; } }
+    stopSoftRepeat();
     const st = window.__tl.state();
     return {
       ok: gmode() === 'OVER' || gmode() === 'OVER_ANIM',
       gmode: gmode(), seed: log ? log.seed : null, events: log ? log.events : null,
       recScore: log ? log.score : null, recTicks: log ? log.ticks : null, simPhase: log ? log.phase : null,
       score: st.score, ticks: window.__bbSim.state.tick, pausesFired: pi, linesCleared: st.lines,
-      clearPauses, holdsFired, pressPauseFired, pressGOFired, heldAtResume, heldAtResumeLive, grid: gridCanon(), errors,
+      clearPauses, holdsFired, pressPauseFired, pressGOFired, heldAtResume, heldAtResumeLive, heldBitsLeft: hbLeft, heldBitsRight: hbRight, heldBitsSoft: hbSoft, grid: gridCanon(), errors,
     };
   }, spec);
 }

@@ -42,7 +42,9 @@ async function pageDrive(page, spec) {
   return page.evaluate(async (spec) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const KEY = { left: 'ArrowLeft', right: 'ArrowRight', soft: 'ArrowDown', space: 'Space', rotR: 'ArrowUp', rotL: 'KeyZ' };
-    const key = (name, type) => { try { window.dispatchEvent(new KeyboardEvent(type, { code: KEY[name], cancelable: true, bubbles: true })); } catch (e) {} };
+    // NB: event type must be 'keydown'/'keyup' — dispatching 'down'/'up' matched no
+    // listener and failed silently inside an empty catch. No empty catch around input.
+    const key = (name, type) => { window.dispatchEvent(new KeyboardEvent('key' + type, { code: KEY[name], cancelable: true, bubbles: true })); };
     const gmode = () => window.__bbGmode();
     const overlayVisible = () => { const p = document.getElementById('pause'); return !!p && !p.classList.contains('hidden'); };
     const gridCanon = () => { try { return JSON.stringify(window.__bbSim.state.grid.map((r) => r.map((c) => (c ? c.type : null)))); } catch (e) { return null; } };
