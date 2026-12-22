@@ -169,7 +169,8 @@
 // v140: CHECKMATE look + sound overhaul (checkmate/look.js, sfx.js, versus.js v6) — new cabinet screenshot and share card.
 // v141: BioBlocks solo pause / screen lock no longer breaks challenge replays.
 // v142: logins renew while you play, a logged-out notice, guest Dailies move to your account at log in.
-const CACHE = 'dsda-arcade-v142';
+// v143: same code as v142, new URLs (an edge cache kept the old arcade-account.js under ?v=21).
+const CACHE = 'dsda-arcade-v143';
 const CORE = [
   './',
   './manifest.webmanifest',
