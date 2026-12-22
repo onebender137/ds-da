@@ -165,7 +165,8 @@
 // v136: hall shoutbox — quick replies wrap on desktop, wheel + fade on the phone row (shoutbox.js v9).
 // v137: leaderboards page gets the Overall season board; profile points chart: hover/tap readout + 24H/7D/30D.
 // v138: BioBlocks look v3 + new sounds (bioblocks/look.js, sfx.js) — new cabinet screenshot and share card.
-const CACHE = 'dsda-arcade-v138';
+// v139: BioBlocks phones — radio button clear of the camera cut-out, SHOW BUTTONS chip, touch pad switch on the menu.
+const CACHE = 'dsda-arcade-v139';
 const CORE = [
   './',
   './manifest.webmanifest',
