@@ -365,8 +365,11 @@ html.bb-touch-off #touchbar{display:none!important}
 /* The toggle button only exists where the touch bar does (coarse pointers);
    menuRow already wraps, so the 4th button drops to a second line when the
    row is tight — the buttons themselves never shrink. */
-#btnTouchP{display:none}
-@media (pointer:coarse){ #btnTouchP{display:inline-flex} }
+#btnTouchP,#btnTouchM{display:none}
+@media (pointer:coarse){ #btnTouchP,#btnTouchM{display:inline-flex} }
+/* pad switched off but fingers on the board: offer the buttons back (once a run) */
+#showPad{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:9;min-height:44px;padding:10px 18px;border-radius:22px;
+ font-family:var(--fD);font-weight:800;font-size:12px;letter-spacing:.12em;white-space:nowrap;color:#03222a;background:linear-gradient(135deg,var(--cyan),var(--teal));box-shadow:0 0 22px rgba(0,229,255,.5);touch-action:none}
 @media (max-width:900px){
  #gameRow{grid-template-columns:1fr;padding:8px;gap:8px}
  #leftPanel,#rightPanel{display:none}
@@ -390,7 +393,7 @@ html.bb-touch-off #touchbar{display:none!important}
  /* chat button in header (versus + narrow only) — ≥36px tap target.
     The small vsChatBtn in the 54px-wide HUD is hidden; header btn is primary. */
  #vsChatBtn{display:none!important}
- #hdrChat{display:grid!important}
+ #hdrChat:not(.hidden){display:grid!important}
 }
 @media (max-width:380px){
  .tBtn{height:50px}
@@ -413,6 +416,11 @@ html.bb-touch-off #touchbar{display:none!important}
 @media (pointer:coarse){
  #radioBox.dsda-radio{top:10px;bottom:auto;left:50%;transform:translateX(-50%);font-size:13px}
  .brand b{display:none}
+}
+/* Portrait phones: top centre is where the camera cut-out sits (it hid the radio on a Pixel 9), so park it
+   beside the logo. 110px also clears the GUIDE pill the menus put in the corner. */
+@media (pointer:coarse) and (orientation:portrait){
+ #radioBox.dsda-radio{left:110px;transform:none}
 }
 .member-badge{color:#ffc233;margin-left:5px;font-size:.72em;vertical-align:.06em}
 #memberLine{font-family:var(--fM);font-size:11px;letter-spacing:.12em;color:var(--teal);margin:8px 0 0}
@@ -482,6 +490,7 @@ html.bb-touch-off #touchbar{display:none!important}
    <div id="banner"><b id="bannerMain"></b><i id="bannerSub"></i></div>
    <div id="countdown" class="hidden"><b id="countNum">3</b></div>
    <div id="flash"></div>
+   <button id="showPad" class="hidden">SHOW BUTTONS</button>
   </div>
 
   <aside id="rightPanel" class="panel scroll">
@@ -552,6 +561,7 @@ html.bb-touch-off #touchbar{display:none!important}
   <div class="menuRow rise" style="--d:.31s">
    <button id="btnRecords" class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4z"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3"/></svg>LAB RECORDS</button>
    <button id="btnSoundMenu" class="btn ghost">SOUND: ON</button>
+   <button id="btnTouchM" class="btn ghost">TOUCH PAD: ON</button>
    <button id="gfx-btn" class="btn ghost">GFX: AUTO</button>
   </div>
   <div id="top3" class="rise" style="--d:.37s"></div>
@@ -1307,6 +1317,7 @@ function resetVisuals(){
  G.trauma=0;G.bloomPulse=0;G.timeScale=1;G.saved=false;G.dispScore=0;
  G.danger=false;$('vignette').classList.remove('danger');$('dangerTag').classList.add('hidden');
  clearInput();
+ $('showPad').classList.add('hidden');
  $('popups').innerHTML='';$('banner').classList.remove('show');
  $('comboBadge').classList.add('hidden');$('b2bBadge').classList.add('hidden');
  $('flash').getAnimations().forEach(a=>a.cancel());$('flash').style.opacity=0;
@@ -1585,11 +1596,22 @@ const TOUCH_KEY='dsda:bioblocks:touchpad';
 function applyTouchPad(){
  const off=store.get(TOUCH_KEY,false);
  document.documentElement.classList.toggle('bb-touch-off',off);
- $('btnTouchP').textContent='TOUCH PAD: '+(off?'OFF':'ON');
+ $('btnTouchP').textContent=$('btnTouchM').textContent='TOUCH PAD: '+(off?'OFF':'ON');
+ if(!off)$('showPad').classList.add('hidden');
 }
-$('btnTouchP').addEventListener('click',()=>{
+for(const id of ['btnTouchP','btnTouchM'])$(id).addEventListener('click',()=>{
  store.set(TOUCH_KEY,!store.get(TOUCH_KEY,false)); applyTouchPad();
 });
+/* The switch is remembered, so it is easy to forget it is OFF. The first finger on the board each run
+   gets a SHOW BUTTONS chip for a few seconds. Display only: its own touches never reach the board. */
+let padChipFor=null,padChipT=0;
+stage.addEventListener('pointerdown',e=>{
+ if(e.pointerType!=='touch'||G.mode!=='PLAYING'||!store.get(TOUCH_KEY,false)||padChipFor===simState)return;
+ padChipFor=simState;$('showPad').classList.remove('hidden');
+ clearTimeout(padChipT);padChipT=setTimeout(()=>$('showPad').classList.add('hidden'),6000);
+});
+$('showPad').addEventListener('pointerdown',e=>e.stopPropagation());
+$('showPad').addEventListener('click',()=>{store.set(TOUCH_KEY,false);applyTouchPad();});
 applyTouchPad();   // boot, before the first frame — no flash of the bar
 function refreshAll(){refreshQueue();refreshHold();refreshSpecimen();refreshStats();refreshBadges();refreshPauseBtn();refreshSoundUI();$('stScore').textContent='0';$('mScore').textContent='0';$('stTime').textContent='0:00';}
 
