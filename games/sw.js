@@ -166,7 +166,8 @@
 // v137: leaderboards page gets the Overall season board; profile points chart: hover/tap readout + 24H/7D/30D.
 // v138: BioBlocks look v3 + new sounds (bioblocks/look.js, sfx.js) — new cabinet screenshot and share card.
 // v139: BioBlocks phones — radio button clear of the camera cut-out, SHOW BUTTONS chip, touch pad switch on the menu.
-const CACHE = 'dsda-arcade-v139';
+// v140: CHECKMATE look + sound overhaul (checkmate/look.js, sfx.js, versus.js v6) — new cabinet screenshot and share card.
+const CACHE = 'dsda-arcade-v140';
 const CORE = [
   './',
   './manifest.webmanifest',

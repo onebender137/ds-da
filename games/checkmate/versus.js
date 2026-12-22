@@ -288,7 +288,7 @@
 
   function onResult(m) {
     V.over = true; V.active = false;
-    if (window.__cmVsOver) window.__cmVsOver();
+    if (window.__cmVsOver) window.__cmVsOver(m);
     showResult(m);
   }
 
