@@ -30,6 +30,10 @@
  * Login: BRC-100 (window.CWI, preferred) or email/password. The token is a
  * stateless signed session from the board Worker.
  *
+ * v21: sessions renew themselves (/me hands back a fresh token), an expired one
+ * says so instead of silently turning the player into a guest, and Dailies
+ * played as a guest move onto the account at the next log in.
+ *
  * Exposes window.DSDA.account:
  *   loginBrc100(), loginEmail(email, pw), register(email, handle, pw),
  *   logout(), pull(), push(), getToken(), getAccount(),
@@ -64,7 +68,7 @@
       return r.json().catch(function () { return {}; }).then(function (j) {
         // Dead/expired session: clear it so we stop syncing into the void and
         // the card page falls back to the login screen.
-        if (r.status === 401 && t) logout();
+        if (r.status === 401 && t) expired(t);
         return { ok: r.status >= 200 && r.status < 300, status: r.status, j: j };
       });
     }).catch(function (e) { return { ok: false, status: 0, j: { error: String(e) } }; });
@@ -72,7 +76,7 @@
 
   /* ---------------- login ---------------- */
   function emitLogin(account) {
-    setAcc(account);
+    setAcc(account); mark(EXP_KEY, ''); mark(LAST_KEY, account && account.id);
     window.dispatchEvent(new CustomEvent('DSDA:account-login', { detail: account }));
   }
   function loginBrc100() {
@@ -127,6 +131,69 @@
     setTok(''); setAcc(null);
     window.dispatchEvent(new CustomEvent('DSDA:account-logout'));
   }
+  /* ---------------- v21: expired session + guest dailies ---------------- */
+  var EXP_KEY = 'dsda-session-expired', LAST_KEY = 'dsda-last-account', CLAIM_KEY = 'dsda-daily-claims';
+  function mark(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+  function peek(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  // The server refused this session. Another tab may already have a newer one: then keep it.
+  function expired(t) {
+    if (tok() !== t) return;
+    var a = getAcc(); if (a && a.id) mark(LAST_KEY, a.id);
+    logout(); mark(EXP_KEY, (a && a.handle) || 'player'); askLogin();
+  }
+  // Say so before a Daily gets spent as a guest. The account page has its own message.
+  var asking = null;
+  function askLogin() {
+    if (asking || tok() || !peek(EXP_KEY) || /^\/account(\/|$)/.test(location.pathname)) return;
+    if (!document.body) { document.addEventListener('DOMContentLoaded', askLogin, { once: true }); return; }
+    var o = asking = document.createElement('div'), btn = 'display:block;width:100%;margin-top:10px;padding:13px;border-radius:10px;font:700 .9rem Inter,system-ui,sans-serif;cursor:pointer;';
+    o.id = 'dsda-expired'; o.className = 'on'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'You’ve been logged out');
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,10,20,.8)';
+    o.innerHTML = '<div style="width:min(380px,100%);background:#0d1a2e;border:1px solid rgba(201,162,39,.55);border-radius:14px;padding:20px;color:#fafaf8;font:400 .9rem/1.5 Inter,system-ui,sans-serif;text-align:center">' +
+      '<b style="display:block;font-size:1.15rem;margin-bottom:6px">You’ve been logged out</b><span></span>' +
+      '<button type="button" data-go style="' + btn + 'border:0;background:#ffd54a;color:#1d1200">Log in</button>' +
+      '<button type="button" data-guest style="' + btn + 'border:1px solid rgba(255,255,255,.3);background:transparent;color:#fafaf8">Play as guest</button></div>';
+    o.querySelector('span').textContent = 'Your login ran out, ' + peek(EXP_KEY) + '. Guest scores don’t count for Daily Champ until you log in.';
+    function shut() { mark(EXP_KEY, ''); window.removeEventListener('keydown', keys, true); o.remove(); asking = null; }
+    // the game underneath must not hear these
+    function keys(e) {
+      if (!o.isConnected) return;
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') { e.preventDefault(); shut(); }
+      else if (e.key === 'Tab' || /^Arrow/.test(e.key)) { e.preventDefault(); o.querySelector(document.activeElement && document.activeElement.hasAttribute('data-go') ? '[data-guest]' : '[data-go]').focus(); }
+    }
+    window.addEventListener('keydown', keys, true);
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'wheel', 'click'].forEach(function (n) { o.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); });
+    o.querySelector('[data-go]').onclick = function () { location.href = '/account/?next=' + encodeURIComponent(location.pathname + location.search + location.hash); };
+    o.querySelector('[data-guest]').onclick = shut;
+    document.body.appendChild(o); o.querySelector('[data-go]').focus();
+  }
+  function claims() { try { var c = JSON.parse(localStorage.getItem(CLAIM_KEY) || '[]'); return Array.isArray(c) ? c : []; } catch (e) { return []; } }
+  // receipt for a Daily posted as a guest; `a` = whose device it was, so a friend's log in doesn't take it
+  function keepClaim(r) {
+    try {
+      r.clone().json().then(function (j) {
+        if (!j || !j.claim) return;
+        var c = claims(); c.push({ c: j.claim, a: peek(LAST_KEY), t: Date.now() }); mark(CLAIM_KEY, JSON.stringify(c.slice(-20)));
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function claimGuest() {
+    var now = Date.now(), all = claims().filter(function (x) { return x && x.c && now - x.t < 26 * 3600e3; }), acc = getAcc(), id = (acc && acc.id) || '', t = tok();
+    var mine = all.filter(function (x) { return !x.a || x.a === id; });
+    if (!t || !id || !mine.length) return Promise.resolve();
+    return fetch((window.DSDA_API_BASE || '') + '/api/board/claim', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
+      body: JSON.stringify({ claims: mine.map(function (x) { return x.c; }) })
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.ok) return;                                   // not answered: try again next load
+      var sent = mine.map(function (x) { return x.c; }), left = claims().filter(function (x) { return sent.indexOf(x.c) < 0; });
+      mark(CLAIM_KEY, left.length ? JSON.stringify(left) : '');
+      var n = (j.claimed || []).length;
+      if (n && window.DSDA && typeof DSDA.toast === 'function') DSDA.toast('👑', n + (n === 1 ? ' DAILY' : ' DAILIES') + ' ADDED', 'Your guest score' + (n === 1 ? '' : 's') + ' now count for Daily Champ', false, 5200);
+    }).catch(function () {});
+  }
+
   // Sign out of every device: POST /sign-out-everywhere bumps the session epoch
   // so ALL outstanding pre-bump tokens are rejected (epoch mismatch). The bump
   // kills this tab's session too, so clear it client-side on success.
@@ -217,7 +284,7 @@
   // Pull persistent state and merge into the localStorage passport.
   function pull() {
     if (!tok()) return Promise.resolve(null);
-    return api('/sync').then(function (r) {
+    return claimGuest().then(function () { return api('/sync'); }).then(function (r) {
       if (!r.ok) return null;
       r.j.daily = r.j.daily || {};
       var p = getPass() || { games: {}, badges: {}, daily: { days: {}, streak: 0, last: '' }, plays: 0 };
@@ -287,14 +354,16 @@
   window.addEventListener('DSDA:passport-saved', function () { push(); });
 
   // Pull on load if there's a token.
-  if (tok()) pull();
+  if (tok()) pull(); else askLogin();
 
   // v11: refresh the cached account once per page load — the server is the
   // source of truth for the handle (it may have been renamed on another
   // device), so a stale localStorage copy never outlives a page load.
   function refreshAccount() {
     if (!tok()) return Promise.resolve(null);
+    var t0 = tok();
     return api('/me').then(function (r) {
+      if (r.ok && r.j.token && tok() === t0) setTok(r.j.token);   // v21: sliding session
       if (r.ok && r.j.account) {
         // v16: login_pubkey may sit on the account or next to it
         if (r.j.login_pubkey && !r.j.account.login_pubkey) r.j.account.login_pubkey = r.j.login_pubkey;
@@ -563,7 +632,8 @@
               }
             } catch (e) {}
           }
-          if (!t) return orig.call(window, input, init).then(watch, fail);
+          var guest = function (r) { if (r && r.ok) keepClaim(r); return watch(r); };
+          if (!t) return orig.call(window, input, init).then(guest, fail);
           var h = {};
           var src = init.headers;
           if (src && typeof src.forEach === 'function' && !Array.isArray(src)) src.forEach(function (v, k) { h[k] = v; });
@@ -572,8 +642,8 @@
           var authed = Object.assign({}, init, { headers: h });
           return orig.call(window, input, authed).then(function (r) {
             if (r.status !== 401) return watch(r);
-            logout();
-            return orig.call(window, input, init).then(watch, fail);
+            expired(t);
+            return orig.call(window, input, init).then(guest, fail);
           }, fail);
         }
       } catch (e) {}

@@ -595,7 +595,7 @@
   function withDailies(cb) {
     var once = false, go = function () { if (!once) { once = true; cb(window.DSDADailies || null); } };
     if (window.DSDADailies) { go(); return; }
-    var s = document.createElement('script'); s.src = '/games/dailies.js?v=5'; s.onload = s.onerror = go;
+    var s = document.createElement('script'); s.src = '/games/dailies.js?v=6'; s.onload = s.onerror = go;
     (document.head || document.documentElement).appendChild(s); setTimeout(go, 1500);   // offline: a plainer card
   }
   function nth(n) { var t = n % 100, u = n % 10; return n + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
@@ -878,7 +878,7 @@
     if (!document.getElementById('dsda-account-script')) {
       var s = document.createElement('script');
       s.id = 'dsda-account-script';
-      s.src = '/games/arcade-account.js?v=20';
+      s.src = '/games/arcade-account.js?v=21';
       s.async = true;
       (document.head || document.documentElement).appendChild(s);
     }
