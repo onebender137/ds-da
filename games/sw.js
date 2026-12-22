@@ -167,7 +167,8 @@
 // v138: BioBlocks look v3 + new sounds (bioblocks/look.js, sfx.js) — new cabinet screenshot and share card.
 // v139: BioBlocks phones — radio button clear of the camera cut-out, SHOW BUTTONS chip, touch pad switch on the menu.
 // v140: CHECKMATE look + sound overhaul (checkmate/look.js, sfx.js, versus.js v6) — new cabinet screenshot and share card.
-const CACHE = 'dsda-arcade-v140';
+// v141: BioBlocks solo pause / screen lock no longer breaks challenge replays.
+const CACHE = 'dsda-arcade-v141';
 const CORE = [
   './',
   './manifest.webmanifest',

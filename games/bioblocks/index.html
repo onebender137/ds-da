@@ -982,6 +982,7 @@ window.__dsdaTick = () => (simState && simState.tick != null) ? simState.tick : 
 // edges land in pendingPress, levels in the held flags.
 const pendingPress = new Set();
 let heldL = false, heldR = false, softHeld = false;
+let releaseTick = false;   // solo resume: the first live tick is logged as "all keys up" (see frameBody)
 let lastKeyT = 0, lastDownT = 0;
 const KEY_TIMEOUT = 1.5; // self-heals phantom keys (lost keyups happen on remote sessions)
 // 12-bit mask (sim.js header): bit0 L-press · bit1 L-hold · bit2 R-press · bit3 R-hold
@@ -1335,6 +1336,7 @@ function resetVisuals(){
 }
 async function startGame(){
  audio.ensure();audio.startMusic();audio.duck(false);
+ releaseTick=false;
  G.goT=0; // a restart (KeyR) can land mid frozen-GO; never let a stale timer touch the new sim
  // Seed source: challenge runs (Phase 1) await the seed provider, which burns
  // an attempt on the Worker and returns the per-attempt seed. Normal play
@@ -1976,8 +1978,14 @@ function frameBody(){
   simAcc+=dtRaw;
   let steps=0;
   while(simAcc>=BioSim.TICK&&steps<6){
-   BioSim.step(simState,encodeBits());
-   pendingPress.clear();   // edges apply to the tick in which the keydown occurred
+   // sim.pause() let go of every key inside the sim. The run log only stores CHANGES in the bits, so a key
+   // that is down before AND after a pause would never show that release and the replay would keep sliding.
+   // One tick of zero bits writes it down. Edges pressed this very frame wait one tick, they are not lost.
+   if(releaseTick){releaseTick=false;BioSim.step(simState,0);}
+   else{
+    BioSim.step(simState,encodeBits());
+    pendingPress.clear();   // edges apply to the tick in which the keydown occurred
+   }
    simAcc-=BioSim.TICK;
    steps++;
    if(simState.mode==='over')break; // dead game: freeze the tick at the game-over tick
@@ -1994,13 +2002,14 @@ function frameBody(){
  // otherwise re-assert itself). Versus routes its own pause through the DO and keeps its
  // historical input behavior, so it is explicitly excluded here.
  if(G.goT>0||(G.mode==='PAUSED'&&!(window.__bbVs&&window.__bbVs.active))){
-  pendingPress.clear();softHeld=false;
+  clearInput();   // left/right too: a key re-pressed while frozen must be pressed again to slide
   if(G.goT>0){
    G.goT-=dtRaw;
    if(G.goT<=0){
     G.goT=0;
     simState.mode=simState.prevMode||'playing'; // straight back; no BioSim.resume() GO ticks
-    simAcc=0;
+    G.mode=simState.mode.toUpperCase();refreshPauseBtn();   // or the header keeps showing PLAY
+    simAcc=0;releaseTick=true;
    }
   }
  }
