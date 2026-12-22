@@ -4,8 +4,11 @@
 // Bot: flat-stack (steer each piece over the lowest column, then hard drop) so rows
 // actually fill -> line clears happen; occasional bad moves so it still tops out.
 // Each run: 1-3 pauses at random ticks (some wait for a line clear), held keys into
-// the pause, keys pressed while paused and during GO. Captures {seed, events, score,
-// ticks, grid} -> JSONL. compare-replays.js then replays each and compares.
+// the pause, keys pressed while paused and during GO. The first pause ALWAYS holds a
+// key THROUGH resume — released only after the first live tick steps — so the
+// "pressed while frozen, STILL HELD when play resumes" case (the releaseTick boundary)
+// is exercised on every run. Captures {seed, events, score, ticks, grid} -> JSONL.
+// compare-replays.js then replays each and compares.
 'use strict';
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -32,7 +35,8 @@ function makeSpec(runIdx) {
     t += (i === 0 ? 160 + Math.floor(rnd() * 40) : 120 + Math.floor(rnd() * 240));
     pauses.push({
       atTick: t,
-      hold: rnd() < 0.55 ? holds[Math.floor(rnd() * holds.length)] : null,
+      // first pause ALWAYS holds -> every run exercises held-while-frozen-through-resume
+      hold: (i === 0 || rnd() < 0.55) ? holds[Math.floor(rnd() * holds.length)] : null,
       pressPause: rnd() < 0.5 ? presses[Math.floor(rnd() * presses.length)] : null,
       pressGO: rnd() < 0.3 ? ['space', 'left', 'rotR'][Math.floor(rnd() * 3)] : null,
       pauseMs: 300 + Math.floor(rnd() * 1200),
@@ -107,17 +111,36 @@ async function pageDrive(page, spec) {
       await sleep(60);
       if (P.pressPause) { pressPauseFired++; key(P.pressPause, 'down'); await sleep(90); key(P.pressPause, 'up'); }
       await sleep(P.pauseMs);
+      const ticksBeforeResume = tick();
       try { window.__tl.resume(); } catch (e) { errors.push('resume:' + e.message); }
       if (P.pressGO) { pressGOFired++; await sleep(120); key(P.pressGO, 'down'); await sleep(90); key(P.pressGO, 'up'); }
-      await sleep(680);
-      if (P.hold) key(P.hold, 'up');
+      if (P.hold) {
+        // "pressed while frozen, STILL HELD when play resumes": never release the held
+        // key at resume. Wait until the game is live again (first live tick steps) — the
+        // key stays held through the whole frozen GO — then release a few ticks later so
+        // the release lands AFTER the resume boundary and the recorder captures the
+        // releaseTick re-sync. (Old code released at a fixed 680ms and could skip the
+        // boundary entirely — that was the blind spot this case closes.)
+        let waited = 0, sawLiveTick = false;
+        while (waited < 3000) {
+          const gm2 = gmode();
+          if (gm2 === 'OVER' || gm2 === 'OVER_ANIM') break; // topped out mid-hold — still counts
+          if (gm2 === 'PLAYING' && tick() > ticksBeforeResume) { sawLiveTick = true; break; }
+          await sleep(20); waited += 20;
+        }
+        heldAtResume++; if (sawLiveTick) heldAtResumeLive++;
+        await sleep(60 + Math.floor(rnd() * 140)); // a few live ticks, key still held
+        key(P.hold, 'up');                          // release AFTER the resume boundary
+      } else {
+        await sleep(680);
+      }
       await sleep(80);
     }
 
     let pi = 0;
     let waitClearUntil = 0;
     let clearPauses = 0;
-    let holdsFired = 0, pressPauseFired = 0, pressGOFired = 0;
+    let holdsFired = 0, pressPauseFired = 0, pressGOFired = 0, heldAtResume = 0, heldAtResumeLive = 0;
     let steerStall = 0, lastPx = null;
     const t0 = Date.now();
     while (gmode() !== 'OVER' && gmode() !== 'OVER_ANIM' && Date.now() - t0 < spec.maxMs) {
@@ -158,7 +181,7 @@ async function pageDrive(page, spec) {
       gmode: gmode(), seed: log ? log.seed : null, events: log ? log.events : null,
       recScore: log ? log.score : null, recTicks: log ? log.ticks : null, simPhase: log ? log.phase : null,
       score: st.score, ticks: window.__bbSim.state.tick, pausesFired: pi, linesCleared: st.lines,
-      clearPauses, holdsFired, pressPauseFired, pressGOFired, grid: gridCanon(), errors,
+      clearPauses, holdsFired, pressPauseFired, pressGOFired, heldAtResume, heldAtResumeLive, grid: gridCanon(), errors,
     };
   }, spec);
 }
