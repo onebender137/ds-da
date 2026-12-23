@@ -563,7 +563,11 @@ function initAnchorView() {
         verified
             .then(({ j: pay }) => {
                 if (!pay.paid) {
-                    err.textContent = 'Payment not verified: ' + (pay.reason || 'unknown');
+                    // reason = the server's verdict; error = it couldn't check (rate limit, outage)
+                    err.textContent = 'Payment not verified: ' +
+                        (pay.reason || pay.error || 'no answer from the payment checker — try again');
+                    const st = document.getElementById('payStatus');
+                    if (st) st.textContent = '⚠️ Not anchored yet — see the message by the button.';
                     err.style.display = 'block'; anchorBtn.disabled = false; state.anchoring = false;
                     anchorBtn.textContent = 'VERIFY PAYMENT + ANCHOR ON BSV'; return null;
                 }
@@ -651,7 +655,10 @@ function initAnchorView() {
         const failures = results.filter(r => r.error);
         let badge = successes.length + ' anchored';
         if (failures.length > 0) badge += ' · ' + failures.length + ' failed';
-        document.getElementById('resBadge').textContent = badge;
+        const badgeEl = document.getElementById('resBadge');
+        badgeEl.textContent = badge;
+        badgeEl.classList.toggle('ok', successes.length > 0);
+        badgeEl.classList.toggle('no', successes.length === 0);
         let rows = [];
         successes.forEach(r => {
             rows.push(['TXID: ' + r.title, '<a href="?txid=' + r.txid + '" target="_blank">' + r.txid.substring(0, 24) + '…</a>']);
@@ -661,13 +668,17 @@ function initAnchorView() {
             rows.push(['', '<a href="' + r.verify_url + '" target="_blank">Verify on-chain</a>']);
         });
         failures.forEach(r => {
-            rows.push(['FAILED: ' + r.title, r.error]);
+            rows.push(['FAILED: ' + esc(r.title), esc(r.error)]);
         });
         document.getElementById('resKv').innerHTML = rows.map(r =>
             '<div><span class="k">' + r[0] + '</span><span class="v">' + r[1] + '</span></div>'
         ).join('');
-        document.getElementById('resNote').textContent =
-            'This proof is now immutable on the BSV blockchain. Anyone can verify it at the proof page.';
+        // Never claim an anchor that didn't happen
+        document.getElementById('resNote').textContent = successes.length === 0
+            ? 'Not anchored. Keep this page open and press the button again in a few minutes. Do not pay again yet.'
+            : failures.length > 0
+                ? 'The anchored proofs above are now immutable on the BSV blockchain. The failed ones are not anchored.'
+                : 'This proof is now immutable on the BSV blockchain. Anyone can verify it at the proof page.';
         card.scrollIntoView({ behavior: 'smooth' });
     }
     // Render the payment card + QR code on page load (so the user can see the
