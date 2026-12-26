@@ -31,13 +31,13 @@
     'slipstream': 'Slipstream', 'stunts': 'STUNTS', 'blockcrush': 'BlockCrush',
     'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom', 'tappycat': 'TappyCat',
     'angry-nerds': 'Angry Nerds', 'neon-circuit': 'Neon Circuit', 'cookie-frog': 'Cookie Frog',
-    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate', 'myco-merge': 'MYCO MERGE', 'tracks': 'TRACK MX', '137': '137'
+    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate', 'myco-merge': 'MYCO MERGE', 'tracks': 'TRACK MX', '137': '137', 'bush-run': 'BUSH RUN'
   };
   var EMOJI = {
     'dropblock': '🧱', 'shatterblock': '💥', 'popper': '🍄', 'slipstream': '🏎️', 'stunts': '🚲',
     'blockcrush': '🍬', 'plumber-bob': '🪠', 'dragon-slalom': '🐉', 'tappycat': '🐱',
     'angry-nerds': '🤓', 'neon-circuit': '🏁', 'cookie-frog': '🐸', 'beaverz': '🦫', 'poke-it': '🎈',
-    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞', 'myco-merge': '🫙', 'tracks': '🏍️', '137': '⚛️'
+    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞', 'myco-merge': '🫙', 'tracks': '🏍️', '137': '⚛️', 'bush-run': '🌲'
   };
 
   /* ---- cabinet id helpers (SHARED: Guide overlay JOIN + account frJoin) ----
@@ -731,7 +731,7 @@
     'Halo Loop', 'Night Market', 'The Gauntlet', 'Void Jump', 'Skate Bowl', 'Halfpipe Hustle', 'Boardwalk', 'Sunset Pier'];
   // Cabinets whose bare board id is a MODE, not the main event: 137's is unlimited
   // Free Play (its one-go-a-day board is 137-dYYYYMMDD, "today's 137 daily").
-  var BASE_MODE = { '137': 'Free Play' };
+  var BASE_MODE = { '137': 'Free Play', 'bush-run': 'Bush Run' };
   function boardName(id) {
     var lm = /^neon-circuit-lap(\d+)$/.exec(String(id));
     if (lm) return 'Neon Circuit · ' + (NC_LAP_NAMES[+lm[1]] || 'Circuit ' + (+lm[1] + 1)) + ' hot lap';

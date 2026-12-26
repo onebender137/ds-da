@@ -49,7 +49,8 @@
     { id: 'links', title: 'Daily Pin', goal: 'One shot · closest to the cup', play: 'links/?daily=1', board: true, fmt: pinFmt, zero: 'No card',
       local: function (k) { var v = ls('links_pin_' + k); return v ? { score: +v.s || 0 } : null; } },
     { id: 'angry-nerds', title: 'Daily Challenge', goal: 'One shot · clear today’s lab', play: 'angry-nerds/?daily=1', board: true },
-    { id: '137', title: 'Daily 137', goal: 'One shot · same numbers for everyone', play: '137/?daily=1', board: true }
+    { id: '137', title: 'Daily 137', goal: 'One shot · same numbers for everyone', play: '137/?daily=1', board: true },
+    { id: 'bush-run', title: 'Daily Trail', goal: 'One shot · same trail for everyone', play: 'bush-run/?daily=1', board: true }
   ];
 
   function live() { var C = D.CABINETS || {}; return LIST.filter(function (e) { return !!C[e.id]; }); }
