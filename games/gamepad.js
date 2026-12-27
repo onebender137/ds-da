@@ -195,7 +195,11 @@
     // 137: number-fuse daily. A = enter (select/confirm), B = backspace (undo),
     // X = r (reset the day), Y = l (two-tap lock-in), START = pause (P). B on the
     // start card walks the [id^="ov"] menu (watch BACK_RE picking the arcade link)
-    '137': { menus: ['[id^="ov"]', '#ovPause'], stick: 'all', A: 'enter', B: 'backspace', X: 'r', Y: 'l', START: 'p', BACK: 'm', pause: '#bPause' }
+    '137': { menus: ['[id^="ov"]', '#ovPause'], stick: 'all', A: 'enter', B: 'backspace', X: 'r', Y: 'l', START: 'p', BACK: 'm', pause: '#bPause' },
+    // BUSH RUN: lane runner. D-pad / stick = one lane per press (←→), ↑ jump, ↓ slide; A = jump in a run and
+    // PLAY / RUN IT AGAIN / KEEP RUNNING on a card (the page maps Space); any button skips the crash replay;
+    // START = pause, B = pause/resume (Esc), BACK = mute. The page turns its own pad loop off when this file is loaded.
+    'bush-run': { menus: ['#menu', '#over', '#pause'], stick: 'all', A: 'space', B: 'esc', START: 'p', BACK: 'm', pause: '#pauseBtn' }
   };
 
   var m = location.pathname.match(/\/games\/([^\/]+)\//);
@@ -615,7 +619,7 @@
     stunts: 'STUNTS', blockcrush: 'BlockCrush', 'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom',
     tappycat: 'TappyCat', 'angry-nerds': 'Angry Nerds', 'cookie-frog': 'Cookie Frog', beaverz: 'Beaverz',
     'neon-circuit': 'Neon Circuit', 'poke-it': 'Poke It', pipebombs: 'Pipebombs', chicken: 'Chicken', links: 'Links',
-    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE', '137': '137' };
+    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE', '137': '137', 'bush-run': 'BUSH RUN' };
   var board = { open: false, el: null, tabs: [], tab: 0, all: null, daily: null, timer: 0, at: 0 };
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function fmtN(n) { try { return Number(n).toLocaleString(); } catch (e) { return String(n); } }
