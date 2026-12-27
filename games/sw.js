@@ -171,7 +171,8 @@
 // v142: logins renew while you play, a logged-out notice, guest Dailies move to your account at log in.
 // v143: same code as v142, new URLs (an edge cache kept the old arcade-account.js under ?v=21).
 // v144: BUSH RUN cabinet (games/bush-run/), hall card, home tile, featured; gamepad.js v61 + arcade-social.js v44 everywhere.
-const CACHE = 'dsda-arcade-v144';
+// v145: dailies.js v7 (BUSH RUN's Daily Trail on the DAILY pill / checklist past any cached v6) + arcade-social.js v45 everywhere.
+const CACHE = 'dsda-arcade-v145';
 const CORE = [
   './',
   './manifest.webmanifest',
