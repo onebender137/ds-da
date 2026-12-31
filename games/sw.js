@@ -172,7 +172,8 @@
 // v143: same code as v142, new URLs (an edge cache kept the old arcade-account.js under ?v=21).
 // v144: BUSH RUN cabinet (games/bush-run/), hall card, home tile, featured; gamepad.js v61 + arcade-social.js v44 everywhere.
 // v145: dailies.js v7 (BUSH RUN's Daily Trail on the DAILY pill / checklist past any cached v6) + arcade-social.js v45 everywhere.
-const CACHE = 'dsda-arcade-v145';
+// v146: PIPE FITTER cabinet (games/pipe-fitter/), hall card, home tile, featured; gamepad.js v62, arcade-social.js v46, dailies.js v8 everywhere.
+const CACHE = 'dsda-arcade-v146';
 const CORE = [
   './',
   './manifest.webmanifest',

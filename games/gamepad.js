@@ -199,7 +199,12 @@
     // BUSH RUN: lane runner. D-pad / stick = one lane per press (←→), ↑ jump, ↓ slide; A = jump in a run and
     // PLAY / RUN IT AGAIN / KEEP RUNNING on a card (the page maps Space); any button skips the crash replay;
     // START = pause, B = pause/resume (Esc), BACK = mute. The page turns its own pad loop off when this file is loaded.
-    'bush-run': { menus: ['#menu', '#over', '#pause'], stick: 'all', A: 'space', B: 'esc', START: 'p', BACK: 'm', pause: '#pauseBtn' }
+    'bush-run': { menus: ['#menu', '#over', '#pause'], stick: 'all', A: 'space', B: 'esc', START: 'p', BACK: 'm', pause: '#pauseBtn' },
+    // PIPE FITTER: spool fit-up puzzle, every menu drawn on the canvas and run on keys (no menus list).
+    // In a shift: stick/D-pad moves the spool, A = set it (Enter), B or X = roll it (Backspace / R),
+    // Y / RB = next spool (E), LB = previous (Q), START = pause (P), BACK = mute (M).
+    // On menus: stick moves, A picks, B backs out. The page turns its own pad loop off when this file is loaded.
+    'pipe-fitter': { stick: 'all', A: 'enter', B: 'backspace', X: 'r', Y: 'e', LB: 'q', RB: 'e', START: 'p', BACK: 'm', repeat: ['up', 'down', 'left', 'right'] }
   };
 
   var m = location.pathname.match(/\/games\/([^\/]+)\//);
@@ -619,7 +624,7 @@
     stunts: 'STUNTS', blockcrush: 'BlockCrush', 'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom',
     tappycat: 'TappyCat', 'angry-nerds': 'Angry Nerds', 'cookie-frog': 'Cookie Frog', beaverz: 'Beaverz',
     'neon-circuit': 'Neon Circuit', 'poke-it': 'Poke It', pipebombs: 'Pipebombs', chicken: 'Chicken', links: 'Links',
-    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE', '137': '137', 'bush-run': 'BUSH RUN' };
+    hustlers: 'Hustlers', bioblocks: 'Bioblocks', 'myco-merge': 'MYCO MERGE', '137': '137', 'bush-run': 'BUSH RUN', 'pipe-fitter': 'PIPE FITTER' };
   var board = { open: false, el: null, tabs: [], tab: 0, all: null, daily: null, timer: 0, at: 0 };
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function fmtN(n) { try { return Number(n).toLocaleString(); } catch (e) { return String(n); } }
