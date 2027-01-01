@@ -31,13 +31,13 @@
     'slipstream': 'Slipstream', 'stunts': 'STUNTS', 'blockcrush': 'BlockCrush',
     'plumber-bob': 'Plumber Bob', 'dragon-slalom': 'Dragon Slalom', 'tappycat': 'TappyCat',
     'angry-nerds': 'Angry Nerds', 'neon-circuit': 'Neon Circuit', 'cookie-frog': 'Cookie Frog',
-    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate', 'myco-merge': 'MYCO MERGE', 'tracks': 'TRACK MX', '137': '137', 'bush-run': 'BUSH RUN'
+    'beaverz': 'Beaverz', 'poke-it': 'Poke It', 'pipebombs': 'Pipebombs', 'chicken': 'Chicken', 'links': 'Links', 'hustlers': 'Hustlers', 'bioblocks': 'Bioblocks', 'checkmate': 'Checkmate', 'myco-merge': 'MYCO MERGE', 'tracks': 'TRACK MX', '137': '137', 'bush-run': 'BUSH RUN', 'pipe-fitter': 'PIPE FITTER'
   };
   var EMOJI = {
     'dropblock': '🧱', 'shatterblock': '💥', 'popper': '🍄', 'slipstream': '🏎️', 'stunts': '🚲',
     'blockcrush': '🍬', 'plumber-bob': '🪠', 'dragon-slalom': '🐉', 'tappycat': '🐱',
     'angry-nerds': '🤓', 'neon-circuit': '🏁', 'cookie-frog': '🐸', 'beaverz': '🦫', 'poke-it': '🎈',
-    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞', 'myco-merge': '🫙', 'tracks': '🏍️', '137': '⚛️', 'bush-run': '🌲'
+    'pipebombs': '💣', 'chicken': '🐔', 'links': '⛳', 'hustlers': '🎱', 'bioblocks': '🧪', 'checkmate': '♞', 'myco-merge': '🫙', 'tracks': '🏍️', '137': '⚛️', 'bush-run': '🌲', 'pipe-fitter': '🔧'
   };
 
   /* ---- cabinet id helpers (SHARED: Guide overlay JOIN + account frJoin) ----
@@ -595,7 +595,7 @@
   function withDailies(cb) {
     var once = false, go = function () { if (!once) { once = true; cb(window.DSDADailies || null); } };
     if (window.DSDADailies) { go(); return; }
-    var s = document.createElement('script'); s.src = '/games/dailies.js?v=7'; s.onload = s.onerror = go;
+    var s = document.createElement('script'); s.src = '/games/dailies.js?v=8'; s.onload = s.onerror = go;
     (document.head || document.documentElement).appendChild(s); setTimeout(go, 1500);   // offline: a plainer card
   }
   function nth(n) { var t = n % 100, u = n % 10; return n + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
@@ -731,7 +731,7 @@
     'Halo Loop', 'Night Market', 'The Gauntlet', 'Void Jump', 'Skate Bowl', 'Halfpipe Hustle', 'Boardwalk', 'Sunset Pier'];
   // Cabinets whose bare board id is a MODE, not the main event: 137's is unlimited
   // Free Play (its one-go-a-day board is 137-dYYYYMMDD, "today's 137 daily").
-  var BASE_MODE = { '137': 'Free Play', 'bush-run': 'Bush Run' };
+  var BASE_MODE = { '137': 'Free Play', 'bush-run': 'Bush Run', 'pipe-fitter': 'Overtime' };
   function boardName(id) {
     var lm = /^neon-circuit-lap(\d+)$/.exec(String(id));
     if (lm) return 'Neon Circuit · ' + (NC_LAP_NAMES[+lm[1]] || 'Circuit ' + (+lm[1] + 1)) + ' hot lap';
